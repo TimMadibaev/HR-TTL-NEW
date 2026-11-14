@@ -7,13 +7,20 @@
       "approved": true,
       "pdf_preset": "TTL HR ID PDF",
       "required_labels": [
-        "ttl.full_name",
-        "ttl.position",
-        "ttl.department",
-        "ttl.employee_code",
-        "ttl.valid_until",
-        "ttl.qr_url"
-      ]
+        "ttl.ru.employee_code",
+        "ttl.ru.full_name",
+        "ttl.ru.position",
+        "ttl.ru.issue_date",
+        "ttl.ru.valid_until",
+        "ttl.ru.qr_url",
+        "ttl.tg.employee_code",
+        "ttl.tg.full_name",
+        "ttl.tg.position",
+        "ttl.tg.issue_date",
+        "ttl.tg.valid_until",
+        "ttl.tg.qr_url"
+      ],
+      "photo_labels": ["ttl.ru.photo", "ttl.tg.photo"]
     }
   ]
 }

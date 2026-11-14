@@ -151,7 +151,7 @@ function resolveTemplate(cfg, manifest, job) {
             if (!file.exists) die("Approved template is missing: " + item.file);
             var actualHash = hashSha256(file);
             if (actualHash !== expectedHash || actualHash !== String(item.sha256 || "").toLowerCase()) die("Template hash mismatch; refusing to render.");
-            if (!item.pdf_preset || !item.required_labels || !(item.required_labels instanceof Array)) die("Approved template is incomplete in manifest.");
+            if (!item.pdf_preset || !item.required_labels || !(item.required_labels instanceof Array) || !item.photo_labels || !(item.photo_labels instanceof Array)) die("Approved template is incomplete in manifest.");
             return { file: file, entry: item };
         }
     }
@@ -168,7 +168,7 @@ function validateJob(raw) {
     if (!job.fields || typeof job.fields !== "object") die("Job fields are missing.");
     for (var key in job.fields) {
         if (own(job.fields, key)) {
-            if (!/^ttl\.[a-z0-9_]+$/.test(key)) die("Job contains an invalid field key.");
+            if (!/^ttl\.(?:ru|tg)\.[a-z0-9_]+$/.test(key)) die("Job contains an invalid field key.");
             var value = String(job.fields[key] === null ? "" : job.fields[key]);
             if (value.length > TTL_MAX_FIELD_LENGTH || /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(value)) die("Job field is invalid or too long: " + key);
             job.fields[key] = value;
@@ -220,19 +220,24 @@ function replaceTextFrames(document, label, value) {
     }
 }
 
-function placePhoto(document, photo) {
+function placePhoto(document, photo, labels) {
     if (!photo) return;
-    var matches = findByLabel(document, "ttl.photo");
-    if (matches.length === 0) die("Job has a photo but template has no ttl.photo frame.");
-    for (var index = 0; index < matches.length; index++) {
-        var frame = matches[index];
-        try {
-            while (frame.graphics.length > 0) frame.graphics[0].remove();
-            frame.place(photo);
-            frame.fit(FitOptions.FILL_PROPORTIONALLY);
-            frame.fit(FitOptions.CENTER_CONTENT);
-        } catch (error) { die("Cannot place photo: " + error.message); }
+    var count = 0;
+    for (var labelIndex = 0; labelIndex < labels.length; labelIndex++) {
+        var matches = findByLabel(document, labels[labelIndex]);
+        if (matches.length === 0) die("Job has a photo but template has no frame labelled " + labels[labelIndex] + ".");
+        for (var index = 0; index < matches.length; index++) {
+            var frame = matches[index];
+            try {
+                while (frame.graphics.length > 0) frame.graphics[0].remove();
+                frame.place(photo);
+                frame.fit(FitOptions.FILL_PROPORTIONALLY);
+                frame.fit(FitOptions.CENTER_CONTENT);
+                count++;
+            } catch (error) { die("Cannot place photo: " + error.message); }
+        }
     }
+    if (count === 0) die("Job has a photo but no approved photo frame was found.");
 }
 
 function assertPreflight(document, requiredLabels) {
@@ -256,7 +261,7 @@ function renderJob(cfg, job, template, folder, photo) {
     try {
         document = app.open(indd);
         for (var field in job.fields) if (own(job.fields, field)) replaceTextFrames(document, field, job.fields[field]);
-        placePhoto(document, photo);
+        placePhoto(document, photo, template.entry.photo_labels);
         assertPreflight(document, template.entry.required_labels);
         var preset = app.pdfExportPresets.itemByName(String(template.entry.pdf_preset));
         if (!preset.isValid) die("Required PDF preset is not installed: " + template.entry.pdf_preset);
