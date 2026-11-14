@@ -1,0 +1,19 @@
+{
+  "templates": [
+    {
+      "id": "ttl-employee-id-v1",
+      "file": "ttl-employee-id-v1.indd",
+      "sha256": "REPLACE_WITH_SHA256_OF_APPROVED_INDD",
+      "approved": true,
+      "pdf_preset": "TTL HR ID PDF",
+      "required_labels": [
+        "ttl.full_name",
+        "ttl.position",
+        "ttl.department",
+        "ttl.employee_code",
+        "ttl.valid_until",
+        "ttl.qr_url"
+      ]
+    }
+  ]
+}

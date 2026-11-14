@@ -1,0 +1,303 @@
+/*
+ * TTL HR InDesign Print Agent
+ * Version: 1.0.0
+ *
+ * Runs one server-assigned credential-print job in Adobe InDesign on Windows.
+ * It intentionally has no HR database credentials, no employee filters and no
+ * arbitrary-script execution path. TLS/mTLS transport is delegated to curl.exe.
+ */
+
+#target "InDesign"
+
+var TTL_AGENT_VERSION = "1.0.0";
+var TTL_CONFIG_PATH = "C:/ProgramData/TTL-HR-Print/agent.config.json";
+var TTL_MAX_FIELD_LENGTH = 240;
+
+function die(message) { throw new Error("TTL HR Print Agent: " + message); }
+function own(object, key) { return Object.prototype.hasOwnProperty.call(object, key); }
+function trim(value) { return String(value || "").replace(/^\s+|\s+$/g, ""); }
+function isoNow() { return new Date().toUTCString(); }
+
+function readUtf8(file) {
+    if (!file.exists) die("File not found: " + file.fsName);
+    if (!file.open("r")) die("Cannot read: " + file.fsName);
+    file.encoding = "UTF-8";
+    var text = file.read();
+    file.close();
+    return text.replace(/^\uFEFF/, "");
+}
+
+function writeUtf8(file, text) {
+    file.encoding = "UTF-8";
+    if (!file.open("w")) die("Cannot write: " + file.fsName);
+    file.write(text);
+    file.close();
+}
+
+function parseJson(text, label) {
+    if (typeof JSON === "undefined" || !JSON.parse) die("JSON support is required by this InDesign version.");
+    try { return JSON.parse(text); }
+    catch (error) { die("Invalid JSON in " + label + ": " + error.message); }
+}
+
+function toJson(value) {
+    if (typeof JSON === "undefined" || !JSON.stringify) die("JSON support is required by this InDesign version.");
+    return JSON.stringify(value);
+}
+
+function ensureFolder(folder) {
+    if (!folder.exists && !folder.create()) die("Cannot create folder: " + folder.fsName);
+    return folder;
+}
+
+function safeId(value, label) {
+    value = String(value || "");
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value)) die("Invalid " + label + ".");
+    return value;
+}
+
+function safeHttpsUrl(value, label) {
+    value = trim(value);
+    if (!/^https:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?:\/[^\s]*)?$/.test(value)) die(label + " must be an HTTPS URL.");
+    return value;
+}
+
+function absoluteFile(value, label) {
+    value = trim(value);
+    if (!value || value.indexOf("\0") !== -1) die("Invalid " + label + ".");
+    var file = new File(value);
+    if (!file.exists) die(label + " does not exist: " + file.fsName);
+    return file;
+}
+
+function commandQuote(value) {
+    return '"' + String(value).replace(/"/g, '""') + '"';
+}
+
+function runCommand(command) {
+    var output = system.callSystem(command);
+    if (typeof output !== "string") die("Windows command did not return output.");
+    return output;
+}
+
+function hashSha256(file) {
+    var output = runCommand("certutil -hashfile " + commandQuote(file.fsName) + " SHA256");
+    var match = output.match(/(?:[A-Fa-f0-9]{2}\s+){31}[A-Fa-f0-9]{2}/);
+    if (!match) die("Cannot calculate SHA-256 for " + file.fsName + ".");
+    return match[0].replace(/\s/g, "").toLowerCase();
+}
+
+function loadConfig() {
+    var cfg = parseJson(readUtf8(new File(TTL_CONFIG_PATH)), "agent configuration");
+    if (!cfg || typeof cfg !== "object") die("Configuration must be an object.");
+    cfg.api_base_url = safeHttpsUrl(cfg.api_base_url, "api_base_url").replace(/\/$/, "");
+    cfg.agent_id = safeId(cfg.agent_id, "agent_id");
+    cfg.curl_path = absoluteFile(cfg.curl_path || "C:/Windows/System32/curl.exe", "curl_path");
+    cfg.client_cert_path = absoluteFile(cfg.client_cert_path, "client_cert_path");
+    cfg.client_key_path = absoluteFile(cfg.client_key_path, "client_key_path");
+    cfg.ca_bundle_path = absoluteFile(cfg.ca_bundle_path, "ca_bundle_path");
+    cfg.template_root = ensureFolder(new Folder(trim(cfg.template_root)));
+    cfg.workspace_root = ensureFolder(new Folder(trim(cfg.workspace_root)));
+    cfg.template_manifest = absoluteFile(cfg.template_manifest, "template_manifest");
+    if (!cfg.pdf_max_bytes || cfg.pdf_max_bytes < 1024 || cfg.pdf_max_bytes > 52428800) die("pdf_max_bytes must be between 1 KB and 50 MB.");
+    return cfg;
+}
+
+function curlBase(cfg) {
+    return commandQuote(cfg.curl_path.fsName) +
+        " --proto \"=https\" --tlsv1.2 --fail-with-body --silent --show-error" +
+        " --connect-timeout 15 --max-time 90" +
+        " --cacert " + commandQuote(cfg.ca_bundle_path.fsName) +
+        " --cert " + commandQuote(cfg.client_cert_path.fsName) +
+        " --key " + commandQuote(cfg.client_key_path.fsName) +
+        " -H " + commandQuote("X-TTL-Agent-ID: " + cfg.agent_id) +
+        " -H " + commandQuote("X-TTL-Agent-Version: " + TTL_AGENT_VERSION);
+}
+
+function curlGet(cfg, url, outputFile) {
+    safeHttpsUrl(url, "request URL");
+    var result = runCommand(curlBase(cfg) + " -o " + commandQuote(outputFile.fsName) + " " + commandQuote(url));
+    if (!outputFile.exists) die("HTTPS request did not create response file. " + result);
+}
+
+function curlUploadResult(cfg, url, metadataFile, pdfFile) {
+    var command = curlBase(cfg) + " -X POST" +
+        " -F " + commandQuote("metadata=@" + metadataFile.fsName + ";type=application/json");
+    if (pdfFile) command += " -F " + commandQuote("pdf=@" + pdfFile.fsName + ";type=application/pdf");
+    command += " " + commandQuote(url);
+    return runCommand(command);
+}
+
+function sameApiOrigin(cfg, url) {
+    var origin = cfg.api_base_url.match(/^(https:\/\/[^\/]+)/i);
+    return !!origin && String(url).indexOf(origin[1] + "/") === 0;
+}
+
+function loadManifest(cfg) {
+    var manifest = parseJson(readUtf8(cfg.template_manifest), "template manifest");
+    if (!manifest || !manifest.templates || !(manifest.templates instanceof Array)) die("Template manifest must contain templates[].");
+    return manifest;
+}
+
+function resolveTemplate(cfg, manifest, job) {
+    var id = safeId(job.template_id, "template_id");
+    var expectedHash = String(job.template_sha256 || "").toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(expectedHash)) die("Job has invalid template SHA-256.");
+    for (var index = 0; index < manifest.templates.length; index++) {
+        var item = manifest.templates[index];
+        if (item && item.id === id && item.approved === true) {
+            if (!/^[A-Za-z0-9][A-Za-z0-9._-]*\.indd$/i.test(String(item.file || ""))) die("Manifest template filename is invalid.");
+            var file = new File(cfg.template_root.fsName + "/" + item.file);
+            if (!file.exists) die("Approved template is missing: " + item.file);
+            var actualHash = hashSha256(file);
+            if (actualHash !== expectedHash || actualHash !== String(item.sha256 || "").toLowerCase()) die("Template hash mismatch; refusing to render.");
+            if (!item.pdf_preset || !item.required_labels || !(item.required_labels instanceof Array)) die("Approved template is incomplete in manifest.");
+            return { file: file, entry: item };
+        }
+    }
+    die("No approved template matches the job.");
+}
+
+function validateJob(raw) {
+    var job = raw && raw.job ? raw.job : raw;
+    if (!job || typeof job !== "object") return null;
+    if (job.status === "empty") return null;
+    job.id = safeId(job.id, "job id");
+    job.template_id = safeId(job.template_id, "template_id");
+    job.template_sha256 = String(job.template_sha256 || "").toLowerCase();
+    if (!job.fields || typeof job.fields !== "object") die("Job fields are missing.");
+    for (var key in job.fields) {
+        if (own(job.fields, key)) {
+            if (!/^ttl\.[a-z0-9_]+$/.test(key)) die("Job contains an invalid field key.");
+            var value = String(job.fields[key] === null ? "" : job.fields[key]);
+            if (value.length > TTL_MAX_FIELD_LENGTH || /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(value)) die("Job field is invalid or too long: " + key);
+            job.fields[key] = value;
+        }
+    }
+    return job;
+}
+
+function fetchNextJob(cfg, folder) {
+    var response = new File(folder.fsName + "/next-job.json");
+    curlGet(cfg, cfg.api_base_url + "/api/v1/print-agent/jobs/next", response);
+    if (response.length === 0) return null;
+    return validateJob(parseJson(readUtf8(response), "next job response"));
+}
+
+function downloadPhoto(cfg, job, folder) {
+    if (!job.photo || !job.photo.download_url) return null;
+    var url = safeHttpsUrl(job.photo.download_url, "photo download URL");
+    if (!sameApiOrigin(cfg, url)) die("Photo URL must belong to the HR API origin.");
+    var extension = String(job.photo.extension || "jpg").toLowerCase();
+    if (!/^(jpg|jpeg|png|webp)$/.test(extension)) die("Photo extension is not allowed.");
+    var file = new File(folder.fsName + "/photo." + extension);
+    curlGet(cfg, url, file);
+    if (file.length < 16 || file.length > 5242880) die("Downloaded photo has an invalid size.");
+    if (job.photo.sha256 && hashSha256(file) !== String(job.photo.sha256).toLowerCase()) die("Photo hash mismatch.");
+    return file;
+}
+
+function copyFile(source, target) {
+    if (target.exists && !target.remove()) die("Cannot replace " + target.fsName);
+    if (!source.copy(target.fsName)) die("Cannot copy template into isolated job workspace.");
+}
+
+function findByLabel(document, label) {
+    var matches = [];
+    var items = document.allPageItems;
+    for (var index = 0; index < items.length; index++) {
+        try { if (String(items[index].label) === label) matches.push(items[index]); } catch (ignore) {}
+    }
+    return matches;
+}
+
+function replaceTextFrames(document, label, value) {
+    var matches = findByLabel(document, label);
+    if (matches.length === 0) die("Template has no text frame labelled " + label + ".");
+    for (var index = 0; index < matches.length; index++) {
+        try { matches[index].contents = value; }
+        catch (error) { die("Cannot fill " + label + ": " + error.message); }
+    }
+}
+
+function placePhoto(document, photo) {
+    if (!photo) return;
+    var matches = findByLabel(document, "ttl.photo");
+    if (matches.length === 0) die("Job has a photo but template has no ttl.photo frame.");
+    for (var index = 0; index < matches.length; index++) {
+        var frame = matches[index];
+        try {
+            while (frame.graphics.length > 0) frame.graphics[0].remove();
+            frame.place(photo);
+            frame.fit(FitOptions.FILL_PROPORTIONALLY);
+            frame.fit(FitOptions.CENTER_CONTENT);
+        } catch (error) { die("Cannot place photo: " + error.message); }
+    }
+}
+
+function assertPreflight(document, requiredLabels) {
+    var index;
+    for (index = 0; index < requiredLabels.length; index++) {
+        if (findByLabel(document, requiredLabels[index]).length === 0) die("Required template label is absent: " + requiredLabels[index]);
+    }
+    for (var pageIndex = 0; pageIndex < document.pages.length; pageIndex++) {
+        var frames = document.pages[pageIndex].textFrames;
+        for (index = 0; index < frames.length; index++) {
+            if (frames[index].overflows) die("Template has overset text on page " + (pageIndex + 1) + ".");
+        }
+    }
+}
+
+function renderJob(cfg, job, template, folder, photo) {
+    var indd = new File(folder.fsName + "/credential.indd");
+    var pdf = new File(folder.fsName + "/credential.pdf");
+    copyFile(template.file, indd);
+    var document = null;
+    try {
+        document = app.open(indd);
+        for (var field in job.fields) if (own(job.fields, field)) replaceTextFrames(document, field, job.fields[field]);
+        placePhoto(document, photo);
+        assertPreflight(document, template.entry.required_labels);
+        var preset = app.pdfExportPresets.itemByName(String(template.entry.pdf_preset));
+        if (!preset.isValid) die("Required PDF preset is not installed: " + template.entry.pdf_preset);
+        document.exportFile(ExportFormat.PDF_TYPE, pdf, false, preset);
+    } finally {
+        if (document) { try { document.close(SaveOptions.NO); } catch (ignore) {} }
+    }
+    if (!pdf.exists || pdf.length < 5 || pdf.length > cfg.pdf_max_bytes) die("PDF was not created or exceeds the configured size limit.");
+    if (!pdf.open("r")) die("Cannot validate generated PDF.");
+    pdf.encoding = "BINARY";
+    var signature = pdf.read(5);
+    pdf.close();
+    if (signature !== "%PDF-") die("Generated artifact is not a PDF.");
+    return pdf;
+}
+
+function postResult(cfg, job, folder, status, pdf, detail) {
+    var metadata = new File(folder.fsName + "/result.json");
+    var body = { job_id: job.id, status: status, agent_version: TTL_AGENT_VERSION, completed_at: isoNow() };
+    if (pdf) { body.pdf_sha256 = hashSha256(pdf); body.pdf_bytes = pdf.length; }
+    if (detail) body.detail = String(detail).substring(0, 500);
+    writeUtf8(metadata, toJson(body));
+    curlUploadResult(cfg, cfg.api_base_url + "/api/v1/print-agent/jobs/" + job.id + "/result", metadata, pdf);
+}
+
+function main() {
+    var cfg = loadConfig();
+    var pollFolder = ensureFolder(new Folder(cfg.workspace_root.fsName + "/poll"));
+    var job = fetchNextJob(cfg, pollFolder);
+    if (!job) { alert("TTL HR Print Agent: no queued jobs."); return; }
+    var jobFolder = ensureFolder(new Folder(cfg.workspace_root.fsName + "/job-" + job.id));
+    try {
+        var template = resolveTemplate(cfg, loadManifest(cfg), job);
+        var photo = downloadPhoto(cfg, job, jobFolder);
+        var pdf = renderJob(cfg, job, template, jobFolder, photo);
+        postResult(cfg, job, jobFolder, "pdf_ready", pdf, null);
+        alert("TTL HR Print Agent: PDF is ready for job " + job.id + ".");
+    } catch (error) {
+        try { postResult(cfg, job, jobFolder, "failed", null, error.message); } catch (reportError) {}
+        alert("TTL HR Print Agent failed for job " + job.id + ":\n" + error.message);
+    }
+}
+
+main();

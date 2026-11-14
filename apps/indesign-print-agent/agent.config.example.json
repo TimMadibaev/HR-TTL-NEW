@@ -1,0 +1,12 @@
+{
+  "api_base_url": "https://hr.ttl.tj",
+  "agent_id": "indesign-office-01",
+  "curl_path": "C:/Windows/System32/curl.exe",
+  "client_cert_path": "C:/ProgramData/TTL-HR-Print/secrets/agent-cert.pem",
+  "client_key_path": "C:/ProgramData/TTL-HR-Print/secrets/agent-key.pem",
+  "ca_bundle_path": "C:/ProgramData/TTL-HR-Print/secrets/ttl-ca.pem",
+  "template_root": "C:/ProgramData/TTL-HR-Print/templates",
+  "template_manifest": "C:/ProgramData/TTL-HR-Print/templates/manifest.json",
+  "workspace_root": "C:/ProgramData/TTL-HR-Print/work",
+  "pdf_max_bytes": 10485760
+}
