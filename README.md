@@ -1,6 +1,6 @@
 # TTL HR
 
-Новый внутренний HR-продукт TTL. Полное production-ТЗ: [docs/TZ_TTL_HR_PRODUCTION_v1.1.md](docs/TZ_TTL_HR_PRODUCTION_v1.1.md).
+Новый внутренний HR-продукт TTL. Полное production-ТЗ: [docs/TZ_TTL_HR_PRODUCTION_v1.1.md](docs/TZ_TTL_HR_PRODUCTION_v1.1.md). Подтверждённые кадровые правила: [docs/HR_DECISIONS_2026-11-15.md](docs/HR_DECISIONS_2026-11-15.md). Актуальная схема подразделений: [docs/ORG_STRUCTURE_2026-05-19.md](docs/ORG_STRUCTURE_2026-05-19.md).
 
 Пока реализован только **bootstrap-контейнер** для проверки подключения приватного GitHub-репозитория к VPS2 через Coolify. Веб-приложение, API, база данных и обработка кадровых данных ещё не реализованы.
 
