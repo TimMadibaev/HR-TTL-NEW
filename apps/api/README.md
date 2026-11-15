@@ -13,6 +13,7 @@ From repository root after `pnpm install` and local PostgreSQL startup:
 pnpm --filter @ttl-hr/contracts build
 pnpm --filter @ttl-hr/api build
 pnpm --filter @ttl-hr/api migrate
+pnpm --filter @ttl-hr/api backfill:pii
 pnpm --filter @ttl-hr/api bootstrap:admin
 pnpm --filter @ttl-hr/api dev
 ```
@@ -23,11 +24,21 @@ echoing it, displays a one-time authenticator URI, and requires a valid TOTP cod
 before saving the account. Do not paste the URI or password into chat or logs.
 
 Required environment variables: `APP_ENV=local`, `APP_ORIGIN`, `API_PORT`,
-`DATABASE_URL`, `MFA_ENCRYPTION_KEY`, `CSRF_SECRET`. Generate each encryption key
+`DATABASE_URL`, `MFA_ENCRYPTION_KEY`, `PII_ENCRYPTION_KEY`, `CSRF_SECRET`. Generate each key
 independently as 32 random bytes encoded in base64. Production also requires
 `APP_ENV=production`, HTTPS `APP_ORIGIN`, and `TRUSTED_PROXY_IPS` containing only
 the literal IP addresses of the reverse proxy. The API refuses to start in
 production without these settings.
+
+The local PII migration adds encrypted columns for INN and passport fields.
+Run `backfill:pii` after `migrate` and before starting the API when a local
+database contains older cards. The command converts old plaintext values in
+one transaction, then clears the old columns. API startup fails while old
+plaintext values remain. A separate `PII_ENCRYPTION_KEY` is required; losing
+it makes encrypted fields unrecoverable. The app uses authenticated AES-256-GCM
+for field values and keyed lookup digests for duplicate checks. This migration
+does not erase older database backups or PostgreSQL WAL files, so the
+production data migration and backup retention need a separate reviewed plan.
 
 ## First-slice routes
 

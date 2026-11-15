@@ -4,6 +4,8 @@ import type { AuthUser, EmployeeDetail, EmployeeList, HireDraftRequest, HireDraf
 import { DatabaseService } from '../database.service';
 import { AccessService } from '../access/access.service';
 import { approvedStructure } from '../organization/approved-structure';
+import { getConfig } from '../config';
+import { decryptPii, encryptPii, piiLookup } from './pii.crypto';
 
 function clean(value: string | undefined): string | null { return value?.trim() || null; }
 function nameKey(e: HireDraftRequest['employee']): string {
@@ -68,9 +70,9 @@ export class PeopleService {
   async detail(id: string, user: AuthUser): Promise<EmployeeDetail> {
     const result = await this.db.pool.query<{
       id: string; full_name: string; status: EmployeeDetail['employee']['status']; birth_date: string;
-      inn: string | null; passport_series: string | null; passport_number: string | null;
+      inn_ciphertext: string | null; passport_series_ciphertext: string | null; passport_number_ciphertext: string | null;
     }>(`SELECT id,concat_ws(' ',last_name,first_name,middle_name) AS full_name,status,
-      birth_date::text,inn,passport_series,passport_number FROM employees WHERE id=$1`, [id]);
+      birth_date::text,inn_ciphertext,passport_series_ciphertext,passport_number_ciphertext FROM employees WHERE id=$1`, [id]);
     const row = result.rows[0];
     if (!row) throw new NotFoundException('Сотрудник не найден');
     const appointments = await this.db.pool.query<{id:string;kind:'primary'|'secondary';position_id:string;position_name:string;
@@ -82,10 +84,13 @@ export class PeopleService {
     if (!this.access.canView(access,'work',ids)) throw new ForbiddenException('Нет доступа к карточке');
     const personal=this.access.canView(access,'personal',ids);
     const sensitive=this.access.canView(access,'sensitive',ids);
+    const piiKey=getConfig().piiKey;
+    const inn=sensitive ? decryptPii(piiKey,id,'inn',row.inn_ciphertext) : null;
+    const passportSeries=sensitive ? decryptPii(piiKey,id,'passport_series',row.passport_series_ciphertext) : null;
+    const passportNumber=sensitive ? decryptPii(piiKey,id,'passport_number',row.passport_number_ciphertext) : null;
     if (sensitive) await this.access.auditSensitiveView(user.id,id);
     return { employee: { id: row.id, fullName: row.full_name, status: row.status, birthDate: personal ? row.birth_date : null,
-      inn: sensitive ? row.inn : null, passportSeries: sensitive ? row.passport_series : null,
-      passportNumber: sensitive ? row.passport_number : null }, visibility:{personal,sensitive},
+      inn,passportSeries,passportNumber }, visibility:{personal,sensitive},
       assignments: appointments.rows.map((a) => ({ id:a.id, kind:a.kind, positionId:a.position_id,
         positionName:a.position_name, fte:Number(a.fte), effectiveFrom:a.effective_from,
         effectiveTo:a.effective_to, status:a.status })) };
@@ -99,19 +104,27 @@ export class PeopleService {
     const number = clean(e.passportNumber);
     if (Boolean(series) !== Boolean(number)) throw new BadRequestException('Укажите серию и номер паспорта вместе');
     const passportKey = series && number ? `${series.toLocaleUpperCase('ru').replace(/\s/g,'')}:${number.replace(/\s/g,'')}` : null;
+    const piiKey=getConfig().piiKey;
+    const innLookup=inn ? piiLookup(piiKey,'inn',inn) : null;
+    const passportLookup=passportKey ? piiLookup(piiKey,'passport',passportKey) : null;
     const key = nameKey(e);
     const client = await this.db.pool.connect();
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(19802613)');
-      const duplicate = await client.query('SELECT id FROM employees WHERE ($1::text IS NOT NULL AND inn=$1) OR ($2::text IS NOT NULL AND passport_key=$2) LIMIT 1', [inn,passportKey]);
+      const duplicate = await client.query('SELECT id FROM employees WHERE ($1::text IS NOT NULL AND inn_lookup=$1) OR ($2::text IS NOT NULL AND passport_lookup=$2) LIMIT 1', [innLookup,passportLookup]);
       if (duplicate.rowCount) throw new ConflictException({code:'IDENTITY_DUPLICATE',message:'ИНН или паспорт уже указан в другой карточке'});
       const nameMatch = await client.query('SELECT id FROM employees WHERE name_key=$1 AND birth_date=$2 LIMIT 1', [key,e.birthDate]);
       if (nameMatch.rowCount && !input.confirmNameBirthMatch) throw new ConflictException({code:'NAME_BIRTH_MATCH',message:'Найдена карточка с тем же ФИО и датой рождения. Проверьте и подтвердите создание.'});
       const employeeId=randomUUID(); const draftId=randomUUID();
-      await client.query(`INSERT INTO employees (id,last_name,first_name,middle_name,birth_date,inn,passport_series,passport_number,passport_key,name_key,status,created_by)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'candidate',$11)`,
-      [employeeId,e.lastName,e.firstName,clean(e.middleName),e.birthDate,inn,series,number,passportKey,key,userId]);
+      await client.query(`INSERT INTO employees (id,last_name,first_name,middle_name,birth_date,
+        inn_ciphertext,inn_lookup,passport_series_ciphertext,passport_number_ciphertext,passport_lookup,name_key,status,created_by)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'candidate',$12)`,
+      [employeeId,e.lastName,e.firstName,clean(e.middleName),e.birthDate,
+        inn ? encryptPii(piiKey,employeeId,'inn',inn) : null,innLookup,
+        series ? encryptPii(piiKey,employeeId,'passport_series',series) : null,
+        number ? encryptPii(piiKey,employeeId,'passport_number',number) : null,
+        passportLookup,key,userId]);
       const effectiveDate=input.assignments.find((assignment)=>assignment.kind==='primary')!.effectiveFrom;
       await client.query(`INSERT INTO personnel_change_drafts
         (id,employee_id,type,status,basis,confirmed_name_birth_match,snapshot_version,created_by,effective_date,effective_at)

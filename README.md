@@ -8,7 +8,7 @@
 
 Требуются Node.js 22+, pnpm 11 и Docker. Из корня репозитория:
 
-1. Создайте `.env` по `.env.example`. Укажите случайный пароль PostgreSQL и необходимые для API `DATABASE_URL`, `APP_ENV=local`, `APP_ORIGIN=http://localhost:3000`, `API_PORT=3001`, `MFA_ENCRYPTION_KEY` и `CSRF_SECRET`. Оба ключа — по 32 случайных байта в base64. Файл `.env` исключён из Git.
+1. Создайте `.env` по `.env.example`. Укажите случайный пароль PostgreSQL и необходимые для API `DATABASE_URL`, `APP_ENV=local`, `APP_ORIGIN=http://localhost:3000`, `API_PORT=3001`, `MFA_ENCRYPTION_KEY`, `PII_ENCRYPTION_KEY` и `CSRF_SECRET`. Все три ключа — независимые 32 случайных байта в base64. Файл `.env` исключён из Git.
 2. Выполните `pnpm install`, затем `pnpm db:up`.
 3. Выполните `pnpm build` и `pnpm --filter @ttl-hr/api migrate`.
 4. В личном терминале выполните `pnpm --filter @ttl-hr/api bootstrap:admin`. Команда попросит email, имя, пароль, покажет одноразовую ссылку для добавления TOTP в приложение аутентификации и проверит текущий код. Не пересылайте эту ссылку и код.

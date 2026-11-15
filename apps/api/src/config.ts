@@ -10,6 +10,7 @@ export interface AppConfig {
   port: number;
   databaseUrl: string;
   mfaKey: Buffer;
+  piiKey: Buffer;
   csrfKey: Buffer;
   trustedProxyIps: string[];
 }
@@ -52,6 +53,7 @@ export function getConfig(): AppConfig {
     port,
     databaseUrl: required('DATABASE_URL'),
     mfaKey: key('MFA_ENCRYPTION_KEY'),
+    piiKey: key('PII_ENCRYPTION_KEY'),
     csrfKey: key('CSRF_SECRET'),
     trustedProxyIps,
   };

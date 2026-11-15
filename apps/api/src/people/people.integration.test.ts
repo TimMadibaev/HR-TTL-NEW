@@ -9,6 +9,8 @@ import { employeeDetailSchema, employeeListSchema, hireDraftResponseSchema } fro
 import { AppModule } from '../app.module';
 import { getConfig } from '../config';
 import { encryptSecret, newTotpSecret } from '../auth/crypto';
+import { encryptLegacyRows } from './pii.backfill';
+import { decryptPii } from './pii.crypto';
 
 test('HR draft enforces roles, identity and 2.0 FTE while appointments stay planned', async (context) => {
   const config = getConfig();
@@ -28,6 +30,26 @@ test('HR draft enforces roles, identity and 2.0 FTE while appointments stay plan
       await pool.query(`INSERT INTO sessions (token_hash,user_id,expires_at) VALUES ($1,$2,now()+interval '20 minutes')`,
         [createHash('sha256').update(token).digest('hex'),id]);
     }
+    const migrationClient=await pool.connect();
+    try {
+      await migrationClient.query('BEGIN');
+      const legacyId=randomUUID();
+      await migrationClient.query(`INSERT INTO employees
+        (id,last_name,first_name,birth_date,inn,passport_series,passport_number,passport_key,name_key,status,created_by)
+        VALUES ($1,'Тест','Перенос','1995-05-05','123456789099','AB','123','AB:123','тест перенос','candidate',$2)`,
+      [legacyId,hrId]);
+      assert.equal(await encryptLegacyRows(migrationClient,config.piiKey),1);
+      const migrated=await migrationClient.query<{inn:string|null;passport_series:string|null;passport_number:string|null;
+        inn_ciphertext:string;passport_series_ciphertext:string;passport_number_ciphertext:string}>(
+        `SELECT inn,passport_series,passport_number,inn_ciphertext,passport_series_ciphertext,
+          passport_number_ciphertext FROM employees WHERE id=$1`,[legacyId]);
+      assert.equal(migrated.rows[0]?.inn,null);
+      assert.equal(migrated.rows[0]?.passport_series,null);
+      assert.equal(migrated.rows[0]?.passport_number,null);
+      assert.equal(decryptPii(config.piiKey,legacyId,'inn',migrated.rows[0]!.inn_ciphertext),'123456789099');
+      assert.equal(decryptPii(config.piiKey,legacyId,'passport_series',migrated.rows[0]!.passport_series_ciphertext),'AB');
+      assert.equal(decryptPii(config.piiKey,legacyId,'passport_number',migrated.rows[0]!.passport_number_ciphertext),'123');
+    } finally { await migrationClient.query('ROLLBACK'); migrationClient.release(); }
     app=await NestFactory.create(AppModule,{logger:false}); app.setGlobalPrefix('api/v1');
     await app.listen(0,'127.0.0.1'); const base=await app.getUrl();
     const listUrl=`${base}/api/v1/employees`; const draftUrl=`${base}/api/v1/personnel-change-drafts`;
@@ -53,6 +75,19 @@ test('HR draft enforces roles, identity and 2.0 FTE while appointments stay plan
     assert.equal(detail.status,200);
     const employee=employeeDetailSchema.parse(await detail.json());
     assert.equal(employee.employee.status,'candidate');
+    assert.equal(employee.employee.inn,inn);
+    assert.equal(employee.employee.passportSeries,'TEST');
+    assert.equal(employee.employee.passportNumber,passportNumber);
+    const stored=await pool.query<{inn:string|null;passport_series:string|null;passport_number:string|null;
+      inn_ciphertext:string|null;inn_lookup:string|null;passport_series_ciphertext:string|null}>(
+      `SELECT inn,passport_series,passport_number,inn_ciphertext,inn_lookup,passport_series_ciphertext
+        FROM employees WHERE id=$1`,[result.employeeId]);
+    assert.equal(stored.rows[0]?.inn,null);
+    assert.equal(stored.rows[0]?.passport_series,null);
+    assert.equal(stored.rows[0]?.passport_number,null);
+    assert.ok(stored.rows[0]?.inn_ciphertext?.startsWith('v1:'));
+    assert.notEqual(stored.rows[0]?.inn_lookup,inn);
+    assert.ok(stored.rows[0]?.passport_series_ciphertext?.startsWith('v1:'));
     assert.equal(employee.assignments.length,3);
     assert.ok(employee.assignments.every((item)=>item.status==='planned'));
     assert.equal(employee.assignments.reduce((total,item)=>total+item.fte,0),3);

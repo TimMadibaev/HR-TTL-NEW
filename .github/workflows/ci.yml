@@ -44,7 +44,7 @@ jobs:
           cache: pnpm
       - name: Generate disposable test keys
         run: |
-          node -e "const fs=require('node:fs');const c=require('node:crypto');fs.appendFileSync(process.env.GITHUB_ENV,'MFA_ENCRYPTION_KEY='+c.randomBytes(32).toString('base64')+'\nCSRF_SECRET='+c.randomBytes(32).toString('base64')+'\n')"
+          node -e "const fs=require('node:fs');const c=require('node:crypto');fs.appendFileSync(process.env.GITHUB_ENV,'MFA_ENCRYPTION_KEY='+c.randomBytes(32).toString('base64')+'\nPII_ENCRYPTION_KEY='+c.randomBytes(32).toString('base64')+'\nCSRF_SECRET='+c.randomBytes(32).toString('base64')+'\n')"
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm typecheck
