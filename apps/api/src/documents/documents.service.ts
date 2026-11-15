@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
+  OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import type { AuthUser, EmployeeDocument } from '@ttl-hr/contracts';
+import type { PoolClient } from 'pg';
 import { AccessService } from '../access/access.service';
 import { getConfig } from '../config';
 import { DatabaseService } from '../database.service';
@@ -13,17 +15,30 @@ const MAX_BYTES=20*1024*1024;
 type DocumentType='contract'|'order'|'identity'|'other';
 type DocumentRow={id:string;employee_id:string;document_type:DocumentType;original_name:string;mime_type:string;
   byte_size:number;sha256:string;storage_name:string;status:EmployeeDocument['status'];version:number;
-  expires_on:string|null;created_at:Date};
+  expires_on:string|null;created_at:Date;scan_attempts:number;next_scan_at:Date|null;uploaded_by:string};
 
 function publicDocument(row:DocumentRow):EmployeeDocument {
   return {id:row.id,employeeId:row.employee_id,documentType:row.document_type,originalName:row.original_name,
     mimeType:row.mime_type,byteSize:row.byte_size,sha256:row.sha256,status:row.status,version:row.version,
-    expiresOn:row.expires_on,createdAt:row.created_at.toISOString()};
+    expiresOn:row.expires_on,createdAt:row.created_at.toISOString(),scanAttempts:row.scan_attempts,
+    nextScanAt:row.next_scan_at?.toISOString() ?? null};
 }
 
 @Injectable()
-export class DocumentsService {
+export class DocumentsService implements OnModuleInit, OnModuleDestroy {
+  private timer?:NodeJS.Timeout;
+  private retryRunning=false;
   constructor(private readonly db:DatabaseService,private readonly access:AccessService) {}
+
+  onModuleInit():void {
+    if (getConfig().appEnv!=='local') return;
+    this.timer=setInterval(()=>{void this.retryDue().catch((error:unknown)=>process.stderr.write(
+      `Document retry failed: ${error instanceof Error ? error.message : 'unknown'}\n`));},60_000);
+    this.timer.unref();
+    void this.retryDue().catch((error:unknown)=>process.stderr.write(
+      `Document retry failed: ${error instanceof Error ? error.message : 'unknown'}\n`));
+  }
+  onModuleDestroy():void { if(this.timer) clearInterval(this.timer); }
 
   private async authorize(employeeId:string,user:AuthUser,write=false):Promise<void> {
     if (write && !['hr_admin','hr_specialist'].includes(user.role)) throw new ForbiddenException('Загрузка доступна кадровику');
@@ -43,7 +58,8 @@ export class DocumentsService {
 
   private async row(employeeId:string,id:string):Promise<DocumentRow> {
     const result=await this.db.pool.query<DocumentRow>(`SELECT id,employee_id,document_type,original_name,mime_type,
-      byte_size,sha256,storage_name,status,version,expires_on::text,created_at FROM employee_documents
+      byte_size,sha256,storage_name,status,version,expires_on::text,created_at,
+      scan_attempts,next_scan_at,uploaded_by FROM employee_documents
       WHERE id=$1 AND employee_id=$2`,[id,employeeId]);
     if (!result.rowCount) throw new NotFoundException('Документ не найден');
     return result.rows[0]!;
@@ -52,7 +68,8 @@ export class DocumentsService {
   async list(employeeId:string,user:AuthUser):Promise<{items:EmployeeDocument[]}> {
     await this.authorize(employeeId,user);
     const rows=await this.db.pool.query<DocumentRow>(`SELECT id,employee_id,document_type,original_name,mime_type,
-      byte_size,sha256,storage_name,status,version,expires_on::text,created_at FROM employee_documents
+      byte_size,sha256,storage_name,status,version,expires_on::text,created_at,
+      scan_attempts,next_scan_at,uploaded_by FROM employee_documents
       WHERE employee_id=$1 ORDER BY created_at DESC,id DESC`,[employeeId]);
     return {items:rows.rows.map(publicDocument)};
   }
@@ -87,10 +104,95 @@ export class DocumentsService {
       status=await scanWithClamd(input.content,config.clamdHost,config.clamdPort);
       if (status==='clean') await rename(quarantinePath,join(clean,storageName));
     } catch { status='error'; }
-    await this.db.pool.query(`UPDATE employee_documents SET status=$2,scanned_at=now() WHERE id=$1`,[id,status]);
-    await this.db.pool.query(`INSERT INTO document_audit_events(document_id,actor_id,event_type)
-      VALUES ($1,$2,$3)`,[id,user.id,`scan_${status}`]);
+    const scanClient=await this.db.pool.connect();
+    try {
+      await scanClient.query('BEGIN');
+      await this.recordScan(scanClient,id,status,1);
+      await scanClient.query('COMMIT');
+    } catch(error) { await scanClient.query('ROLLBACK'); throw error; }
+    finally { scanClient.release(); }
     return publicDocument(await this.row(employeeId,id));
+  }
+
+  private async recordScan(client:PoolClient,id:string,status:'clean'|'infected'|'error',attempt:number):Promise<void> {
+    const nextScanAt=status==='error' && attempt<3 ? attempt===1 ? 1 : 5 : null;
+    const updated=await client.query(`UPDATE employee_documents SET status=$2,scanned_at=now(),scan_attempts=$3,
+      next_scan_at=CASE WHEN $4::integer IS NULL THEN NULL ELSE now()+($4::integer * interval '1 minute') END
+      WHERE id=$1 AND status<>'archived'`,[id,status,attempt,nextScanAt]);
+    if (!updated.rowCount) return;
+    await client.query(`INSERT INTO document_audit_events(document_id,actor_id,event_type)
+      VALUES ($1,NULL,$2)`,[id,`scan_${status}`]);
+    if (status==='error' && attempt>=3) {
+      await client.query(`INSERT INTO document_scan_alerts(document_id) VALUES ($1)
+        ON CONFLICT (document_id) DO NOTHING`,[id]);
+    } else if (status==='clean' || status==='infected') {
+      await client.query('UPDATE document_scan_alerts SET resolved_at=now() WHERE document_id=$1 AND resolved_at IS NULL',[id]);
+    }
+  }
+
+  private async rescan(row:DocumentRow):Promise<'clean'|'infected'|'error'> {
+    const config=getConfig();
+    const cleanPath=join(config.privateDocumentRoot,'clean',row.storage_name);
+    const quarantinePath=join(config.privateDocumentRoot,'quarantine',row.storage_name);
+    try {
+      let cleanAlready=false;
+      try { cleanAlready=(await stat(cleanPath)).isFile(); } catch { /* File is still in quarantine. */ }
+      const path=cleanAlready ? cleanPath : quarantinePath;
+      const info=await stat(path);
+      if (!info.isFile() || info.size!==row.byte_size || info.size>MAX_BYTES) throw new Error('Invalid document size');
+      const content=await readFile(path);
+      if (createHash('sha256').update(content).digest('hex')!==row.sha256) throw new Error('Document hash mismatch');
+      validateUpload(row.original_name,row.mime_type,content);
+      if (cleanAlready) return 'clean';
+      const status=await scanWithClamd(content,config.clamdHost,config.clamdPort);
+      if (status==='clean') await rename(quarantinePath,cleanPath);
+      return status;
+    } catch { return 'error'; }
+  }
+
+  async retryDue():Promise<number> {
+    if (getConfig().appEnv!=='local' || this.retryRunning) return 0;
+    this.retryRunning=true;
+    let processed=0;
+    try {
+      for (let index=0;index<5;index++) {
+        const client=await this.db.pool.connect();
+        let found=false;
+        try {
+          await client.query('BEGIN');
+          const due=await client.query<DocumentRow>(`SELECT id,employee_id,document_type,original_name,mime_type,
+            byte_size,sha256,storage_name,status,version,expires_on::text,created_at,
+            scan_attempts,next_scan_at,uploaded_by FROM employee_documents
+            WHERE (status='error' AND scan_attempts<3 AND next_scan_at<=now())
+              OR (status='pending' AND scan_attempts<3 AND created_at<now()-interval '2 minutes')
+            ORDER BY coalesce(next_scan_at,created_at),id FOR UPDATE SKIP LOCKED LIMIT 1`);
+          const row=due.rows[0];
+          if (row) {
+            found=true;
+            await this.recordScan(client,row.id,await this.rescan(row),row.scan_attempts+1);
+            processed++;
+          }
+          await client.query('COMMIT');
+        } catch(error) { await client.query('ROLLBACK'); throw error; }
+        finally { client.release(); }
+        if (!found) break;
+      }
+    } finally { this.retryRunning=false; }
+    return processed;
+  }
+
+  async alerts(user:AuthUser):Promise<{items:Array<{documentId:string;employeeId:string;employeeFullName:string;
+    originalName:string;scanAttempts:number;createdAt:string}>}> {
+    this.access.assertAdmin(user);
+    const rows=await this.db.pool.query<{document_id:string;employee_id:string;employee_full_name:string;
+      original_name:string;scan_attempts:number;created_at:Date}>(`SELECT a.document_id,d.employee_id,
+      concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS employee_full_name,d.original_name,
+      d.scan_attempts,a.created_at FROM document_scan_alerts a
+      JOIN employee_documents d ON d.id=a.document_id JOIN employees e ON e.id=d.employee_id
+      WHERE a.resolved_at IS NULL AND d.status='error' ORDER BY a.created_at DESC LIMIT 100`);
+    return {items:rows.rows.map((row)=>({documentId:row.document_id,employeeId:row.employee_id,
+      employeeFullName:row.employee_full_name,originalName:row.original_name,
+      scanAttempts:row.scan_attempts,createdAt:row.created_at.toISOString()}))};
   }
 
   async download(employeeId:string,id:string,user:AuthUser):Promise<{name:string;mime:string;content:Buffer}> {
@@ -123,6 +225,7 @@ export class DocumentsService {
       if (!updated.rowCount) throw new ConflictException('Документ уже архивирован');
       await client.query(`INSERT INTO document_audit_events(document_id,actor_id,event_type,reason)
         VALUES ($1,$2,'archived',$3)`,[id,user.id,reason]);
+      await client.query('UPDATE document_scan_alerts SET resolved_at=now() WHERE document_id=$1 AND resolved_at IS NULL',[id]);
       await client.query('COMMIT');
     } catch(error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }

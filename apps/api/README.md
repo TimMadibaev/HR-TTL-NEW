@@ -170,9 +170,13 @@ signature and SHA-256 again. Documents use the `sensitive` access category.
 | POST | `/employees/:employeeId/documents` | HR upload to quarantine, scan, and return status |
 | GET | `/employees/:employeeId/documents/:id/content` | Authorized attachment, only when clean |
 | POST | `/employees/:employeeId/documents/:id/archive` | HR archive with JSON `{reason}`; blocks future downloads |
+| GET | `/document-scan-alerts` | Open scan-failure alerts for the platform administrator |
 
 Upload and archive require Origin and CSRF. Download and archive are audited.
 The API never serves the private directory as static content. These routes
-remain local-only. DOCX/XLSX, photo normalization, background scan retries,
-retention enforcement and encrypted off-host backups are separate production
-gates.
+remain local-only. The API retries failed scans in the background after one
+minute and then five minutes. It also recovers uploads left pending by a process
+interruption. After three failed attempts, an administrator alert stays open
+until the document is archived; the file cannot be downloaded. DOCX/XLSX,
+photo normalization, retention enforcement, monitoring and encrypted off-host
+backups are separate production gates.

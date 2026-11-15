@@ -10,6 +10,7 @@ import * as argon2 from 'argon2';
 import { Pool } from 'pg';
 import { AppModule } from '../app.module';
 import { getConfig } from '../config';
+import { DocumentsService } from './documents.service';
 
 function fakeClamd():Server {
   return createServer((socket)=>{
@@ -51,6 +52,7 @@ test('documents remain private, scanned, integrity-checked and audited',async (c
   const tokens=Object.fromEntries(Object.keys(users).map((key)=>[key,randomBytes(32).toString('hex')])) as Record<keyof typeof users,string>;
   const employeeId=randomUUID();
   let app:Awaited<ReturnType<typeof NestFactory.create>>|undefined;
+  let recoveredScanner:Server|undefined;
   try {
     const hash=await argon2.hash(randomBytes(24).toString('hex'),{memoryCost:19_456,timeCost:2});
     for (const [key,role] of [['hr','hr_specialist'],['admin','platform_admin'],['manager','department_manager']] as const) {
@@ -104,6 +106,55 @@ test('documents remain private, scanned, integrity-checked and audited',async (c
     const unavailableDoc=await unavailable.json() as {id:string;status:string};
     assert.equal(unavailableDoc.status,'error');
     assert.equal((await get('hr',`/${unavailableDoc.id}/content`)).status,403);
+    const documents=app.get(DocumentsService);
+    await pool.query("UPDATE employee_documents SET next_scan_at=now()-interval '1 second' WHERE id=$1",[unavailableDoc.id]);
+    assert.equal(await documents.retryDue(),1);
+    const firstRetry=await pool.query<{status:string;scan_attempts:number}>(
+      'SELECT status,scan_attempts FROM employee_documents WHERE id=$1',[unavailableDoc.id]);
+    assert.equal(firstRetry.rows[0]?.status,'error');
+    assert.equal(firstRetry.rows[0]?.scan_attempts,2);
+    recoveredScanner=fakeClamd();
+    await new Promise<void>((resolve)=>recoveredScanner!.listen(0,'127.0.0.1',resolve));
+    process.env.CLAMD_PORT=String((recoveredScanner.address() as {port:number}).port);
+    await pool.query("UPDATE employee_documents SET next_scan_at=now()-interval '1 second' WHERE id=$1",[unavailableDoc.id]);
+    assert.equal(await documents.retryDue(),1);
+    assert.equal((await get('hr',`/${unavailableDoc.id}/content`)).status,200);
+    const recovered=await pool.query<{status:string;scan_attempts:number}>(
+      'SELECT status,scan_attempts FROM employee_documents WHERE id=$1',[unavailableDoc.id]);
+    assert.equal(recovered.rows[0]?.status,'clean');
+    assert.equal(recovered.rows[0]?.scan_attempts,3);
+    const interruptedId=randomUUID(),interruptedStorage=randomUUID();
+    await writeFile(join(config.privateDocumentRoot,'quarantine',interruptedStorage),pdf);
+    await pool.query(`INSERT INTO employee_documents
+      (id,employee_id,document_type,original_name,mime_type,byte_size,sha256,storage_name,status,uploaded_by,created_at)
+      VALUES ($1,$2,'order','Приказ.pdf','application/pdf',$3,$4,$5,'pending',$6,now()-interval '3 minutes')`,
+      [interruptedId,employeeId,pdf.length,createHash('sha256').update(pdf).digest('hex'),interruptedStorage,users.hr]);
+    assert.equal(await documents.retryDue(),1);
+    assert.equal((await get('hr',`/${interruptedId}/content`)).status,200);
+    await new Promise<void>((resolve)=>recoveredScanner!.close(()=>resolve()));
+    const exhausted=await upload('hr',pdf);
+    assert.equal(exhausted.status,201);
+    const exhaustedDoc=await exhausted.json() as {id:string;status:string};
+    assert.equal(exhaustedDoc.status,'error');
+    for (let attempt=0;attempt<2;attempt++) {
+      await pool.query("UPDATE employee_documents SET next_scan_at=now()-interval '1 second' WHERE id=$1",[exhaustedDoc.id]);
+      assert.equal(await documents.retryDue(),1);
+    }
+    assert.equal(await documents.retryDue(),0);
+    const alert=await fetch(`${await app.getUrl()}/api/v1/document-scan-alerts`,{
+      headers:{Cookie:`ttl_hr_session=${tokens.admin}`}});
+    assert.equal(alert.status,200);
+    const alertBody=await alert.json() as {items:Array<{documentId:string;scanAttempts:number}>};
+    assert.deepEqual(alertBody.items.map((item)=>[item.documentId,item.scanAttempts]),[[exhaustedDoc.id,3]]);
+    assert.equal((await fetch(`${await app.getUrl()}/api/v1/document-scan-alerts`,{
+      headers:{Cookie:`ttl_hr_session=${tokens.hr}`}})).status,403);
+    const closeAlert=await fetch(`${base}/${exhaustedDoc.id}/archive`,{method:'POST',headers:{
+      Cookie:`ttl_hr_session=${tokens.hr}`,Origin:config.appOrigin,'X-CSRF-Token':csrf('hr'),
+      'Content-Type':'application/json'},body:JSON.stringify({reason:'Повторная загрузка после сбоя проверки'})});
+    assert.equal(closeAlert.status,200);
+    const cleared=await fetch(`${await app.getUrl()}/api/v1/document-scan-alerts`,{
+      headers:{Cookie:`ttl_hr_session=${tokens.admin}`}});
+    assert.deepEqual((await cleared.json() as {items:unknown[]}).items,[]);
     const archived=await fetch(`${base}/${clean.id}/archive`,{method:'POST',headers:{Cookie:`ttl_hr_session=${tokens.hr}`,
       Origin:config.appOrigin,'X-CSRF-Token':csrf('hr'),'Content-Type':'application/json'},
       body:JSON.stringify({reason:'Заменён новым приказом'})});
@@ -115,10 +166,13 @@ test('documents remain private, scanned, integrity-checked and audited',async (c
   } finally {
     await app?.close();
     await new Promise<void>((resolve)=>scanner.close(()=>resolve()));
+    if (recoveredScanner) await new Promise<void>((resolve)=>recoveredScanner!.close(()=>resolve()));
     if (oldPort===undefined) delete process.env.CLAMD_PORT; else process.env.CLAMD_PORT=oldPort;
     const files=await pool.query<{storage_name:string;status:string}>(
       'SELECT storage_name,status FROM employee_documents WHERE employee_id=$1',[employeeId]);
     await pool.query(`DELETE FROM document_audit_events WHERE document_id IN
+      (SELECT id FROM employee_documents WHERE employee_id=$1)`,[employeeId]);
+    await pool.query(`DELETE FROM document_scan_alerts WHERE document_id IN
       (SELECT id FROM employee_documents WHERE employee_id=$1)`,[employeeId]);
     await pool.query('DELETE FROM employee_documents WHERE employee_id=$1',[employeeId]);
     for (const file of files.rows) {

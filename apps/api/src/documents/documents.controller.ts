@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Req, Res,
   ServiceUnavailableException, UseGuards } from '@nestjs/common';
-import { employeeDocumentSchema, employeeDocumentsSchema } from '@ttl-hr/contracts';
+import { documentScanAlertsSchema, employeeDocumentSchema, employeeDocumentsSchema } from '@ttl-hr/contracts';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service';
@@ -84,5 +84,17 @@ export class DocumentsController {
     const parsed=archiveSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException('Укажите причину архивирования');
     return employeeDocumentSchema.parse(await this.documents.archive(employeeId,id,req.auth.user,parsed.data.reason));
+  }
+}
+
+@Controller('document-scan-alerts')
+@UseGuards(SessionGuard)
+export class DocumentAlertsController {
+  constructor(private readonly documents:DocumentsService) {}
+
+  @Get()
+  async list(@Req() req:AuthenticatedRequest) {
+    localOnly();
+    return documentScanAlertsSchema.parse(await this.documents.alerts(req.auth.user));
   }
 }

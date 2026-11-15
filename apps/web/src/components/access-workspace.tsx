@@ -12,6 +12,7 @@ import {
 } from '@/lib/workflow';
 import { EmployeeShell } from './employee-shell';
 import { ReauthBox } from './reauth-box';
+import { DocumentScanAlerts } from './document-scan-alerts';
 
 const categories: Array<{ id: AccessCategory; label: string; description: string }> = [
   { id: 'work', label: 'Рабочие сведения', description: 'Должность, ставка, статус и назначения' },
@@ -111,6 +112,7 @@ function AccessSettings({ session }: { session: AuthSession }) {
   return <>
     <div className="content-heading"><div><div className="section-eyebrow">АДМИНИСТРИРОВАНИЕ</div><h1>Права доступа</h1><p>Настройте, кто видит рабочие, личные и защищённые сведения в карточках сотрудников.</p></div><button className="secondary-button" type="button" onClick={() => void refresh()} disabled={loading}><FontAwesomeIcon icon={faRotateRight} aria-hidden="true" /> Обновить</button></div>
     <div className="approval-summary"><FontAwesomeIcon icon={faShieldHalved} aria-hidden="true" /><span>Администратор всегда видит все данные. Право окончательно утверждать кадровые изменения принадлежит только генеральному директору и здесь не меняется.</span></div>
+    <DocumentScanAlerts />
     {error && <div className="form-error approval-feedback" role="alert">{error}</div>}{notice && <div className="approval-success approval-feedback" role="status"><FontAwesomeIcon icon={faCircleCheck} aria-hidden="true" /> {notice}</div>}
     {loading ? <div className="employee-empty" aria-live="polite">Загружаем настройки…</div> : <>
       <section className="employee-info-panel access-subject-panel"><h2>Для кого изменить доступ</h2><div className="access-subject-fields"><label>Тип правила<select value={subjectType} onChange={(event) => { const next = event.target.value as 'role' | 'user'; setSubjectType(next); setSubjectId(next === 'role' ? 'hr_specialist' : users.find((item) => item.role !== 'platform_admin')?.id ?? ''); }}><option value="role">Для роли</option><option value="user">Для человека</option></select></label><label>{subjectType === 'role' ? 'Роль' : 'Пользователь'}<select value={subjectId} onChange={(event) => setSubjectId(event.target.value)}>{subjectType === 'role' ? editableRoles.map((role) => <option key={role} value={role}>{roleLabels[role]}</option>) : users.map((user) => <option key={user.id} value={user.id}>{user.displayName} · {roleLabels[user.role] ?? user.role}</option>)}</select></label></div><p className="detail-muted">Явный запрет важнее разрешения. Если индивидуального правила нет, действует правило роли. Правила для администратора не изменяются.</p></section>

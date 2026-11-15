@@ -137,6 +137,11 @@ export const employeeDocumentSchema = z.object({
   originalName: z.string(), mimeType: z.string(), byteSize: z.number().int().positive(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/), status: z.enum(['pending','clean','infected','error','archived']),
   version: z.number().int().positive(), expiresOn: z.iso.date().nullable(), createdAt: z.iso.datetime(),
+  scanAttempts: z.number().int().min(0).max(3), nextScanAt: z.iso.datetime().nullable(),
 });
 export const employeeDocumentsSchema = z.object({ items: z.array(employeeDocumentSchema) });
 export type EmployeeDocument = z.infer<typeof employeeDocumentSchema>;
+export const documentScanAlertsSchema = z.object({items:z.array(z.object({
+  documentId:z.uuid(),employeeId:z.uuid(),employeeFullName:z.string(),originalName:z.string(),
+  scanAttempts:z.number().int().min(3),createdAt:z.iso.datetime(),
+}))});

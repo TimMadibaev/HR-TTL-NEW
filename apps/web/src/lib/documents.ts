@@ -1,7 +1,8 @@
-import { employeeDocumentSchema, employeeDocumentsSchema, type EmployeeDocument } from '@ttl-hr/contracts';
+import { documentScanAlertsSchema, employeeDocumentSchema, employeeDocumentsSchema, type EmployeeDocument } from '@ttl-hr/contracts';
 import { ApiError } from './api';
 
 export type { EmployeeDocument } from '@ttl-hr/contracts';
+export type DocumentScanAlert = ReturnType<typeof documentScanAlertsSchema.parse>['items'][number];
 const base=(employeeId:string)=>`/api/v1/employees/${encodeURIComponent(employeeId)}/documents`;
 
 async function request(url:string,init:RequestInit):Promise<Response> {
@@ -19,6 +20,12 @@ export async function getDocuments(employeeId:string):Promise<EmployeeDocument[]
   const response=await request(base(employeeId),{});
   if (!response.ok) return failure(response);
   return employeeDocumentsSchema.parse(await response.json()).items;
+}
+
+export async function getDocumentScanAlerts():Promise<DocumentScanAlert[]> {
+  const response=await request('/api/v1/document-scan-alerts',{});
+  if (!response.ok) return failure(response);
+  return documentScanAlertsSchema.parse(await response.json()).items;
 }
 
 export async function uploadDocument(employeeId:string,file:File,type:string,expiresOn:string,csrf:string):Promise<EmployeeDocument> {
