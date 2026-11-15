@@ -1,0 +1,78 @@
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { NestFactory } from '@nestjs/core';
+import * as argon2 from 'argon2';
+import { Pool } from 'pg';
+import { employeeDetailSchema, employeeListSchema, hireDraftResponseSchema } from '@ttl-hr/contracts';
+import { AppModule } from '../app.module';
+import { getConfig } from '../config';
+import { encryptSecret, newTotpSecret } from '../auth/crypto';
+
+test('HR draft enforces roles, identity and 2.0 FTE while appointments stay planned', async (context) => {
+  const config = getConfig();
+  if (config.appEnv !== 'local' || !['localhost','127.0.0.1','[::1]'].includes(new URL(config.databaseUrl).hostname)) {
+    context.skip('Local PostgreSQL only'); return;
+  }
+  const pool = new Pool({ connectionString:config.databaseUrl });
+  const hrId=randomUUID(); const adminId=randomUUID();
+  const hrToken=randomBytes(32).toString('hex'); const adminToken=randomBytes(32).toString('hex');
+  const passwordHash=await argon2.hash(randomBytes(32).toString('hex'),{memoryCost:19_456,timeCost:2});
+  let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
+  try {
+    for (const [id,role,token] of [[hrId,'hr_specialist',hrToken],[adminId,'platform_admin',adminToken]] as const) {
+      await pool.query(`INSERT INTO users (id,email,display_name,role,password_hash,totp_secret_ciphertext)
+        VALUES ($1,$2,$3,$4,$5,$6)`,[id,`people-${id}@example.invalid`,'People test',role,passwordHash,
+          encryptSecret(newTotpSecret(),config.mfaKey)]);
+      await pool.query(`INSERT INTO sessions (token_hash,user_id,expires_at) VALUES ($1,$2,now()+interval '20 minutes')`,
+        [createHash('sha256').update(token).digest('hex'),id]);
+    }
+    app=await NestFactory.create(AppModule,{logger:false}); app.setGlobalPrefix('api/v1');
+    await app.listen(0,'127.0.0.1'); const base=await app.getUrl();
+    const listUrl=`${base}/api/v1/employees`; const draftUrl=`${base}/api/v1/personnel-change-drafts`;
+    const csrf=(token:string)=>createHmac('sha256',config.csrfKey).update(`csrf:${token}`).digest('hex');
+    const post=(token:string,body:unknown)=>fetch(draftUrl,{method:'POST',headers:{
+      'Content-Type':'application/json',Origin:config.appOrigin,Cookie:`ttl_hr_session=${token}`,
+      'X-CSRF-Token':csrf(token)},body:JSON.stringify(body)});
+    const inn=String(Math.floor(Math.random()*1e12)).padStart(12,'0');
+    const passportNumber=String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+    const date='2026-12-01';
+    const draft={type:'hire',employee:{lastName:'Проверка',firstName:'Сотрудник',birthDate:'1990-01-02',
+      inn,passportSeries:'TEST',passportNumber},assignments:[
+      {kind:'primary',positionId:'first-deputy',fte:1,effectiveFrom:date},
+      {kind:'secondary',positionId:'technical-director',fte:1,effectiveFrom:date,effectiveTo:'2026-12-31'},
+      {kind:'secondary',positionId:'ceo-assistant',fte:1,effectiveFrom:'2027-01-01'}],basis:'Интеграционная проверка'};
+    assert.equal((await fetch(listUrl)).status,401);
+    assert.equal((await post(adminToken,draft)).status,403);
+    assert.equal((await post(hrToken,{...draft,assignments:[...draft.assignments,
+      {kind:'secondary',positionId:'ceo-assistant',fte:0.01,effectiveFrom:date}]})).status,400);
+    const created=await post(hrToken,draft); assert.equal(created.status,201);
+    const result=hireDraftResponseSchema.parse(await created.json());
+    const detail=await fetch(`${listUrl}/${result.employeeId}`,{headers:{Cookie:`ttl_hr_session=${hrToken}`}});
+    assert.equal(detail.status,200);
+    const employee=employeeDetailSchema.parse(await detail.json());
+    assert.equal(employee.employee.status,'candidate');
+    assert.equal(employee.assignments.length,3);
+    assert.ok(employee.assignments.every((item)=>item.status==='planned'));
+    assert.equal(employee.assignments.reduce((total,item)=>total+item.fte,0),3);
+    const list=employeeListSchema.parse(await (await fetch(`${listUrl}?limit=1&offset=0`,{
+      headers:{Cookie:`ttl_hr_session=${adminToken}`}})).json());
+    assert.equal(list.items.length,1); assert.ok(list.total>=1);
+    assert.equal(list.items[0]?.totalFte,2);
+    const duplicate=await post(hrToken,{...draft,employee:{...draft.employee,birthDate:'1991-01-02'}});
+    assert.equal(duplicate.status,409); assert.equal(((await duplicate.json()) as {code:string}).code,'IDENTITY_DUPLICATE');
+    const nameMatch=await post(hrToken,{...draft,employee:{...draft.employee,inn:inn+'1',passportNumber:passportNumber+'1'}});
+    assert.equal(nameMatch.status,409); assert.equal(((await nameMatch.json()) as {code:string}).code,'NAME_BIRTH_MATCH');
+    const confirmed=await post(hrToken,{...draft,employee:{...draft.employee,inn:inn+'1',passportNumber:passportNumber+'1'},confirmNameBirthMatch:true});
+    assert.equal(confirmed.status,201);
+  } finally {
+    await app?.close();
+    await pool.query(`DELETE FROM personnel_audit_events WHERE actor_id=$1`,[hrId]);
+    await pool.query(`DELETE FROM appointments WHERE created_by=$1`,[hrId]);
+    await pool.query(`DELETE FROM personnel_change_drafts WHERE created_by=$1`,[hrId]);
+    await pool.query(`DELETE FROM employees WHERE created_by=$1`,[hrId]);
+    await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[[hrId,adminId]]);
+    await pool.end();
+  }
+});

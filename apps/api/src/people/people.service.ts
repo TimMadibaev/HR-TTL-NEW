@@ -1,0 +1,123 @@
+import { randomUUID } from 'node:crypto';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import type { EmployeeDetail, EmployeeList, HireDraftRequest, HireDraftResponse, OrganizationNode } from '@ttl-hr/contracts';
+import { DatabaseService } from '../database.service';
+import { approvedStructure } from '../organization/approved-structure';
+
+function clean(value: string | undefined): string | null { return value?.trim() || null; }
+function nameKey(e: HireDraftRequest['employee']): string {
+  return [e.lastName, e.firstName, e.middleName ?? ''].join(' ').trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru');
+}
+function position(id: string, nodes: OrganizationNode[] = approvedStructure.roots): OrganizationNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node.kind === 'position' ? node : null;
+    const found = position(id, node.children);
+    if (found) return found;
+  }
+  return null;
+}
+function validateAssignments(assignments: HireDraftRequest['assignments']): void {
+  if (assignments.filter((item) => item.kind === 'primary').length !== 1) {
+    throw new BadRequestException('Требуется ровно одно основное назначение');
+  }
+  for (const item of assignments) {
+    if (!position(item.positionId)) throw new BadRequestException('Должность отсутствует в утверждённой схеме');
+    if (item.effectiveTo && item.effectiveTo < item.effectiveFrom) throw new BadRequestException('Неверный период назначения');
+    if (Math.abs(Math.round(item.fte * 100) - item.fte * 100) > 1e-8) throw new BadRequestException('Доля ставки задаётся с точностью до 0,01');
+  }
+  for (const date of new Set(assignments.map((item) => item.effectiveFrom))) {
+    const total = assignments.filter((item) => item.effectiveFrom <= date && (!item.effectiveTo || item.effectiveTo >= date))
+      .reduce((sum, item) => sum + Math.round(item.fte * 100), 0);
+    if (total > 200) throw new BadRequestException('Суммарная занятость превышает 2,0 ставки');
+  }
+}
+
+@Injectable()
+export class PeopleService {
+  constructor(private readonly db: DatabaseService) {}
+
+  async list(limit: number, offset: number): Promise<EmployeeList> {
+    const totalResult = await this.db.pool.query<{total:string}>('SELECT count(*)::text AS total FROM employees');
+    const result = await this.db.pool.query<{
+      id: string; full_name: string; status: EmployeeList['items'][number]['status']; primary_position_name: string | null;
+      total_fte: string; secondary_count: string;
+    }>(`SELECT e.id, concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS full_name, e.status,
+      max(a.position_name) FILTER (WHERE a.kind = 'primary') AS primary_position_name,
+      coalesce(peak.total_fte,0)::text AS total_fte,
+      count(a.id) FILTER (WHERE a.kind = 'secondary')::text AS secondary_count
+      FROM employees e LEFT JOIN appointments a ON a.employee_id=e.id
+      LEFT JOIN LATERAL (
+        SELECT max(at_start.fte_at_date) AS total_fte FROM (
+          SELECT sum(active.fte) AS fte_at_date
+          FROM (SELECT DISTINCT effective_from FROM appointments WHERE employee_id=e.id) start_date
+          JOIN appointments active ON active.employee_id=e.id
+            AND active.effective_from <= start_date.effective_from
+            AND (active.effective_to IS NULL OR active.effective_to >= start_date.effective_from)
+          GROUP BY start_date.effective_from
+        ) at_start
+      ) peak ON true
+      GROUP BY e.id,peak.total_fte ORDER BY e.last_name,e.first_name,e.id LIMIT $1 OFFSET $2`,[limit,offset]);
+    return { items: result.rows.map((r) => ({ id: r.id, fullName: r.full_name, status: r.status,
+      primaryPositionName: r.primary_position_name, totalFte: Number(r.total_fte), secondaryCount: Number(r.secondary_count) })),
+      total: Number(totalResult.rows[0]?.total ?? 0), limit, offset };
+  }
+
+  async detail(id: string): Promise<EmployeeDetail> {
+    const result = await this.db.pool.query<{
+      id: string; full_name: string; status: EmployeeDetail['employee']['status']; birth_date: string;
+      inn: string | null; passport_series: string | null; passport_number: string | null;
+    }>(`SELECT id,concat_ws(' ',last_name,first_name,middle_name) AS full_name,status,
+      birth_date::text,inn,passport_series,passport_number FROM employees WHERE id=$1`, [id]);
+    const row = result.rows[0];
+    if (!row) throw new NotFoundException('Сотрудник не найден');
+    const appointments = await this.db.pool.query<{id:string;kind:'primary'|'secondary';position_id:string;position_name:string;
+      fte:string;effective_from:string;effective_to:string|null;status:'planned'}>(
+      `SELECT id,kind,position_id,position_name,fte::text,effective_from::text,effective_to::text,status
+       FROM appointments WHERE employee_id=$1 ORDER BY effective_from,kind`, [id]);
+    return { employee: { id: row.id, fullName: row.full_name, status: row.status, birthDate: row.birth_date,
+      inn: row.inn, passportSeries: row.passport_series, passportNumber: row.passport_number },
+      assignments: appointments.rows.map((a) => ({ id:a.id, kind:a.kind, positionId:a.position_id,
+        positionName:a.position_name, fte:Number(a.fte), effectiveFrom:a.effective_from,
+        effectiveTo:a.effective_to, status:a.status })) };
+  }
+
+  async createHireDraft(input: HireDraftRequest, userId: string): Promise<HireDraftResponse> {
+    validateAssignments(input.assignments);
+    const e = input.employee;
+    const inn = clean(e.inn);
+    const series = clean(e.passportSeries);
+    const number = clean(e.passportNumber);
+    if (Boolean(series) !== Boolean(number)) throw new BadRequestException('Укажите серию и номер паспорта вместе');
+    const passportKey = series && number ? `${series.toLocaleUpperCase('ru').replace(/\s/g,'')}:${number.replace(/\s/g,'')}` : null;
+    const key = nameKey(e);
+    const client = await this.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(19802613)');
+      const duplicate = await client.query('SELECT id FROM employees WHERE ($1::text IS NOT NULL AND inn=$1) OR ($2::text IS NOT NULL AND passport_key=$2) LIMIT 1', [inn,passportKey]);
+      if (duplicate.rowCount) throw new ConflictException({code:'IDENTITY_DUPLICATE',message:'ИНН или паспорт уже указан в другой карточке'});
+      const nameMatch = await client.query('SELECT id FROM employees WHERE name_key=$1 AND birth_date=$2 LIMIT 1', [key,e.birthDate]);
+      if (nameMatch.rowCount && !input.confirmNameBirthMatch) throw new ConflictException({code:'NAME_BIRTH_MATCH',message:'Найдена карточка с тем же ФИО и датой рождения. Проверьте и подтвердите создание.'});
+      const employeeId=randomUUID(); const draftId=randomUUID();
+      await client.query(`INSERT INTO employees (id,last_name,first_name,middle_name,birth_date,inn,passport_series,passport_number,passport_key,name_key,status,created_by)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'candidate',$11)`,
+      [employeeId,e.lastName,e.firstName,clean(e.middleName),e.birthDate,inn,series,number,passportKey,key,userId]);
+      await client.query(`INSERT INTO personnel_change_drafts (id,employee_id,type,status,basis,confirmed_name_birth_match,snapshot_version,created_by)
+        VALUES ($1,$2,'hire','draft',$3,$4,$5,$6)`,
+      [draftId,employeeId,input.basis,Boolean(nameMatch.rowCount),approvedStructure.snapshotVersion,userId]);
+      for (const a of input.assignments) {
+        await client.query(`INSERT INTO appointments (id,employee_id,draft_id,kind,position_id,position_name,snapshot_version,fte,effective_from,effective_to,status,created_by)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'planned',$11)`,
+        [randomUUID(),employeeId,draftId,a.kind,a.positionId,position(a.positionId)!.name,approvedStructure.snapshotVersion,a.fte,a.effectiveFrom,a.effectiveTo ?? null,userId]);
+      }
+      await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type) VALUES ($1,$2,'draft_created')`,[draftId,userId]);
+      if (nameMatch.rowCount) await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type) VALUES ($1,$2,'name_birth_match_confirmed')`,[draftId,userId]);
+      await client.query('COMMIT');
+      return {draftId,employeeId,status:'draft'};
+    } catch (error) {
+      await client.query('ROLLBACK');
+      if ((error as {code?:string}).code === '23505') throw new ConflictException({code:'IDENTITY_DUPLICATE',message:'ИНН или паспорт уже указан в другой карточке'});
+      throw error;
+    } finally { client.release(); }
+  }
+}

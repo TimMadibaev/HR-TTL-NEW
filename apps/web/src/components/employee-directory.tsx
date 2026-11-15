@@ -1,0 +1,45 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faArrowRight, faCircleExclamation, faMagnifyingGlass, faUserPlus, faUsers } from '@fortawesome/free-solid-svg-icons';
+import type { AuthSession, EmployeeList } from '@ttl-hr/contracts';
+import { ApiError } from '@/lib/api';
+import { getEmployees } from '@/lib/employees';
+import { hrRu } from '@/i18n/ru';
+import { EmployeeShell } from './employee-shell';
+
+function Directory({ session }: { session: AuthSession }) {
+  const router = useRouter();
+  const [list, setList] = useState<EmployeeList | null>(null);
+  const [page, setPage] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    let active = true;
+    getEmployees(20, page * 20).then((result) => { if (active) setList(result); }).catch((cause: unknown) => {
+      if (!active) return;
+      if (cause instanceof ApiError && cause.status === 401) { router.replace('/login'); return; }
+      setError(cause instanceof Error ? cause.message : 'Не удалось открыть реестр.');
+    });
+    return () => { active = false; };
+  }, [router, reload, page]);
+  const filtered = useMemo(() => list?.items.filter((item) => `${item.fullName} ${item.primaryPositionName ?? ''}`.toLocaleLowerCase('ru').includes(query.toLocaleLowerCase('ru'))) ?? [], [list, query]);
+  const canCreate = session.user.role === 'hr_specialist';
+  return <>
+    <div className="content-heading employee-heading"><div><div className="section-eyebrow">КАДРОВЫЙ УЧЁТ</div><h1>{hrRu.directory}</h1><p>Карточки и назначения с учётом ваших прав доступа.</p></div>{canCreate && <Link className="primary-button employee-create" href="/employees/new"><FontAwesomeIcon icon={faUserPlus} aria-hidden="true" /> {hrRu.createDraft}</Link>}</div>
+    {!canCreate && <div className="employee-note" role="note">{hrRu.adminReadOnly}</div>}
+    <div className="employee-list-panel"><div className="employee-list-toolbar"><label htmlFor="employee-search" className="employee-search-label">Поиск на текущей странице<div className="employee-search"><FontAwesomeIcon icon={faMagnifyingGlass} aria-hidden="true" /><input id="employee-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={hrRu.search} /></div></label>{list && <span className="employee-count">Всего записей: {list.total}</span>}</div>
+      {error ? <div className="employee-empty" role="alert"><FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" /><h2>Реестр не загрузился</h2><p>{error}</p><button className="secondary-button" type="button" onClick={() => { setError(null); setReload((n) => n + 1); }}>Повторить</button></div>
+        : !list ? <div className="employee-empty" aria-live="polite">Загружаем реестр…</div>
+          : filtered.length === 0 ? <div className="employee-empty"><FontAwesomeIcon icon={faUsers} aria-hidden="true" /><h2>{query ? 'Ничего не найдено' : hrRu.empty}</h2><p>{query ? 'Измените поисковый запрос.' : canCreate ? hrRu.emptyHint : 'Карточки пока не созданы.'}</p></div>
+            : <ul className="employee-list">{filtered.map((employee) => <li key={employee.id}><Link href={`/employees/${encodeURIComponent(employee.id)}`} className="employee-row"><span className="employee-avatar" aria-hidden="true">{employee.fullName.slice(0, 1).toLocaleUpperCase('ru')}</span><span className="employee-identity"><strong>{employee.fullName}</strong><small>{employee.primaryPositionName ?? 'Основное назначение не вступило в силу'}</small></span><span className="employee-row-meta"><span className="employee-status">{({candidate:'Оформляется',active:'Работает',on_leave:'В отпуске',suspended:'Приостановлен',terminated:'Уволен'} as Record<string,string>)[employee.status]}</span><small>{employee.status === 'candidate' ? 'План: ' : ''}{employee.totalFte.toLocaleString('ru-RU')} ставки · совмещений: {employee.secondaryCount}</small></span><FontAwesomeIcon icon={faArrowRight} aria-hidden="true" className="employee-row-arrow" /></Link></li>)}</ul>}
+      {list && list.total > list.limit && <nav className="employee-pagination" aria-label="Страницы реестра"><button className="secondary-button" type="button" disabled={page === 0} onClick={() => { setList(null); setQuery(''); setPage((n) => n - 1); }}>Назад</button><span>Страница {page + 1} из {Math.ceil(list.total / list.limit)}</span><button className="secondary-button" type="button" disabled={(page + 1) * list.limit >= list.total} onClick={() => { setList(null); setQuery(''); setPage((n) => n + 1); }}>Далее</button></nav>}
+    </div>
+  </>;
+}
+
+export function EmployeeDirectory() { return <EmployeeShell>{(session) => <Directory session={session} />}</EmployeeShell>; }

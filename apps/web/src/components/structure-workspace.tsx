@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import type { AuthSession, OrganizationNode, OrganizationTree } from '@ttl-hr/contracts';
 import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { ReducedMotionConfig } from '@animate-ui/react/utils/motion';
@@ -16,6 +17,7 @@ import {
   faCircleExclamation,
   faDiagramProject,
   faRotateRight,
+  faUsers,
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { Brand } from '@/components/brand';
@@ -37,10 +39,11 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <nav aria-label="Основная навигация" className="workspace-nav">
       <div className="nav-group-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
-      <a href="/structure" className="nav-link nav-link-active" aria-current="page" onClick={onNavigate}>
+      <Link href="/structure" className="nav-link nav-link-active" aria-current="page" onClick={onNavigate}>
         <FontAwesomeIcon icon={faDiagramProject} aria-hidden="true" />
         <span>Структура компании</span>
-      </a>
+      </Link>
+      <Link href="/employees" className="nav-link" onClick={onNavigate}><FontAwesomeIcon icon={faUsers} aria-hidden="true" /><span>Сотрудники</span></Link>
     </nav>
   );
 }

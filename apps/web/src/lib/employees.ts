@@ -1,0 +1,46 @@
+import { ApiError } from './api';
+import { employeeDetailSchema, employeeListSchema, hireDraftResponseSchema, type EmployeeDetail, type EmployeeList, type HireDraftRequest } from '@ttl-hr/contracts';
+
+export type { EmployeeDetail } from '@ttl-hr/contracts';
+export type HireDraftInput = HireDraftRequest;
+
+export function peakFte(assignments: Array<{ fte: number; effectiveFrom: string; effectiveTo?: string | null }>): number {
+  const dates = [...new Set(assignments.map((assignment) => assignment.effectiveFrom))];
+  return Math.max(0, ...dates.map((date) => assignments
+    .filter((assignment) => assignment.effectiveFrom <= date && (!assignment.effectiveTo || assignment.effectiveTo >= date))
+    .reduce((sum, assignment) => sum + Math.round(assignment.fte * 100), 0))) / 100;
+}
+
+async function get<T>(path: string): Promise<T> {
+  let response: Response;
+  try { response = await fetch(`/api/v1${path}`, { credentials: 'same-origin', cache: 'no-store' }); }
+  catch { throw new ApiError(0, 'Нет соединения с сервером. Повторите попытку.'); }
+  if (response.status === 401) throw new ApiError(401, 'Сеанс завершён. Войдите снова.');
+  if (!response.ok) throw new ApiError(response.status, 'Не удалось загрузить данные сотрудников.');
+  return response.json() as Promise<T>;
+}
+
+export async function getEmployees(limit = 50, offset = 0): Promise<EmployeeList> {
+  return employeeListSchema.parse(await get<unknown>(`/employees?limit=${limit}&offset=${offset}`));
+}
+export async function getEmployee(id: string): Promise<EmployeeDetail> {
+  return employeeDetailSchema.parse(await get<unknown>(`/employees/${encodeURIComponent(id)}`));
+}
+
+export async function createHireDraft(input: HireDraftInput, csrfToken: string): Promise<{ draftId: string; employeeId: string; status: 'draft' }> {
+  let response: Response;
+  try {
+    response = await fetch('/api/v1/personnel-change-drafts', {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify(input),
+    });
+  } catch { throw new ApiError(0, 'Нет соединения с сервером. Черновик не сохранён.'); }
+  const body = await response.json().catch(() => null) as { code?: string; message?: string; draftId?: string; employeeId?: string; status?: string } | null;
+  if (!response.ok) {
+    const error = new ApiError(response.status, body?.message ?? 'Не удалось сохранить проект.');
+    Object.assign(error, { code: body?.code });
+    throw error;
+  }
+  return hireDraftResponseSchema.parse(body);
+}

@@ -11,7 +11,7 @@ interface UserRow {
   id: string;
   email: string;
   display_name: string;
-  role: 'platform_admin';
+  role: AuthUser['role'];
   password_hash: string;
   totp_secret_ciphertext: string;
 }

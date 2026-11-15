@@ -1,0 +1,100 @@
+import { randomUUID } from 'node:crypto';
+import { createInterface } from 'node:readline/promises';
+import { stdin, stdout, stderr } from 'node:process';
+import * as argon2 from 'argon2';
+import { Pool } from 'pg';
+import { getConfig } from '../config';
+import { encryptSecret, newTotpSecret, verifyTotp } from '../auth/crypto';
+
+async function hiddenPassword(label: string): Promise<string> {
+  if (!stdin.isTTY || !stdin.setRawMode) throw new Error('An interactive terminal is required');
+  stdout.write(label);
+  return new Promise<string>((resolve, reject) => {
+    let value = '';
+    const finish = (error?: Error) => {
+      stdin.off('data', onData);
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdout.write('\n');
+      if (error) reject(error); else resolve(value);
+    };
+    const onData = (chunk: Buffer) => {
+      const input = chunk.toString('utf8');
+      for (const char of input) {
+        if (char === '\r' || char === '\n') return finish();
+        if (char === '\u0003') return finish(new Error('Cancelled'));
+        if (char === '\u0008' || char === '\u007f') value = value.slice(0, -1);
+        else if (char >= ' ') value += char;
+      }
+    };
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.on('data', onData);
+  });
+}
+
+async function main(): Promise<void> {
+  const config = getConfig();
+  if (config.appEnv !== 'local') throw new Error('HR provisioning is local-only until access management is available');
+  if (!stdin.isTTY || !stdout.isTTY) throw new Error('Run in a private interactive terminal');
+  const pool = new Pool({ connectionString: config.databaseUrl });
+  try {
+    const io = createInterface({ input: stdin, output: stdout });
+    const email = (await io.question('HR work email: ')).trim().toLowerCase();
+    const displayName = (await io.question('Display name: ')).trim();
+    io.close();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !displayName || displayName.length > 200) {
+      throw new Error('Invalid email or display name');
+    }
+    const password = await hiddenPassword('New password (minimum 12 characters, hidden): ');
+    const confirmation = await hiddenPassword('Repeat password (hidden): ');
+    if (password.length < 12 || password.length > 1024 || password !== confirmation) {
+      throw new Error('Password too short, too long, or confirmation mismatch');
+    }
+    const secret = newTotpSecret();
+    const uri = new URL(`otpauth://totp/${encodeURIComponent(`TTL HR:${email}`)}`);
+    uri.searchParams.set('secret', secret);
+    uri.searchParams.set('issuer', 'TTL HR');
+    uri.searchParams.set('algorithm', 'SHA1');
+    uri.searchParams.set('digits', '6');
+    uri.searchParams.set('period', '30');
+    stdout.write('\nAdd the account to your authenticator using this one-time URI:\n');
+    stdout.write(`${uri.toString()}\n\n`);
+    const codePrompt = createInterface({ input: stdin, output: stdout });
+    const code = (await codePrompt.question('Current six-digit code: ')).trim();
+    codePrompt.close();
+    if (!verifyTotp(secret, code)) throw new Error('Authenticator code did not match; no account was created');
+
+    const passwordHash = await argon2.hash(password, {
+      type: argon2.argon2id, memoryCost: 65_536, timeCost: 3, parallelism: 1,
+    });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(19802611)');
+      const recheck = await client.query('SELECT 1 FROM users WHERE lower(email)=$1', [email]);
+      if (recheck.rowCount) throw new Error('Email already exists');
+      const userId = randomUUID();
+      await client.query(
+        `INSERT INTO users (id, email, display_name, role, password_hash, totp_secret_ciphertext)
+         VALUES ($1, $2, $3, 'hr_specialist', $4, $5)`,
+        [userId, email, displayName, passwordHash, encryptSecret(secret, config.mfaKey)],
+      );
+      await client.query('INSERT INTO auth_audit_events (user_id, event_type) VALUES ($1, $2)', [userId, 'hr_user_created']);
+      await client.query('COMMIT');
+      stdout.write('HR account created. Sign in with your password and authenticator.\n');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  } finally {
+    await pool.end();
+  }
+}
+
+void main().catch((error: unknown) => {
+  stderr.write(`HR provisioning failed: ${error instanceof Error ? error.message : 'unknown error'}\n`);
+  process.exitCode = 1;
+});

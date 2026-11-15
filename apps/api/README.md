@@ -49,8 +49,32 @@ with AES-256-GCM. Only session token hashes are saved in PostgreSQL.
 
 ## Scope boundary
 
-The current database supports the first administrator and sessions. Fine-grained
-role permissions, employee cards, approvals, organization editing, printing,
-OpenAPI generation, recovery and multi-admin enrollment belong to later slices.
-The approved structure endpoint remains unavailable in production until its
-database model and access rules are implemented.
+The local database supports an administrator, HR specialists, sessions, candidate
+cards and hire drafts. Fine-grained access policies, approval by the general
+director, organization editing, printing, OpenAPI generation, recovery and
+multi-admin enrollment belong to later slices. Employee and organization
+endpoints remain unavailable in production until access rules are implemented.
+
+## Local employee draft slice
+
+After applying migrations with `pnpm --filter @ttl-hr/api migrate`, an authorized
+operator can create an HR specialist locally with `pnpm --filter @ttl-hr/api
+provision:hr` in a private interactive terminal. This command asks for a
+password and TOTP enrollment, and records account creation in the auth audit.
+It is intentionally disabled outside `APP_ENV=local` until the configurable
+access model is ready.
+
+Authenticated local routes: `GET /employees?limit=50&offset=0` returns
+`{items,total,limit,offset}`; `GET /employees/:id` returns a candidate card and
+planned assignments. `POST /personnel-change-drafts` requires an HR specialist,
+exact `Origin`, and `X-CSRF-Token`. It accepts a `hire` project with employee
+identity, one primary assignment, zero or more secondary assignments, dates,
+FTE and a basis. Assignments reference position IDs from the approved
+19.05.2026 snapshot. The server returns 409 `IDENTITY_DUPLICATE` for an existing
+INN or passport; it returns 409 `NAME_BIRTH_MATCH` if name and date match until
+HR confirms and retries. Confirmation is audited. Each assignment is at most
+1.0 FTE and concurrent total is at most 2.0. The employee remains `candidate`,
+all appointments remain `planned`, and the change remains `draft`. No endpoint
+currently approves or applies it; the general director's approval workflow is
+still to be built. All new employee routes return 503 outside local mode until
+department-scoped access controls are implemented.
