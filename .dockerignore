@@ -1,0 +1,11 @@
+.git
+.github
+.env
+.env.*
+node_modules
+**/node_modules
+*.log
+*.pdf
+docs
+apps
+README.md
