@@ -7,7 +7,9 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft, faBriefcase, faCircleExclamation, faUser } from '@fortawesome/free-solid-svg-icons';
 import { ApiError } from '@/lib/api';
 import { getEmployee, peakFte, type EmployeeDetail } from '@/lib/employees';
+import type { AuthSession } from '@ttl-hr/contracts';
 import { EmployeeShell } from './employee-shell';
+import { EmployeeDocuments } from './employee-documents';
 
 function formatDate(value: string): string {
   const [year, month, day] = value.split('-').map(Number);
@@ -16,7 +18,7 @@ function formatDate(value: string): string {
 const assignmentStatusLabels: Record<string, string> = { planned: 'Планируется', active: 'Действует', ended: 'Завершено', cancelled: 'Отменено' };
 const employeeStatusLabels: Record<string, string> = { candidate: 'Оформляется', active: 'Работает', on_leave: 'В отпуске', suspended: 'Приостановлен', terminated: 'Уволен' };
 
-function Card({ id }: { id: string }) {
+function Card({ id, session }: { id: string; session: AuthSession }) {
   const router = useRouter();
   const [record, setRecord] = useState<EmployeeDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +41,8 @@ function Card({ id }: { id: string }) {
       {record.employee.status === 'candidate' && <div className="employee-note" role="note">Проект приёма сохранён и ещё не отправлен на согласование. Назначения пока не действуют.</div>}
       <div className="employee-card-grid"><section className="employee-info-panel" aria-labelledby="personal-heading"><h2 id="personal-heading">Личные сведения</h2><dl><div><dt>Дата рождения</dt><dd>{record.visibility?.personal === false ? 'Нет доступа' : record.employee.birthDate ? formatDate(record.employee.birthDate) : 'Не указана'}</dd></div><div><dt>ИНН</dt><dd>{record.visibility?.sensitive === false ? 'Нет доступа' : record.employee.inn ?? 'Не указан'}</dd></div><div><dt>Паспорт</dt><dd>{record.visibility?.sensitive === false ? 'Нет доступа' : [record.employee.passportSeries, record.employee.passportNumber].filter(Boolean).join(' ') || 'Не указан'}</dd></div></dl></section>
       <section className="employee-info-panel" aria-labelledby="assignment-heading"><h2 id="assignment-heading">Назначения и совмещения</h2>{record.assignments.length === 0 ? <p className="detail-muted">Назначений пока нет.</p> : <ul className="assignment-list">{record.assignments.map((assignment) => <li key={assignment.id}><span className="assignment-icon"><FontAwesomeIcon icon={faBriefcase} aria-hidden="true" /></span><span><strong>{assignment.positionName}</strong><small>{assignment.kind === 'primary' ? 'Основная должность' : 'Совмещение'} · Ставка: {assignment.fte.toLocaleString('ru-RU')}</small><small>С {formatDate(assignment.effectiveFrom)}{assignment.effectiveTo ? ` по ${formatDate(assignment.effectiveTo)}` : ''} · {assignmentStatusLabels[assignment.status] ?? assignment.status}</small></span></li>)}</ul>}</section></div>
+      <EmployeeDocuments employeeId={id} session={session} visible={record.visibility?.sensitive ?? false} />
     </>}
   </>;
 }
-export function EmployeeCard({ id }: { id: string }) { return <EmployeeShell>{() => <Card id={id} />}</EmployeeShell>; }
+export function EmployeeCard({ id }: { id: string }) { return <EmployeeShell>{(session) => <Card id={id} session={session} />}</EmployeeShell>; }

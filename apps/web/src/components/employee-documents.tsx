@@ -1,0 +1,86 @@
+'use client';
+
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faArrowDown, faFileArrowUp, faFileCircleExclamation, faFolderClosed, faBoxArchive } from '@fortawesome/free-solid-svg-icons';
+import type { AuthSession } from '@ttl-hr/contracts';
+import { archiveDocument, downloadDocument, getDocuments, uploadDocument, type EmployeeDocument } from '@/lib/documents';
+
+const types:Record<EmployeeDocument['documentType'],string>={contract:'Договор',order:'Приказ',identity:'Удостоверение личности',other:'Другой документ'};
+const statuses:Record<EmployeeDocument['status'],string>={pending:'Ожидает проверки',clean:'Проверен',infected:'Заблокирован антивирусом',error:'Проверка недоступна',archived:'В архиве'};
+const allowed=['application/pdf','image/jpeg','image/png'];
+const date=(value:string)=>new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeZone:'Asia/Dushanbe'}).format(new Date(value));
+
+export function EmployeeDocuments({employeeId,session,visible}:{employeeId:string;session:AuthSession;visible:boolean}) {
+  const [items,setItems]=useState<EmployeeDocument[]|null>(null);
+  const [error,setError]=useState<string|null>(null);
+  const [notice,setNotice]=useState<string|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [file,setFile]=useState<File|null>(null);
+  const [type,setType]=useState<EmployeeDocument['documentType']>('order');
+  const [expiresOn,setExpiresOn]=useState('');
+  const [archiving,setArchiving]=useState<string|null>(null);
+  const [archiveReason,setArchiveReason]=useState('');
+  const input=useRef<HTMLInputElement>(null);
+  const canWrite=session.user.role==='hr_specialist' || session.user.role==='hr_admin';
+  useEffect(()=>{
+    if (!visible) return;
+    let active=true;
+    getDocuments(employeeId).then((value)=>{if(active){setItems(value);setError(null);}})
+      .catch((cause:unknown)=>{if(active)setError(cause instanceof Error ? cause.message : 'Документы не загрузились.');});
+    return ()=>{active=false;};
+  },[employeeId,visible]);
+
+  async function submit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();if (!file || busy) return;
+    setError(null);setNotice(null);
+    if (!allowed.includes(file.type) || file.size===0 || file.size>20*1024*1024) {
+      setError('Выберите PDF, JPG или PNG размером не более 20 МБ.');return;
+    }
+    setBusy(true);
+    try {
+      const saved=await uploadDocument(employeeId,file,type,expiresOn,session.csrfToken);
+      setItems((previous)=>[saved,...(previous ?? [])]);setFile(null);setExpiresOn('');
+      if(input.current) input.current.value='';
+      setNotice(saved.status==='clean' ? 'Документ проверен и доступен для скачивания.' :
+        saved.status==='infected' ? 'Антивирус заблокировал файл. Он не доступен для скачивания.' :
+        'Файл сохранён в карантине. Проверка недоступна; скачивание закрыто.');
+    } catch(cause) { setError(cause instanceof Error ? cause.message : 'Не удалось загрузить документ.'); }
+    finally { setBusy(false); }
+  }
+  async function download(item:EmployeeDocument) {
+    setError(null);
+    try { await downloadDocument(employeeId,item); }
+    catch(cause) { setError(cause instanceof Error ? cause.message : 'Не удалось скачать документ.'); }
+  }
+  async function archive(event:FormEvent<HTMLFormElement>,item:EmployeeDocument) {
+    event.preventDefault();if(busy)return;
+    setBusy(true);setError(null);setNotice(null);
+    try {
+      const saved=await archiveDocument(employeeId,item.id,archiveReason.trim(),session.csrfToken);
+      setItems((previous)=>previous?.map((row)=>row.id===saved.id ? saved : row) ?? null);
+      setArchiving(null);setArchiveReason('');setNotice('Документ перемещён в архив.');
+    } catch(cause) { setError(cause instanceof Error ? cause.message : 'Не удалось архивировать документ.'); }
+    finally { setBusy(false); }
+  }
+
+  return <section className="employee-info-panel documents-panel" aria-labelledby="documents-heading">
+    <div className="documents-heading"><div><div className="section-eyebrow">ЗАКРЫТЫЙ РАЗДЕЛ</div><h2 id="documents-heading">Документы</h2><p>Файлы проходят антивирусную проверку до скачивания.</p></div><FontAwesomeIcon icon={faFolderClosed} aria-hidden="true" /></div>
+    {!visible ? <p className="detail-muted">Нет доступа к документам сотрудника.</p> : <>
+      {error && <div className="form-error" role="alert"><FontAwesomeIcon icon={faFileCircleExclamation} aria-hidden="true" /> {error}</div>}
+      {notice && <div className="approval-success" role="status">{notice}</div>}
+      {canWrite && <form className="documents-upload" onSubmit={(event)=>void submit(event)}>
+        <label>Файл PDF, JPG или PNG<input ref={input} type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required onChange={(event)=>setFile(event.target.files?.[0] ?? null)} /></label>
+        <label>Тип документа<select value={type} onChange={(event)=>setType(event.target.value as EmployeeDocument['documentType'])}>{Object.entries(types).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+        <label>Срок действия, если есть<input type="date" value={expiresOn} onChange={(event)=>setExpiresOn(event.target.value)} /></label>
+        <button className="primary-button" type="submit" disabled={!file || busy}><FontAwesomeIcon icon={faFileArrowUp} aria-hidden="true" /> {busy?'Загружаем…':'Загрузить документ'}</button>
+      </form>}
+      {!items ? <p className="detail-muted" aria-live="polite">Загружаем список документов…</p> : !items.length ? <p className="detail-muted">Документов пока нет.</p> :
+        <ul className="documents-list">{items.map((item)=><li key={item.id}>
+          <div className="document-main"><strong>{item.originalName}</strong><span>{types[item.documentType]} · {date(item.createdAt)}{item.expiresOn ? ` · до ${item.expiresOn.split('-').reverse().join('.')}` : ''}</span><span className={`document-status document-status-${item.status}`}>{statuses[item.status]}</span></div>
+          <div className="document-actions">{item.status==='clean' && <button type="button" className="secondary-button" onClick={()=>void download(item)}><FontAwesomeIcon icon={faArrowDown} aria-hidden="true" /> Скачать</button>}{canWrite && item.status!=='archived' && <button type="button" className="document-archive-button" onClick={()=>{setArchiving(item.id);setArchiveReason('');}}><FontAwesomeIcon icon={faBoxArchive} aria-hidden="true" /> В архив</button>}</div>
+          {archiving===item.id && <form className="document-archive-form" onSubmit={(event)=>void archive(event,item)}><label>Причина архивирования<input required minLength={3} maxLength={500} value={archiveReason} onChange={(event)=>setArchiveReason(event.target.value)} /></label><button className="secondary-button" type="submit" disabled={busy}>Подтвердить</button><button className="document-archive-button" type="button" onClick={()=>setArchiving(null)}>Отмена</button></form>}
+        </li>)}</ul>}
+    </>}
+  </section>;
+}

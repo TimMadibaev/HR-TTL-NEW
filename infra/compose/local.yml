@@ -32,6 +32,16 @@ services:
       retries: 10
     restart: unless-stopped
 
+  clamav:
+    profiles: [documents]
+    image: clamav/clamav:1.5.4-debian13-slim
+    ports:
+      - 127.0.0.1:3310:3310
+    volumes:
+      - clamav_data:/var/lib/clamav
+    restart: "no"
+
 volumes:
   postgres_data:
   redis_data:
+  clamav_data:

@@ -31,6 +31,7 @@ jobs:
       APP_ORIGIN: http://localhost:3000
       API_PORT: 3001
       DATABASE_URL: postgresql://ttl_hr:ci-only@127.0.0.1:55432/ttl_hr
+      PRIVATE_DOCUMENT_ROOT: /tmp/ttl-hr-documents
     steps:
       - uses: actions/checkout@v7
         with:

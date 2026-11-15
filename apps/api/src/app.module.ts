@@ -11,9 +11,11 @@ import { AccessController } from './access/access.controller';
 import { AccessService } from './access/access.service';
 import { ApprovalController } from './approvals/approval.controller';
 import { ApprovalService } from './approvals/approval.service';
+import { DocumentsController } from './documents/documents.controller';
+import { DocumentsService } from './documents/documents.service';
 
 @Module({
-  controllers: [AuthController, HealthController, OrganizationController, PeopleController, AccessController, ApprovalController],
-  providers: [DatabaseService, AuthService, SessionGuard, PeopleService, AccessService, ApprovalService],
+  controllers: [AuthController, HealthController, OrganizationController, PeopleController, AccessController, ApprovalController, DocumentsController],
+  providers: [DatabaseService, AuthService, SessionGuard, PeopleService, AccessService, ApprovalService, DocumentsService],
 })
 export class AppModule {}

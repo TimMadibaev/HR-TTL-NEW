@@ -131,3 +131,12 @@ export const personnelDecisionSchema = z.strictObject({
 });
 export type PersonnelDraftSummary = z.infer<typeof personnelDraftSummarySchema>;
 export type PersonnelDraftDetail = z.infer<typeof personnelDraftDetailSchema>;
+
+export const employeeDocumentSchema = z.object({
+  id: z.uuid(), employeeId: z.uuid(), documentType: z.enum(['contract','order','identity','other']),
+  originalName: z.string(), mimeType: z.string(), byteSize: z.number().int().positive(),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/), status: z.enum(['pending','clean','infected','error','archived']),
+  version: z.number().int().positive(), expiresOn: z.iso.date().nullable(), createdAt: z.iso.datetime(),
+});
+export const employeeDocumentsSchema = z.object({ items: z.array(employeeDocumentSchema) });
+export type EmployeeDocument = z.infer<typeof employeeDocumentSchema>;

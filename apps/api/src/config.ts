@@ -1,4 +1,4 @@
-import { resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { isIP } from 'node:net';
 import { config as loadDotEnv } from 'dotenv';
 
@@ -13,6 +13,9 @@ export interface AppConfig {
   piiKey: Buffer;
   csrfKey: Buffer;
   trustedProxyIps: string[];
+  privateDocumentRoot: string;
+  clamdHost: string;
+  clamdPort: number;
 }
 
 function required(name: string): string {
@@ -47,6 +50,18 @@ export function getConfig(): AppConfig {
   if (appEnv === 'production' && trustedProxyIps.length === 0) {
     throw new Error('TRUSTED_PROXY_IPS must identify the reverse proxy before production startup');
   }
+  const privateRootSetting=required('PRIVATE_DOCUMENT_ROOT');
+  const privateDocumentRoot=resolve(privateRootSetting);
+  const repoRoot=resolve(__dirname,'../../..');
+  const insideRepo=relative(repoRoot,privateDocumentRoot);
+  if (!isAbsolute(privateRootSetting) || insideRepo==='' ||
+    (insideRepo!=='..' && !insideRepo.startsWith(`..${sep}`) && !isAbsolute(insideRepo))) {
+    throw new Error('PRIVATE_DOCUMENT_ROOT must be an absolute directory outside the project');
+  }
+  const clamdHost=process.env.CLAMD_HOST ?? '127.0.0.1';
+  if (!/^[a-zA-Z0-9.-]+$/.test(clamdHost)) throw new Error('CLAMD_HOST must be a hostname or IP');
+  const clamdPort=Number(process.env.CLAMD_PORT ?? '3310');
+  if (!Number.isInteger(clamdPort) || clamdPort<1 || clamdPort>65535) throw new Error('CLAMD_PORT must be valid');
   return {
     appEnv,
     appOrigin,
@@ -56,5 +71,8 @@ export function getConfig(): AppConfig {
     piiKey: key('PII_ENCRYPTION_KEY'),
     csrfKey: key('CSRF_SECRET'),
     trustedProxyIps,
+    privateDocumentRoot,
+    clamdHost,
+    clamdPort,
   };
 }

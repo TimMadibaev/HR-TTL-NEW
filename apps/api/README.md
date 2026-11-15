@@ -144,3 +144,35 @@ active manager or director. Missing mapping blocks submission. A future-dated
 approved hire remains `candidate` with planned appointments. A local worker
 runs at API startup and every minute to apply due approved hires and activate
 or end appointments. The same operation is idempotent under a database lock.
+
+## Local private-document slice
+
+Set `PRIVATE_DOCUMENT_ROOT` to an absolute directory outside this repository.
+The API creates `quarantine` and `clean` subdirectories there and uses random
+storage names. In local Docker, start the optional antivirus with
+`docker compose --env-file .env -f infra/compose/local.yml --profile documents up -d clamav`.
+The API connects to `CLAMD_HOST:CLAMD_PORT` (default `127.0.0.1:3310`). Keep
+this unauthenticated ClamAV TCP port on loopback or a private container network.
+The service needs its signature database before files can pass scanning.
+
+The first local slice accepts PDF, JPEG and PNG up to 20 MB. The browser sends
+the file as a raw request body with `X-File-Name` (URI encoded),
+`X-Document-Type` (`contract`, `order`, `identity`, `other`) and optional
+`X-Expires-On`. The API checks the extension, declared MIME and file signature,
+then scans the bytes with ClamAV `INSTREAM`. A scan error keeps the file in
+quarantine with status `error`; an infected file remains in quarantine.
+Only status `clean` can be downloaded after checking permissions, size,
+signature and SHA-256 again. Documents use the `sensitive` access category.
+
+| Method | Route | Result |
+|---|---|---|
+| GET | `/employees/:employeeId/documents` | Authorized metadata list; no filesystem path |
+| POST | `/employees/:employeeId/documents` | HR upload to quarantine, scan, and return status |
+| GET | `/employees/:employeeId/documents/:id/content` | Authorized attachment, only when clean |
+| POST | `/employees/:employeeId/documents/:id/archive` | HR archive with JSON `{reason}`; blocks future downloads |
+
+Upload and archive require Origin and CSRF. Download and archive are audited.
+The API never serves the private directory as static content. These routes
+remain local-only. DOCX/XLSX, photo normalization, background scan retries,
+retention enforcement and encrypted off-host backups are separate production
+gates.
