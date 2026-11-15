@@ -1,0 +1,167 @@
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { NestFactory } from '@nestjs/core';
+import * as argon2 from 'argon2';
+import { Pool } from 'pg';
+import { AppModule } from '../app.module';
+import { ApprovalService } from './approval.service';
+import { getConfig } from '../config';
+
+test('local access policies and hire approval enforce role, branch, reauth and future effective date', async (context) => {
+  const config=getConfig();
+  if (config.appEnv!=='local' || !['localhost','127.0.0.1','[::1]'].includes(new URL(config.databaseUrl).hostname)) {
+    context.skip('Local PostgreSQL only');return;
+  }
+  const pool=new Pool({connectionString:config.databaseUrl});
+  const ids={admin:randomUUID(),hr:randomUUID(),manager:randomUUID(),director:randomUUID()};
+  const tokens=Object.fromEntries(Object.keys(ids).map((key)=>[key,randomBytes(32).toString('hex')])) as Record<keyof typeof ids,string>;
+  const password=randomBytes(24).toString('hex');
+  const passwordHash=await argon2.hash(password,{memoryCost:19_456,timeCost:2});
+  let app:Awaited<ReturnType<typeof NestFactory.create>>|undefined;
+  let directorDenyId:string|undefined;
+  try {
+    for (const [key,role] of [['admin','platform_admin'],['hr','hr_specialist'],['manager','department_manager'],
+      ['director','general_director']] as const) {
+      await pool.query(`INSERT INTO users (id,email,display_name,role,password_hash,totp_secret_ciphertext)
+        VALUES ($1,$2,$3,$4,$5,'test-only')`,[ids[key],`approval-${ids[key]}@example.invalid`,key,role,passwordHash]);
+      await pool.query(`INSERT INTO sessions (token_hash,user_id,expires_at)
+        VALUES ($1,$2,now()+interval '1 hour')`,[createHash('sha256').update(tokens[key]).digest('hex'),ids[key]]);
+    }
+    app=await NestFactory.create(AppModule,{logger:false});app.setGlobalPrefix('api/v1');
+    await app.listen(0,'127.0.0.1');const base=`${await app.getUrl()}/api/v1`;
+    const csrf=(key:keyof typeof ids)=>createHmac('sha256',config.csrfKey).update(`csrf:${tokens[key]}`).digest('hex');
+    const get=(key:keyof typeof ids,path:string)=>fetch(`${base}${path}`,{headers:{Cookie:`ttl_hr_session=${tokens[key]}`}});
+    const mutate=(key:keyof typeof ids,path:string,method:string,body:unknown)=>fetch(`${base}${path}`,{
+      method,headers:{Cookie:`ttl_hr_session=${tokens[key]}`,Origin:config.appOrigin,
+        'X-CSRF-Token':csrf(key),'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const reauth=(key:keyof typeof ids)=>mutate(key,'/auth/reauth','POST',{password});
+
+    const draftInput={type:'hire',employee:{lastName:'Тест',firstName:'Маршрут',birthDate:'1993-05-06',
+      inn:String(Math.floor(Math.random()*1e12)).padStart(12,'0')},assignments:[
+      {kind:'primary',positionId:'quality-engineer',fte:1,effectiveFrom:'2030-01-01'}],basis:'Проверка маршрута согласования'};
+    const created=await mutate('hr','/personnel-change-drafts','POST',draftInput);
+    assert.equal(created.status,201);
+    const {draftId,employeeId}=await created.json() as {draftId:string;employeeId:string};
+
+    const unassigned=await mutate('hr',`/personnel-change-drafts/${draftId}/submit`,'POST',{});
+    assert.equal(unassigned.status,409);
+    assert.equal(((await unassigned.json()) as {code:string}).code,'MANAGER_UNASSIGNED');
+    assert.equal((await get('manager',`/employees/${employeeId}`)).status,403);
+
+    const policy={subjectType:'user',subjectId:ids.hr,category:'sensitive',effect:'deny',scope:'company',
+      reason:'Ограничение для проверки доступа'};
+    assert.equal((await mutate('admin','/access/policies','PUT',policy)).status,403);
+    assert.equal((await reauth('admin')).status,200);
+    const deniedAdmin=await mutate('admin','/access/policies','PUT',{
+      ...policy,subjectType:'role',subjectId:'platform_admin'});
+    assert.equal(deniedAdmin.status,403);
+    const savedPolicy=await mutate('admin','/access/policies','PUT',policy);
+    assert.equal(savedPolicy.status,200);
+    const policyId=((await savedPolicy.json()) as {id:string}).id;
+    const hrCard=await get('hr',`/employees/${employeeId}`);
+    assert.equal(hrCard.status,200);
+    const hrDetail=await hrCard.json() as {employee:{inn:string|null;birthDate:string|null};visibility:{personal:boolean;sensitive:boolean}};
+    assert.equal(hrDetail.employee.inn,null);
+    assert.equal(hrDetail.visibility.sensitive,false);
+    assert.equal(hrDetail.employee.birthDate,'1993-05-06');
+    const directorCard=await get('director',`/employees/${employeeId}`);
+    const directorDetail=await directorCard.json() as {employee:{birthDate:string|null;inn:string|null};visibility:{personal:boolean;sensitive:boolean}};
+    assert.equal(directorDetail.employee.birthDate,null);
+    assert.equal(directorDetail.employee.inn,null);
+    assert.deepEqual(directorDetail.visibility,{personal:false,sensitive:false});
+    const preview=await get('admin',`/access/effective?userId=${ids.hr}&employeeId=${employeeId}`);
+    assert.deepEqual(await preview.json(),{work:true,personal:true,sensitive:false});
+    assert.equal((await mutate('admin',`/access/policies/${policyId}`,'DELETE',{reason:'Проверка завершена'})).status,204);
+
+    const mapping=await mutate('admin','/access/managers/first-deputy','PUT',{
+      userId:ids.manager,reason:'Назначение ответственного за ветку'});
+    assert.equal(mapping.status,200);
+    assert.equal((await get('manager',`/employees/${employeeId}`)).status,200);
+    const submitted=await mutate('hr',`/personnel-change-drafts/${draftId}/submit`,'POST',{});
+    assert.equal(submitted.status,200);
+    assert.equal(((await submitted.json()) as {status:string;readyForDirector:boolean}).readyForDirector,false);
+    assert.equal((await mutate('admin','/access/managers/first-deputy','PUT',{
+      userId:ids.director,reason:'Проверка смены ответственного'})).status,200);
+    assert.equal((await get('manager',`/employees/${employeeId}`)).status,403);
+    assert.equal((await get('manager',`/personnel-change-drafts/${draftId}`)).status,200);
+    assert.equal((await mutate('admin',`/personnel-change-drafts/${draftId}/director-decision`,'POST',{
+      decision:'approve',orderNumber:'ТЕСТ-1',orderDate:'2029-12-01'})).status,403);
+    assert.equal((await mutate('director',`/personnel-change-drafts/${draftId}/director-decision`,'POST',{
+      decision:'approve',orderNumber:'ТЕСТ-1',orderDate:'2029-12-01'})).status,403);
+    assert.equal((await reauth('director')).status,200);
+    assert.equal((await mutate('director',`/personnel-change-drafts/${draftId}/director-decision`,'POST',{
+      decision:'approve',orderNumber:'ТЕСТ-1',orderDate:'2029-12-01'})).status,409);
+    const managerApproved=await mutate('manager',`/personnel-change-drafts/${draftId}/manager-decision`,'POST',{
+      decision:'approve'});
+    assert.equal(managerApproved.status,200);
+    assert.equal(((await managerApproved.json()) as {readyForDirector:boolean}).readyForDirector,true);
+    const approved=await mutate('director',`/personnel-change-drafts/${draftId}/director-decision`,'POST',{
+      decision:'approve',orderNumber:'ТЕСТ-1',orderDate:'2029-12-01'});
+    assert.equal(approved.status,200);
+    assert.equal(((await approved.json()) as {status:string}).status,'approved');
+    const beforeDue=await get('hr',`/employees/${employeeId}`);
+    assert.equal(((await beforeDue.json()) as {employee:{status:string}}).employee.status,'candidate');
+    await app.get(ApprovalService).applyDue('2030-01-01');
+    await app.get(ApprovalService).applyDue('2030-01-01');
+    const appliedEvents=await pool.query<{count:string}>(
+      "SELECT count(*)::text AS count FROM personnel_audit_events WHERE draft_id=$1 AND event_type='hire_applied'",[draftId]);
+    assert.equal(Number(appliedEvents.rows[0]?.count),1);
+    const applied=await get('hr',`/personnel-change-drafts/${draftId}`);
+    const appliedBody=await applied.json() as {status:string;assignments:Array<{status:string}>};
+    assert.equal(appliedBody.status,'applied');
+    assert.equal(appliedBody.assignments[0]?.status,'active');
+    const afterDue=await get('hr',`/employees/${employeeId}`);
+    assert.equal(((await afterDue.json()) as {employee:{status:string}}).employee.status,'active');
+
+    // An intermediate rejection is recorded, but only the director can make the final rejection.
+    assert.equal((await mutate('admin','/access/managers/first-deputy','PUT',{
+      userId:ids.manager,reason:'Проверка отклонения проекта'})).status,200);
+    const rejectedInput={...draftInput,employee:{...draftInput.employee,
+      inn:String(Math.floor(Math.random()*1e12)).padStart(12,'0'),firstName:'Отклонение'}};
+    const secondCreated=await mutate('hr','/personnel-change-drafts','POST',rejectedInput);
+    assert.equal(secondCreated.status,201);
+    const {draftId:secondId,employeeId:secondEmployeeId}=await secondCreated.json() as {draftId:string;employeeId:string};
+    assert.equal((await mutate('hr',`/personnel-change-drafts/${secondId}/submit`,'POST',{})).status,200);
+    // A read policy cannot remove the director's mandatory final-decision record.
+    const directorDeny=await mutate('admin','/access/policies','PUT',{
+      subjectType:'user',subjectId:ids.director,category:'work',effect:'deny',scope:'company',
+      reason:'Проверка обязательного решения директора'});
+    assert.equal(directorDeny.status,200);
+    directorDenyId=((await directorDeny.json()) as {id:string}).id;
+    assert.equal((await get('director',`/employees/${secondEmployeeId}`)).status,403);
+    assert.equal((await get('director',`/personnel-change-drafts/${secondId}`)).status,200);
+    const managerRejected=await mutate('manager',`/personnel-change-drafts/${secondId}/manager-decision`,'POST',{
+      decision:'reject',reason:'Не соответствует плану подразделения'});
+    assert.equal(managerRejected.status,200);
+    const intermediate=await managerRejected.json() as {status:string;readyForDirector:boolean;
+      managerApprovals:Array<{reason:string|null}>};
+    assert.equal(intermediate.status,'pending_approval');
+    assert.equal(intermediate.readyForDirector,true);
+    assert.equal(intermediate.managerApprovals[0]?.reason,'Не соответствует плану подразделения');
+    assert.equal((await mutate('director',`/personnel-change-drafts/${secondId}/director-decision`,'POST',{
+      decision:'approve',orderNumber:'ТЕСТ-2',orderDate:'2029-12-02'})).status,409);
+    const finalRejection=await mutate('director',`/personnel-change-drafts/${secondId}/director-decision`,'POST',{
+      decision:'reject',reason:'Окончательный отказ после заключения руководителя'});
+    assert.equal(finalRejection.status,200);
+    assert.equal(((await finalRejection.json()) as {status:string}).status,'rejected');
+    assert.equal((await mutate('admin',`/access/policies/${directorDenyId}`,'DELETE',{
+      reason:'Проверка обязательного решения завершена'})).status,204);
+  } finally {
+    await app?.close();
+    const all=Object.values(ids);
+    await pool.query('DELETE FROM access_audit_events WHERE actor_id=ANY($1::uuid[])',[all]);
+    await pool.query('DELETE FROM access_policies WHERE subject_type=$1 AND subject_id=$2',['user',ids.hr]);
+    if (directorDenyId) await pool.query('DELETE FROM access_policies WHERE id=$1',[directorDenyId]);
+    await pool.query('DELETE FROM approval_managers WHERE updated_by=$1',[ids.admin]);
+    await pool.query('DELETE FROM draft_manager_reviews WHERE draft_id IN (SELECT id FROM personnel_change_drafts WHERE created_by=$1)',[ids.hr]);
+    await pool.query('DELETE FROM personnel_audit_events WHERE draft_id IN (SELECT id FROM personnel_change_drafts WHERE created_by=$1)',[ids.hr]);
+    await pool.query('DELETE FROM appointments WHERE created_by=$1',[ids.hr]);
+    await pool.query('DELETE FROM personnel_change_drafts WHERE created_by=$1',[ids.hr]);
+    await pool.query('DELETE FROM employees WHERE created_by=$1',[ids.hr]);
+    await pool.query('DELETE FROM auth_audit_events WHERE user_id=ANY($1::uuid[])',[all]);
+    await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[all]);
+    await pool.end();
+  }
+});

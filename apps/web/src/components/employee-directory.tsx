@@ -28,10 +28,10 @@ function Directory({ session }: { session: AuthSession }) {
     return () => { active = false; };
   }, [router, reload, page]);
   const filtered = useMemo(() => list?.items.filter((item) => `${item.fullName} ${item.primaryPositionName ?? ''}`.toLocaleLowerCase('ru').includes(query.toLocaleLowerCase('ru'))) ?? [], [list, query]);
-  const canCreate = session.user.role === 'hr_specialist';
+  const canCreate = session.user.role === 'hr_specialist' || session.user.role === 'hr_admin';
   return <>
     <div className="content-heading employee-heading"><div><div className="section-eyebrow">КАДРОВЫЙ УЧЁТ</div><h1>{hrRu.directory}</h1><p>Карточки и назначения с учётом ваших прав доступа.</p></div>{canCreate && <Link className="primary-button employee-create" href="/employees/new"><FontAwesomeIcon icon={faUserPlus} aria-hidden="true" /> {hrRu.createDraft}</Link>}</div>
-    {!canCreate && <div className="employee-note" role="note">{hrRu.adminReadOnly}</div>}
+    {!canCreate && <div className="employee-note" role="note">{session.user.role === 'platform_admin' ? hrRu.adminReadOnly : 'В этом разделе доступны карточки в пределах ваших прав. Создание проекта выполняет кадровик.'}</div>}
     <div className="employee-list-panel"><div className="employee-list-toolbar"><label htmlFor="employee-search" className="employee-search-label">Поиск на текущей странице<div className="employee-search"><FontAwesomeIcon icon={faMagnifyingGlass} aria-hidden="true" /><input id="employee-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={hrRu.search} /></div></label>{list && <span className="employee-count">Всего записей: {list.total}</span>}</div>
       {error ? <div className="employee-empty" role="alert"><FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" /><h2>Реестр не загрузился</h2><p>{error}</p><button className="secondary-button" type="button" onClick={() => { setError(null); setReload((n) => n + 1); }}>Повторить</button></div>
         : !list ? <div className="employee-empty" aria-live="polite">Загружаем реестр…</div>

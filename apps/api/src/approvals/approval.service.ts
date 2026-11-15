@@ -1,0 +1,236 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
+  OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import type { AuthUser, OrganizationNode, PersonnelDraftDetail, PersonnelDraftSummary } from '@ttl-hr/contracts';
+import type { PoolClient } from 'pg';
+import { AccessService } from '../access/access.service';
+import { getConfig } from '../config';
+import { DatabaseService } from '../database.service';
+import { approvedStructure } from '../organization/approved-structure';
+
+type DraftRow = { id:string;employee_id:string;employee_full_name:string;status:PersonnelDraftSummary['status'];
+  basis:string;created_at:Date;order_number:string|null;order_date:string|null;rejection_reason:string|null };
+type AssignmentRow = {id:string;kind:'primary'|'secondary';position_id:string;position_name:string;fte:string;
+  effective_from:string;effective_to:string|null;status:'planned'|'active'|'ended'};
+type ReviewRow = {user_id:string;display_name:string;status:'pending'|'approved'|'rejected';reason:string|null};
+
+function pathToPosition(id:string,nodes:OrganizationNode[]=approvedStructure.roots,path:OrganizationNode[]=[]):OrganizationNode[]|null {
+  for (const node of nodes) {
+    const next=[...path,node];
+    if (node.id===id) return node.kind==='position' ? next : null;
+    const found=pathToPosition(id,node.children,next);
+    if (found) return found;
+  }
+  return null;
+}
+
+@Injectable()
+export class ApprovalService implements OnModuleInit, OnModuleDestroy {
+  private timer?:NodeJS.Timeout;
+  constructor(private readonly db:DatabaseService,private readonly access:AccessService) {}
+
+  onModuleInit():void {
+    if (getConfig().appEnv!=='local') return;
+    void this.applyDue().catch((error)=>process.stderr.write(`Due hire application failed: ${error instanceof Error ? error.message : 'unknown'}\n`));
+    this.timer=setInterval(()=>{ void this.applyDue().catch((error)=>process.stderr.write(
+      `Due hire application failed: ${error instanceof Error ? error.message : 'unknown'}\n`)); },60_000);
+    this.timer.unref();
+  }
+  onModuleDestroy():void { if (this.timer) clearInterval(this.timer); }
+
+  private async row(id:string,client?:PoolClient):Promise<DraftRow> {
+    const result=await (client ?? this.db.pool).query<DraftRow>(`SELECT d.id,d.employee_id,
+      concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS employee_full_name,
+      d.status,d.basis,d.created_at,d.order_number,d.order_date::text,d.rejection_reason
+      FROM personnel_change_drafts d JOIN employees e ON e.id=d.employee_id WHERE d.id=$1`,[id]);
+    if (!result.rowCount) throw new NotFoundException('Кадровый проект не найден');
+    return result.rows[0]!;
+  }
+
+  private async assignments(id:string,client?:PoolClient):Promise<AssignmentRow[]> {
+    const result=await (client ?? this.db.pool).query<AssignmentRow>(`SELECT id,kind,position_id,position_name,fte::text,
+      effective_from::text,effective_to::text,status FROM appointments WHERE draft_id=$1 ORDER BY effective_from,kind,id`,[id]);
+    return result.rows;
+  }
+
+  private async reviews(id:string,client?:PoolClient):Promise<ReviewRow[]> {
+    const result=await (client ?? this.db.pool).query<ReviewRow>(`SELECT r.user_id,u.display_name,r.status,r.reason
+      FROM draft_manager_reviews r JOIN users u ON u.id=r.user_id WHERE r.draft_id=$1 ORDER BY u.display_name,u.id`,[id]);
+    return result.rows;
+  }
+
+  private async assertVisible(user:AuthUser,draft:DraftRow,assignments:AssignmentRow[],reviews:ReviewRow[]):Promise<void> {
+    if (user.role==='department_manager' && !reviews.some((review)=>review.user_id===user.id)) {
+      throw new ForbiddenException('Проект не назначен этому руководителю');
+    }
+    if (user.role==='general_director' && draft.status==='draft') throw new ForbiddenException('Проект ещё не отправлен на согласование');
+    if (!['platform_admin','hr_admin','hr_specialist','general_director','department_manager'].includes(user.role)) {
+      throw new ForbiddenException('Нет доступа к кадровому проекту');
+    }
+    // The director must always receive the decision record once HR has submitted it.
+    if (user.role==='general_director') return;
+    const context=await this.access.context(user);
+    if (!this.access.canView(context,'work',assignments.map((assignment)=>assignment.position_id),
+      user.role==='department_manager' && reviews.some((review)=>review.user_id===user.id))) {
+      throw new ForbiddenException('Нет доступа к выбранной области');
+    }
+  }
+
+  private summary(row:DraftRow,reviews:ReviewRow[]):PersonnelDraftSummary {
+    return {id:row.id,employeeId:row.employee_id,employeeFullName:row.employee_full_name,status:row.status,
+      basis:row.basis,createdAt:row.created_at.toISOString(),
+      managerApprovals:reviews.map((review)=>({userId:review.user_id,displayName:review.display_name,
+        status:review.status,reason:review.reason})),
+      readyForDirector:row.status==='pending_approval' && reviews.every((review)=>review.status!=='pending'),
+      orderNumber:row.order_number,orderDate:row.order_date,rejectionReason:row.rejection_reason};
+  }
+
+  async detail(id:string,user:AuthUser):Promise<PersonnelDraftDetail> {
+    const [row,assignments,reviews]=await Promise.all([this.row(id),this.assignments(id),this.reviews(id)]);
+    await this.assertVisible(user,row,assignments,reviews);
+    return {...this.summary(row,reviews),assignments:assignments.map((assignment)=>({id:assignment.id,
+      kind:assignment.kind,positionId:assignment.position_id,positionName:assignment.position_name,
+      fte:Number(assignment.fte),effectiveFrom:assignment.effective_from,effectiveTo:assignment.effective_to,
+      status:assignment.status}))};
+  }
+
+  async list(user:AuthUser):Promise<{items:PersonnelDraftSummary[]}> {
+    const ids=await this.db.pool.query<{id:string}>(
+      'SELECT id FROM personnel_change_drafts ORDER BY created_at DESC,id DESC');
+    const items:PersonnelDraftSummary[]=[];
+    for (const {id} of ids.rows) {
+      try { const detail=await this.detail(id,user); const {assignments:_,...summary}=detail; items.push(summary); }
+      catch (error) { if (!(error instanceof ForbiddenException)) throw error; }
+    }
+    return {items};
+  }
+
+  async submit(id:string,user:AuthUser):Promise<PersonnelDraftDetail> {
+    if (user.role!=='hr_specialist' && user.role!=='hr_admin') throw new ForbiddenException('Отправка доступна кадровику');
+    const client=await this.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const locked=await client.query<{status:string}>('SELECT status FROM personnel_change_drafts WHERE id=$1 FOR UPDATE',[id]);
+      if (!locked.rowCount) throw new NotFoundException('Кадровый проект не найден');
+      if (locked.rows[0]!.status!=='draft') throw new ConflictException('Проект уже отправлен');
+      const assignments=await this.assignments(id,client);
+      await this.access.assertCanCreateDraft(user,assignments.map((assignment)=>assignment.position_id));
+      const managerNodes=new Set<string>();
+      for (const assignment of assignments) {
+        const path=pathToPosition(assignment.position_id);
+        if (!path) throw new BadRequestException('Должность отсутствует в утверждённой схеме');
+        const parent=path.at(-2);
+        if (parent && parent.id!=='ceo') managerNodes.add(parent.id);
+      }
+      const reviewers=new Set<string>();
+      const missing:string[]=[];
+      for (const nodeId of managerNodes) {
+        const result=await client.query<{user_id:string;role:string}>(`SELECT u.id AS user_id,u.role
+          FROM approval_managers m JOIN users u ON u.id=m.user_id AND u.active=true WHERE m.node_id=$1`,[nodeId]);
+        if (!result.rowCount || !['department_manager','general_director'].includes(result.rows[0]!.role)) missing.push(nodeId);
+        else if (result.rows[0]!.role!=='general_director') reviewers.add(result.rows[0]!.user_id);
+      }
+      if (missing.length) throw new ConflictException({code:'MANAGER_UNASSIGNED',
+        message:`Назначьте руководителя ветки: ${missing.join(', ')}`,missingNodes:missing});
+      for (const reviewer of reviewers) await client.query(
+        'INSERT INTO draft_manager_reviews (draft_id,user_id) VALUES ($1,$2)',[id,reviewer]);
+      await client.query("UPDATE personnel_change_drafts SET status='pending_approval',submitted_at=now() WHERE id=$1",[id]);
+      await client.query("INSERT INTO personnel_audit_events (draft_id,actor_id,event_type) VALUES ($1,$2,'draft_submitted')",[id,user.id]);
+      await client.query('COMMIT');
+    } catch (error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
+    return this.detail(id,user);
+  }
+
+  async managerDecision(id:string,user:AuthUser,decision:'approve'|'reject',reason?:string):Promise<PersonnelDraftDetail> {
+    if (user.role!=='department_manager') throw new ForbiddenException('Промежуточное согласование доступно руководителю');
+    await this.detail(id,user);
+    if (decision==='reject' && (!reason || reason.length<3)) throw new BadRequestException('Укажите причину отклонения');
+    const client=await this.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const draft=await client.query<{status:string}>(
+        'SELECT status FROM personnel_change_drafts WHERE id=$1 FOR UPDATE',[id]);
+      if (!draft.rowCount) throw new NotFoundException('Кадровый проект не найден');
+      if (draft.rows[0]!.status!=='pending_approval') throw new ConflictException('Проект уже рассмотрен');
+      const review=await client.query<{status:string}>(
+        'SELECT status FROM draft_manager_reviews WHERE draft_id=$1 AND user_id=$2 FOR UPDATE',[id,user.id]);
+      if (!review.rowCount) throw new ForbiddenException('Проект не назначен этому руководителю');
+      if (review.rows[0]!.status!=='pending') throw new ConflictException('Решение уже записано');
+      await client.query(`UPDATE draft_manager_reviews SET status=$3,decided_at=now(),reason=$4
+        WHERE draft_id=$1 AND user_id=$2`,[id,user.id,decision==='approve'?'approved':'rejected',reason ?? null]);
+      await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
+        VALUES ($1,$2,$3)`,[id,user.id,decision==='approve'?'manager_approved':'manager_rejected']);
+      await client.query('COMMIT');
+    } catch (error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
+    return this.detail(id,user);
+  }
+
+  async directorDecision(id:string,user:AuthUser,decision:'approve'|'reject',reason?:string,
+    orderNumber?:string,orderDate?:string):Promise<PersonnelDraftDetail> {
+    if (user.role!=='general_director') throw new ForbiddenException('Окончательное решение принимает генеральный директор');
+    await this.detail(id,user);
+    if (decision==='reject' && (!reason || reason.length<3)) throw new BadRequestException('Укажите причину отклонения');
+    if (decision==='approve' && (!orderNumber || !orderDate)) throw new BadRequestException('Укажите номер и дату приказа');
+    const client=await this.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const draft=await client.query<{status:string}>(
+        'SELECT status FROM personnel_change_drafts WHERE id=$1 FOR UPDATE',[id]);
+      if (!draft.rowCount) throw new NotFoundException('Кадровый проект не найден');
+      if (draft.rows[0]!.status!=='pending_approval') throw new ConflictException('Проект уже рассмотрен');
+      const pending=await client.query("SELECT 1 FROM draft_manager_reviews WHERE draft_id=$1 AND status='pending' LIMIT 1",[id]);
+      if (pending.rowCount) throw new ConflictException('Сначала нужны решения руководителей');
+      const rejected=await client.query("SELECT 1 FROM draft_manager_reviews WHERE draft_id=$1 AND status='rejected' LIMIT 1",[id]);
+      if (decision==='approve' && rejected.rowCount) throw new ConflictException('Руководитель отклонил проект; утверждение требует нового согласования');
+      await client.query(`UPDATE personnel_change_drafts SET status=$2,decided_at=now(),decided_by=$3,
+        rejection_reason=$4,order_number=$5,order_date=$6 WHERE id=$1`,
+        [id,decision==='approve'?'approved':'rejected',user.id,decision==='reject'?reason ?? null:null,
+          decision==='approve'?orderNumber:null,decision==='approve'?orderDate:null]);
+      await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
+        VALUES ($1,$2,$3)`,[id,user.id,decision==='approve'?'director_approved':'director_rejected']);
+      await client.query('COMMIT');
+    } catch (error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
+    if (decision==='approve') await this.applyDue();
+    return this.detail(id,user);
+  }
+
+  async applyDue(todayOverride?:string):Promise<void> {
+    if (getConfig().appEnv!=='local') return;
+    const client=await this.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(19802614)');
+      const date=todayOverride ?? (await client.query<{today:string}>(
+        "SELECT (now() AT TIME ZONE 'Asia/Dushanbe')::date::text AS today")).rows[0]!.today;
+      const drafts=await client.query<{id:string;employee_id:string;status:string}>(
+        "SELECT id,employee_id,status FROM personnel_change_drafts WHERE status IN ('approved','applied') FOR UPDATE");
+      for (const draft of drafts.rows) {
+        const assignments=await this.assignments(draft.id,client);
+        const primary=assignments.find((assignment)=>assignment.kind==='primary');
+        if (!primary || primary.effective_from>date) continue;
+        if (draft.status==='approved') {
+          await client.query("UPDATE personnel_change_drafts SET status='applied',applied_at=now() WHERE id=$1",[draft.id]);
+          const actor=await client.query<{decided_by:string}>('SELECT decided_by FROM personnel_change_drafts WHERE id=$1',[draft.id]);
+          await client.query("INSERT INTO personnel_audit_events (draft_id,actor_id,event_type) VALUES ($1,$2,'hire_applied')",
+            [draft.id,actor.rows[0]!.decided_by]);
+        }
+        await client.query('UPDATE employees SET status=$2 WHERE id=$1',
+          [draft.employee_id,primary.effective_to && primary.effective_to<date?'terminated':'active']);
+        for (const assignment of assignments) {
+          const next=assignment.effective_from>date?'planned':assignment.effective_to && assignment.effective_to<date?'ended':'active';
+          if (assignment.status===next) continue;
+          await client.query('UPDATE appointments SET status=$2 WHERE id=$1',[assignment.id,next]);
+          if (next!=='planned') {
+            const actor=await client.query<{decided_by:string}>('SELECT decided_by FROM personnel_change_drafts WHERE id=$1',[draft.id]);
+            await client.query('INSERT INTO personnel_audit_events (draft_id,actor_id,event_type) VALUES ($1,$2,$3)',
+              [draft.id,actor.rows[0]!.decided_by,next==='active'?'appointment_activated':'appointment_ended']);
+          }
+        }
+      }
+      await client.query('COMMIT');
+    } catch (error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
+  }
+}

@@ -7,9 +7,13 @@ import { HealthController } from './health.controller';
 import { OrganizationController } from './organization/organization.controller';
 import { PeopleController } from './people/people.controller';
 import { PeopleService } from './people/people.service';
+import { AccessController } from './access/access.controller';
+import { AccessService } from './access/access.service';
+import { ApprovalController } from './approvals/approval.controller';
+import { ApprovalService } from './approvals/approval.service';
 
 @Module({
-  controllers: [AuthController, HealthController, OrganizationController, PeopleController],
-  providers: [DatabaseService, AuthService, SessionGuard, PeopleService],
+  controllers: [AuthController, HealthController, OrganizationController, PeopleController, AccessController, ApprovalController],
+  providers: [DatabaseService, AuthService, SessionGuard, PeopleService, AccessService, ApprovalService],
 })
 export class AppModule {}

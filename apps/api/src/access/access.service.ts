@@ -1,0 +1,187 @@
+import { randomUUID } from 'node:crypto';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { accessPolicySchema, accessPoliciesSchema, accessUsersSchema, managerMappingsSchema,
+  userRoleSchema, type AccessPolicy, type AuthUser } from '@ttl-hr/contracts';
+import type { PoolClient } from 'pg';
+import { DatabaseService } from '../database.service';
+import { approvedStructure } from '../organization/approved-structure';
+
+type Category = 'work' | 'personal' | 'sensitive';
+type PolicyRow = { id: string; subject_type: 'role' | 'user'; subject_id: string; category: Category;
+  effect: 'allow' | 'deny'; scope: 'company' | 'unit'; unit_id: string };
+export type AccessContext = { user: AuthUser; policies: PolicyRow[]; managerNodes: string[] };
+
+function findNode(id: string, nodes = approvedStructure.roots): (typeof approvedStructure.roots)[number] | null {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    const child = findNode(id, node.children);
+    if (child) return child;
+  }
+  return null;
+}
+
+function containsPosition(rootId: string, positionId: string): boolean {
+  const root = findNode(rootId);
+  if (!root) return false;
+  const visit = (node: typeof root): boolean => node.id === positionId && node.kind === 'position'
+    || node.children.some(visit);
+  return visit(root);
+}
+
+function publicPolicy(row: PolicyRow): AccessPolicy {
+  return accessPolicySchema.parse({ id: row.id, subjectType: row.subject_type, subjectId: row.subject_id,
+    category: row.category, effect: row.effect, scope: row.scope, unitId: row.unit_id || null });
+}
+
+@Injectable()
+export class AccessService {
+  constructor(private readonly db: DatabaseService) {}
+
+  assertAdmin(user: AuthUser): void {
+    if (user.role !== 'platform_admin') throw new ForbiddenException('Настройка доступа доступна администратору');
+  }
+
+  async context(user: AuthUser): Promise<AccessContext> {
+    if (user.role === 'platform_admin') return { user, policies: [], managerNodes: [] };
+    const [policies, managers] = await Promise.all([
+      this.db.pool.query<PolicyRow>(
+        `SELECT id,subject_type,subject_id,category,effect,scope,unit_id FROM access_policies
+         WHERE (subject_type='role' AND subject_id=$1) OR (subject_type='user' AND subject_id=$2)`,
+        [user.role,user.id],
+      ),
+      this.db.pool.query<{ node_id: string }>('SELECT node_id FROM approval_managers WHERE user_id=$1', [user.id]),
+    ]);
+    return { user, policies: policies.rows, managerNodes: managers.rows.map((row) => row.node_id) };
+  }
+
+  canView(context: AccessContext, category: Category, positionIds: string[], delegatedDraftReview = false): boolean {
+    const { user } = context;
+    if (user.role === 'platform_admin') return true;
+    const relevant = context.policies.filter((policy) => policy.category === category &&
+      (policy.scope === 'company' || positionIds.some((positionId) => containsPosition(policy.unit_id, positionId))));
+    if (relevant.some((policy) => policy.effect === 'deny')) return false;
+    if (relevant.some((policy) => policy.effect === 'allow')) return true;
+    if (delegatedDraftReview && category === 'work' && user.role === 'department_manager') return true;
+    if (user.role === 'hr_specialist' || user.role === 'hr_admin') return true;
+    if (user.role === 'general_director') return category === 'work';
+    if (user.role === 'department_manager' && category === 'work') {
+      return context.managerNodes.some((nodeId) => positionIds.some((positionId) => containsPosition(nodeId, positionId)));
+    }
+    return false;
+  }
+
+  async assertCanCreateDraft(user: AuthUser, positionIds: string[]): Promise<void> {
+    if (user.role !== 'hr_specialist' && user.role !== 'hr_admin') throw new ForbiddenException('Создание проекта доступно кадровику');
+    if (!this.canView(await this.context(user), 'work', positionIds)) throw new ForbiddenException('Нет доступа к выбранной области');
+  }
+
+  async auditSensitiveView(actorId: string, employeeId: string): Promise<void> {
+    await this.db.pool.query(`INSERT INTO access_audit_events (actor_id,event_type,employee_id)
+      VALUES ($1,'sensitive_viewed',$2)`,[actorId,employeeId]);
+  }
+
+  async users(): Promise<{ items: Array<{ id: string; email: string; displayName: string; role: AuthUser['role'] }> }> {
+    const result = await this.db.pool.query<{ id:string; email:string; display_name:string; role:AuthUser['role'] }>(
+      'SELECT id,email,display_name,role FROM users WHERE active=true ORDER BY display_name,email',
+    );
+    return accessUsersSchema.parse({ items: result.rows.map((row) => ({ id:row.id,email:row.email,displayName:row.display_name,role:row.role })) });
+  }
+
+  async policies(): Promise<{ items: AccessPolicy[] }> {
+    const result = await this.db.pool.query<PolicyRow>(
+      'SELECT id,subject_type,subject_id,category,effect,scope,unit_id FROM access_policies ORDER BY subject_type,subject_id,category,scope,unit_id',
+    );
+    return accessPoliciesSchema.parse({ items: result.rows.map(publicPolicy) });
+  }
+
+  private async validateSubject(client: PoolClient, type: 'role' | 'user', id: string): Promise<void> {
+    if (type === 'role') {
+      if (!userRoleSchema.safeParse(id).success) throw new BadRequestException('Неизвестная роль');
+      if (id === 'platform_admin') throw new ForbiddenException('Полный просмотр администратора нельзя изменить');
+      return;
+    }
+    const user = await client.query<{role:string}>('SELECT role FROM users WHERE id=$1 AND active=true', [id]);
+    if (!user.rowCount) throw new NotFoundException('Пользователь не найден');
+    if (user.rows[0]!.role === 'platform_admin') throw new ForbiddenException('Полный просмотр администратора нельзя изменить');
+  }
+
+  async putPolicy(input: {subjectType:'role'|'user';subjectId:string;category:Category;effect:'allow'|'deny';
+    scope:'company'|'unit';unitId?:string;reason:string}, actorId: string): Promise<AccessPolicy> {
+    const unitId = input.scope === 'unit' ? input.unitId ?? '' : '';
+    if (input.scope === 'unit' && !findNode(unitId)) throw new BadRequestException('Выберите ветку из утверждённой структуры');
+    if (input.scope === 'company' && input.unitId) throw new BadRequestException('Для всей компании подразделение не указывается');
+    const client = await this.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await this.validateSubject(client,input.subjectType,input.subjectId);
+      const result = await client.query<PolicyRow>(`INSERT INTO access_policies
+        (id,subject_type,subject_id,category,effect,scope,unit_id) VALUES ($1,$2,$3,$4,$5,$6,$7)
+        ON CONFLICT (subject_type,subject_id,category,scope,unit_id)
+        DO UPDATE SET effect=EXCLUDED.effect,updated_at=now()
+        RETURNING id,subject_type,subject_id,category,effect,scope,unit_id`,
+      [randomUUID(),input.subjectType,input.subjectId,input.category,input.effect,input.scope,unitId]);
+      await client.query(`INSERT INTO access_audit_events (actor_id,event_type,subject_id,reason)
+        VALUES ($1,'policy_set',$2,$3)`, [actorId,`${input.subjectType}:${input.subjectId}:${input.category}:${input.scope}:${unitId}:${input.effect}`,input.reason]);
+      await client.query('COMMIT');
+      return publicPolicy(result.rows[0]!);
+    } catch (error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
+  }
+
+  async deletePolicy(id: string, reason: string, actorId: string): Promise<void> {
+    const client = await this.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const removed = await client.query<PolicyRow>(
+        'DELETE FROM access_policies WHERE id=$1 RETURNING id,subject_type,subject_id,category,effect,scope,unit_id',[id]);
+      if (!removed.rowCount) throw new NotFoundException('Правило не найдено');
+      const policy = removed.rows[0]!;
+      await client.query(`INSERT INTO access_audit_events (actor_id,event_type,subject_id,reason)
+        VALUES ($1,'policy_deleted',$2,$3)`,[actorId,`${policy.subject_type}:${policy.subject_id}:${policy.category}:${policy.scope}:${policy.unit_id}`,reason]);
+      await client.query('COMMIT');
+    } catch (error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
+  }
+
+  async managers(): Promise<{items:Array<{nodeId:string;userId:string;displayName:string}>}> {
+    const result = await this.db.pool.query<{node_id:string;user_id:string;display_name:string}>(
+      'SELECT m.node_id,m.user_id,u.display_name FROM approval_managers m JOIN users u ON u.id=m.user_id ORDER BY m.node_id');
+    return managerMappingsSchema.parse({items:result.rows.map((row)=>({nodeId:row.node_id,userId:row.user_id,displayName:row.display_name}))});
+  }
+
+  async putManager(nodeId: string, userId: string, reason: string, actorId: string): Promise<{nodeId:string;userId:string;displayName:string}> {
+    if (!findNode(nodeId) || nodeId === 'ceo') throw new BadRequestException('Неизвестная ветка структуры');
+    const client = await this.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const user = await client.query<{display_name:string;role:string}>(
+        'SELECT display_name,role FROM users WHERE id=$1 AND active=true',[userId]);
+      if (!user.rowCount || !['department_manager','general_director'].includes(user.rows[0]!.role)) {
+        throw new BadRequestException('Выберите действующего руководителя или генерального директора');
+      }
+      await client.query(`INSERT INTO approval_managers (node_id,user_id,updated_by) VALUES ($1,$2,$3)
+        ON CONFLICT (node_id) DO UPDATE SET user_id=EXCLUDED.user_id,updated_by=EXCLUDED.updated_by,updated_at=now()`,
+      [nodeId,userId,actorId]);
+      await client.query(`INSERT INTO access_audit_events (actor_id,event_type,subject_id,reason)
+        VALUES ($1,'manager_mapping_set',$2,$3)`,[actorId,`${nodeId}:${userId}`,reason]);
+      await client.query('COMMIT');
+      return {nodeId,userId,displayName:user.rows[0]!.display_name};
+    } catch (error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
+  }
+
+  async effective(userId:string, employeeId:string):Promise<{work:boolean;personal:boolean;sensitive:boolean}> {
+    const [user, positions] = await Promise.all([
+      this.db.pool.query<{id:string;email:string;display_name:string;role:AuthUser['role']}>(
+        'SELECT id,email,display_name,role FROM users WHERE id=$1 AND active=true',[userId]),
+      this.db.pool.query<{position_id:string}>('SELECT position_id FROM appointments WHERE employee_id=$1',[employeeId]),
+    ]);
+    if (!user.rowCount) throw new NotFoundException('Пользователь не найден');
+    const employee = await this.db.pool.query('SELECT 1 FROM employees WHERE id=$1',[employeeId]);
+    if (!employee.rowCount) throw new NotFoundException('Карточка не найдена');
+    const row=user.rows[0]!;
+    const context=await this.context({id:row.id,email:row.email,displayName:row.display_name,role:row.role});
+    const ids=positions.rows.map((position)=>position.position_id);
+    return {work:this.canView(context,'work',ids),personal:this.canView(context,'personal',ids),sensitive:this.canView(context,'sensitive',ids)};
+  }
+}

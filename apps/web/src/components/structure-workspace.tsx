@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import type { AuthSession, OrganizationNode, OrganizationTree } from '@ttl-hr/contracts';
 import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { ReducedMotionConfig } from '@animate-ui/react/utils/motion';
@@ -17,10 +16,10 @@ import {
   faCircleExclamation,
   faDiagramProject,
   faRotateRight,
-  faUsers,
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { Brand } from '@/components/brand';
+import { WorkspaceNavigation } from '@/components/workspace-navigation';
 import { ApiError, getOrganizationTree, getSession, logout } from '@/lib/api';
 
 type LoadState = 'loading' | 'ready' | 'error';
@@ -35,24 +34,11 @@ function findPath(nodes: OrganizationNode[], id: string, parents: OrganizationNo
   return null;
 }
 
-function Navigation({ onNavigate }: { onNavigate?: () => void }) {
-  return (
-    <nav aria-label="Основная навигация" className="workspace-nav">
-      <div className="nav-group-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
-      <Link href="/structure" className="nav-link nav-link-active" aria-current="page" onClick={onNavigate}>
-        <FontAwesomeIcon icon={faDiagramProject} aria-hidden="true" />
-        <span>Структура компании</span>
-      </Link>
-      <Link href="/employees" className="nav-link" onClick={onNavigate}><FontAwesomeIcon icon={faUsers} aria-hidden="true" /><span>Сотрудники</span></Link>
-    </nav>
-  );
-}
-
 function Sidebar({ session, onLogout, loggingOut }: { session: AuthSession; onLogout: () => void; loggingOut: boolean }) {
   return (
     <aside className="workspace-sidebar" aria-label="Боковая панель">
       <div className="sidebar-brand"><Brand /></div>
-      <Navigation />
+      <WorkspaceNavigation role={session.user.role} />
       <div className="sidebar-bottom">
         <div className="sidebar-account"><span className="account-avatar">{session.user.displayName.slice(0, 1).toLocaleUpperCase('ru')}</span><span className="account-copy"><strong>{session.user.displayName}</strong><small>{session.user.email}</small></span></div>
         <button type="button" className="logout-button" onClick={onLogout} disabled={loggingOut}><FontAwesomeIcon icon={faArrowRightFromBracket} aria-hidden="true" /> {loggingOut ? 'Выходим…' : 'Выйти'}</button>
@@ -74,7 +60,7 @@ function MobileNavigation({ session, onLogout, loggingOut }: { session: AuthSess
           <Dialog.Content className="drawer-panel" aria-describedby={undefined}>
             <div className="drawer-header"><Brand /><Dialog.Close asChild><button type="button" className="icon-button" aria-label="Закрыть меню"><FontAwesomeIcon icon={faXmark} aria-hidden="true" /></button></Dialog.Close></div>
             <Dialog.Title className="sr-only">Навигация TTL HR</Dialog.Title>
-            <Navigation onNavigate={() => setOpen(false)} />
+            <WorkspaceNavigation role={session.user.role} onNavigate={() => setOpen(false)} />
             <div className="sidebar-bottom"><div className="sidebar-account"><span className="account-avatar">{session.user.displayName.slice(0, 1).toLocaleUpperCase('ru')}</span><span className="account-copy"><strong>{session.user.displayName}</strong><small>{session.user.email}</small></span></div><button type="button" className="logout-button" onClick={onLogout} disabled={loggingOut}><FontAwesomeIcon icon={faArrowRightFromBracket} aria-hidden="true" /> {loggingOut ? 'Выходим…' : 'Выйти'}</button></div>
           </Dialog.Content>
         </ReducedMotionConfig>

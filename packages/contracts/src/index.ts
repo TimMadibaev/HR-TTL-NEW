@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const userRoleSchema = z.enum(['platform_admin', 'hr_specialist']);
+export const userRoleSchema = z.enum(['platform_admin', 'hr_admin', 'hr_specialist', 'general_director', 'department_manager']);
 export type UserRole = z.infer<typeof userRoleSchema>;
 
 export const authUserSchema = z.object({
@@ -59,13 +59,14 @@ export type EmployeeList = z.infer<typeof employeeListSchema>;
 
 export const appointmentSchema = z.object({
   id: z.uuid(), kind: z.enum(['primary', 'secondary']), positionId: z.string(), positionName: z.string(),
-  fte: z.number(), effectiveFrom: z.iso.date(), effectiveTo: z.iso.date().nullable(), status: z.literal('planned'),
+  fte: z.number(), effectiveFrom: z.iso.date(), effectiveTo: z.iso.date().nullable(), status: z.enum(['planned', 'active', 'ended']),
 });
 export const employeeDetailSchema = z.object({
   employee: z.object({
-    id: z.uuid(), fullName: z.string(), status: employeeStatusSchema, birthDate: z.iso.date(),
+    id: z.uuid(), fullName: z.string(), status: employeeStatusSchema, birthDate: z.iso.date().nullable(),
     inn: z.string().nullable(), passportSeries: z.string().nullable(), passportNumber: z.string().nullable(),
   }),
+  visibility: z.object({ personal: z.boolean(), sensitive: z.boolean() }),
   assignments: z.array(appointmentSchema),
 });
 export type EmployeeDetail = z.infer<typeof employeeDetailSchema>;
@@ -87,3 +88,46 @@ export const hireDraftRequestSchema = z.strictObject({
 export type HireDraftRequest = z.infer<typeof hireDraftRequestSchema>;
 export const hireDraftResponseSchema = z.object({ draftId: z.uuid(), employeeId: z.uuid(), status: z.literal('draft') });
 export type HireDraftResponse = z.infer<typeof hireDraftResponseSchema>;
+
+export const reauthRequestSchema = z.strictObject({ password: z.string().min(1).max(1024) });
+export const reauthResponseSchema = z.object({ reauthenticatedUntil: z.iso.datetime() });
+
+export const accessCategorySchema = z.enum(['work', 'personal', 'sensitive']);
+export const accessSubjectSchema = z.enum(['role', 'user']);
+export const accessEffectSchema = z.enum(['allow', 'deny']);
+export const accessScopeSchema = z.enum(['company', 'unit']);
+export const accessUserSchema = z.object({ id: z.uuid(), email: z.email(), displayName: z.string(), role: userRoleSchema });
+export const accessUsersSchema = z.object({ items: z.array(accessUserSchema) });
+export const accessPolicySchema = z.object({
+  id: z.uuid(), subjectType: accessSubjectSchema, subjectId: z.string(), category: accessCategorySchema,
+  effect: accessEffectSchema, scope: accessScopeSchema, unitId: z.string().nullable(),
+});
+export const accessPoliciesSchema = z.object({ items: z.array(accessPolicySchema) });
+export const putAccessPolicySchema = z.strictObject({
+  subjectType: accessSubjectSchema, subjectId: z.string().min(1), category: accessCategorySchema,
+  effect: accessEffectSchema, scope: accessScopeSchema, unitId: z.string().optional(),
+  reason: z.string().trim().min(3).max(500),
+});
+export const deleteAccessPolicySchema = z.strictObject({ reason: z.string().trim().min(3).max(500) });
+export const managerMappingSchema = z.object({ nodeId: z.string(), userId: z.uuid(), displayName: z.string() });
+export const managerMappingsSchema = z.object({ items: z.array(managerMappingSchema) });
+export const putManagerMappingSchema = z.strictObject({ userId: z.uuid(), reason: z.string().trim().min(3).max(500) });
+export type AccessPolicy = z.infer<typeof accessPolicySchema>;
+
+export const draftStatusSchema = z.enum(['draft', 'pending_approval', 'approved', 'applied', 'rejected']);
+export const managerApprovalSchema = z.object({ userId: z.uuid(), displayName: z.string(),
+  status: z.enum(['pending', 'approved', 'rejected']), reason: z.string().nullable() });
+export const personnelDraftSummarySchema = z.object({
+  id: z.uuid(), employeeId: z.uuid(), employeeFullName: z.string(), status: draftStatusSchema,
+  basis: z.string(), createdAt: z.iso.datetime(), managerApprovals: z.array(managerApprovalSchema),
+  readyForDirector: z.boolean(), orderNumber: z.string().nullable(), orderDate: z.iso.date().nullable(),
+  rejectionReason: z.string().nullable(),
+});
+export const personnelDraftDetailSchema = personnelDraftSummarySchema.extend({ assignments: z.array(appointmentSchema) });
+export const personnelDraftsSchema = z.object({ items: z.array(personnelDraftSummarySchema) });
+export const personnelDecisionSchema = z.strictObject({
+  decision: z.enum(['approve', 'reject']), reason: z.string().trim().max(1000).optional(),
+  orderNumber: z.string().trim().max(100).optional(), orderDate: z.iso.date().optional(),
+});
+export type PersonnelDraftSummary = z.infer<typeof personnelDraftSummarySchema>;
+export type PersonnelDraftDetail = z.infer<typeof personnelDraftDetailSchema>;

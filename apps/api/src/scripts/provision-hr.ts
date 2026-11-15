@@ -35,12 +35,14 @@ async function hiddenPassword(label: string): Promise<string> {
 
 async function main(): Promise<void> {
   const config = getConfig();
-  if (config.appEnv !== 'local') throw new Error('HR provisioning is local-only until access management is available');
+  if (config.appEnv !== 'local') throw new Error('Role provisioning is local-only until account management is available');
+  const role=process.argv[2] ?? 'hr_specialist';
+  if (!['hr_specialist','hr_admin','general_director','department_manager'].includes(role)) throw new Error('Unsupported role');
   if (!stdin.isTTY || !stdout.isTTY) throw new Error('Run in a private interactive terminal');
   const pool = new Pool({ connectionString: config.databaseUrl });
   try {
     const io = createInterface({ input: stdin, output: stdout });
-    const email = (await io.question('HR work email: ')).trim().toLowerCase();
+    const email = (await io.question(`${role} work email: `)).trim().toLowerCase();
     const displayName = (await io.question('Display name: ')).trim();
     io.close();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !displayName || displayName.length > 200) {
@@ -77,12 +79,13 @@ async function main(): Promise<void> {
       const userId = randomUUID();
       await client.query(
         `INSERT INTO users (id, email, display_name, role, password_hash, totp_secret_ciphertext)
-         VALUES ($1, $2, $3, 'hr_specialist', $4, $5)`,
-        [userId, email, displayName, passwordHash, encryptSecret(secret, config.mfaKey)],
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [userId, email, displayName, role, passwordHash, encryptSecret(secret, config.mfaKey)],
       );
-      await client.query('INSERT INTO auth_audit_events (user_id, event_type) VALUES ($1, $2)', [userId, 'hr_user_created']);
+      await client.query('INSERT INTO auth_audit_events (user_id, event_type) VALUES ($1, $2)',
+        [userId, role==='hr_specialist'?'hr_user_created':'privileged_user_created']);
       await client.query('COMMIT');
-      stdout.write('HR account created. Sign in with your password and authenticator.\n');
+      stdout.write(`${role} account created. Sign in with your password and authenticator.\n`);
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
@@ -95,6 +98,6 @@ async function main(): Promise<void> {
 }
 
 void main().catch((error: unknown) => {
-  stderr.write(`HR provisioning failed: ${error instanceof Error ? error.message : 'unknown error'}\n`);
+  stderr.write(`Role provisioning failed: ${error instanceof Error ? error.message : 'unknown error'}\n`);
   process.exitCode = 1;
 });

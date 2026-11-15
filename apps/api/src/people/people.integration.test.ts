@@ -68,6 +68,7 @@ test('HR draft enforces roles, identity and 2.0 FTE while appointments stay plan
     assert.equal(confirmed.status,201);
   } finally {
     await app?.close();
+    await pool.query('DELETE FROM access_audit_events WHERE actor_id=$1',[hrId]);
     await pool.query(`DELETE FROM personnel_audit_events WHERE actor_id=$1`,[hrId]);
     await pool.query(`DELETE FROM appointments WHERE created_by=$1`,[hrId]);
     await pool.query(`DELETE FROM personnel_change_drafts WHERE created_by=$1`,[hrId]);

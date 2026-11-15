@@ -1,0 +1,26 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faClipboardCheck, faDiagramProject, faShieldHalved, faUsers } from '@fortawesome/free-solid-svg-icons';
+
+const items = [
+  { href: '/structure', label: 'Структура компании', icon: faDiagramProject, roles: null },
+  { href: '/employees', label: 'Сотрудники', icon: faUsers, roles: null },
+  { href: '/approvals', label: 'Согласования', icon: faClipboardCheck, roles: ['platform_admin', 'hr_admin', 'hr_specialist', 'department_manager', 'general_director'] },
+  { href: '/access', label: 'Права доступа', icon: faShieldHalved, roles: ['platform_admin'] },
+] as const;
+
+export function WorkspaceNavigation({ role, onNavigate }: { role: string; onNavigate?: () => void }) {
+  const pathname = usePathname();
+  return <nav className="workspace-nav" aria-label="Основная навигация">
+    <div className="nav-group-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+    {items.filter((item) => item.roles === null || (item.roles as readonly string[]).includes(role)).map((item) => {
+      const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+      return <Link key={item.href} href={item.href} className={`nav-link${active ? ' nav-link-active' : ''}`} aria-current={active ? 'page' : undefined} onClick={onNavigate}>
+        <FontAwesomeIcon icon={item.icon} aria-hidden="true" /><span>{item.label}</span>
+      </Link>;
+    })}
+  </nav>;
+}

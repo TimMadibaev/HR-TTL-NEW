@@ -2,22 +2,14 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faArrowRightFromBracket, faBars, faDiagramProject, faUsers, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faArrowRightFromBracket, faBars, faClipboardCheck, faShieldHalved, faUsers, faXmark } from '@fortawesome/free-solid-svg-icons';
 import type { AuthSession } from '@ttl-hr/contracts';
 import { Brand } from './brand';
 import { ApiError, getSession, logout } from '@/lib/api';
 import { hrRu } from '@/i18n/ru';
-
-function Links({ onNavigate }: { onNavigate?: () => void }) {
-  return <nav className="workspace-nav" aria-label="Основная навигация">
-    <div className="nav-group-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
-    <Link className="nav-link" href="/structure" onClick={onNavigate}><FontAwesomeIcon icon={faDiagramProject} aria-hidden="true" /> Структура компании</Link>
-    <Link className="nav-link nav-link-active" aria-current="page" href="/employees" onClick={onNavigate}><FontAwesomeIcon icon={faUsers} aria-hidden="true" /> {hrRu.employees}</Link>
-  </nav>;
-}
+import { WorkspaceNavigation } from './workspace-navigation';
 
 function Account({ session, onLogout, busy }: { session: AuthSession; onLogout: () => void; busy: boolean }) {
   return <div className="sidebar-bottom">
@@ -26,7 +18,7 @@ function Account({ session, onLogout, busy }: { session: AuthSession; onLogout: 
   </div>;
 }
 
-export function EmployeeShell({ children }: { children: (session: AuthSession) => ReactNode }) {
+export function EmployeeShell({ children, section = 'employees' }: { children: (session: AuthSession) => ReactNode; section?: 'employees' | 'approvals' | 'access' }) {
   const router = useRouter();
   const [session, setSession] = useState<AuthSession | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,11 +45,11 @@ export function EmployeeShell({ children }: { children: (session: AuthSession) =
 
   if (!session) return <main id="main-content" className="loading-screen" aria-live="polite"><Brand />{error ? <div className="session-error" role="alert"><h1>Не удалось проверить доступ</h1><p>{error}</p><button className="primary-button" type="button" onClick={() => { setError(null); setRetry((n) => n + 1); }}>Повторить</button></div> : <p>Проверяем доступ…</p>}</main>;
   return <div className="workspace-shell">
-    <aside className="workspace-sidebar" aria-label="Боковая панель"><div className="sidebar-brand"><Brand /></div><Links /><Account session={session} onLogout={signOut} busy={loggingOut} /></aside>
+    <aside className="workspace-sidebar" aria-label="Боковая панель"><div className="sidebar-brand"><Brand /></div><WorkspaceNavigation role={session.user.role} /><Account session={session} onLogout={signOut} busy={loggingOut} /></aside>
     <div className="workspace-main-column">
       <header className="workspace-topbar"><div className="topbar-left">
-        <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}><Dialog.Trigger asChild><button className="icon-button menu-trigger" type="button" aria-label="Открыть меню"><FontAwesomeIcon icon={faBars} aria-hidden="true" /></button></Dialog.Trigger><Dialog.Portal><Dialog.Overlay className="drawer-overlay" /><Dialog.Content className="drawer-panel" aria-describedby={undefined}><div className="drawer-header"><Brand /><Dialog.Close asChild><button className="icon-button" type="button" aria-label="Закрыть меню"><FontAwesomeIcon icon={faXmark} aria-hidden="true" /></button></Dialog.Close></div><Dialog.Title className="sr-only">Навигация TTL HR</Dialog.Title><Links onNavigate={() => setMenuOpen(false)} /><Account session={session} onLogout={signOut} busy={loggingOut} /></Dialog.Content></Dialog.Portal></Dialog.Root>
-        <span className="topbar-location"><FontAwesomeIcon icon={faUsers} aria-hidden="true" /> {hrRu.employees}</span>
+        <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}><Dialog.Trigger asChild><button className="icon-button menu-trigger" type="button" aria-label="Открыть меню"><FontAwesomeIcon icon={faBars} aria-hidden="true" /></button></Dialog.Trigger><Dialog.Portal><Dialog.Overlay className="drawer-overlay" /><Dialog.Content className="drawer-panel" aria-describedby={undefined}><div className="drawer-header"><Brand /><Dialog.Close asChild><button className="icon-button" type="button" aria-label="Закрыть меню"><FontAwesomeIcon icon={faXmark} aria-hidden="true" /></button></Dialog.Close></div><Dialog.Title className="sr-only">Навигация TTL HR</Dialog.Title><WorkspaceNavigation role={session.user.role} onNavigate={() => setMenuOpen(false)} /><Account session={session} onLogout={signOut} busy={loggingOut} /></Dialog.Content></Dialog.Portal></Dialog.Root>
+        <span className="topbar-location"><FontAwesomeIcon icon={section === 'access' ? faShieldHalved : section === 'approvals' ? faClipboardCheck : faUsers} aria-hidden="true" /> {section === 'access' ? 'Права доступа' : section === 'approvals' ? 'Согласования' : hrRu.employees}</span>
       </div><div className="topbar-right"><span className="topbar-company">TTL HR</span><span className="topbar-avatar" aria-label={session.user.displayName}>{session.user.displayName.slice(0, 1).toLocaleUpperCase('ru')}</span></div></header>
       <main id="main-content" className="workspace-content">{error && <div className="workspace-alert" role="alert">{error}</div>}{children(session)}</main>
     </div>

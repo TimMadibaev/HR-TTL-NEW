@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import type { EmployeeDetail, EmployeeList, HireDraftRequest, HireDraftResponse, OrganizationNode } from '@ttl-hr/contracts';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import type { AuthUser, EmployeeDetail, EmployeeList, HireDraftRequest, HireDraftResponse, OrganizationNode } from '@ttl-hr/contracts';
 import { DatabaseService } from '../database.service';
+import { AccessService } from '../access/access.service';
 import { approvedStructure } from '../organization/approved-structure';
 
 function clean(value: string | undefined): string | null { return value?.trim() || null; }
@@ -34,17 +35,18 @@ function validateAssignments(assignments: HireDraftRequest['assignments']): void
 
 @Injectable()
 export class PeopleService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(private readonly db: DatabaseService, private readonly access: AccessService) {}
 
-  async list(limit: number, offset: number): Promise<EmployeeList> {
-    const totalResult = await this.db.pool.query<{total:string}>('SELECT count(*)::text AS total FROM employees');
+  async list(limit: number, offset: number, user: AuthUser): Promise<EmployeeList> {
+    const access = await this.access.context(user);
     const result = await this.db.pool.query<{
       id: string; full_name: string; status: EmployeeList['items'][number]['status']; primary_position_name: string | null;
-      total_fte: string; secondary_count: string;
+      total_fte: string; secondary_count: string; position_ids: string[];
     }>(`SELECT e.id, concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS full_name, e.status,
       max(a.position_name) FILTER (WHERE a.kind = 'primary') AS primary_position_name,
       coalesce(peak.total_fte,0)::text AS total_fte,
-      count(a.id) FILTER (WHERE a.kind = 'secondary')::text AS secondary_count
+      count(a.id) FILTER (WHERE a.kind = 'secondary')::text AS secondary_count,
+      coalesce(array_remove(array_agg(a.position_id),NULL),ARRAY[]::text[]) AS position_ids
       FROM employees e LEFT JOIN appointments a ON a.employee_id=e.id
       LEFT JOIN LATERAL (
         SELECT max(at_start.fte_at_date) AS total_fte FROM (
@@ -56,13 +58,14 @@ export class PeopleService {
           GROUP BY start_date.effective_from
         ) at_start
       ) peak ON true
-      GROUP BY e.id,peak.total_fte ORDER BY e.last_name,e.first_name,e.id LIMIT $1 OFFSET $2`,[limit,offset]);
-    return { items: result.rows.map((r) => ({ id: r.id, fullName: r.full_name, status: r.status,
+      GROUP BY e.id,peak.total_fte ORDER BY e.last_name,e.first_name,e.id`);
+    const visible = result.rows.filter((row) => this.access.canView(access,'work',row.position_ids));
+    return { items: visible.slice(offset,offset+limit).map((r) => ({ id: r.id, fullName: r.full_name, status: r.status,
       primaryPositionName: r.primary_position_name, totalFte: Number(r.total_fte), secondaryCount: Number(r.secondary_count) })),
-      total: Number(totalResult.rows[0]?.total ?? 0), limit, offset };
+      total: visible.length, limit, offset };
   }
 
-  async detail(id: string): Promise<EmployeeDetail> {
+  async detail(id: string, user: AuthUser): Promise<EmployeeDetail> {
     const result = await this.db.pool.query<{
       id: string; full_name: string; status: EmployeeDetail['employee']['status']; birth_date: string;
       inn: string | null; passport_series: string | null; passport_number: string | null;
@@ -71,11 +74,18 @@ export class PeopleService {
     const row = result.rows[0];
     if (!row) throw new NotFoundException('Сотрудник не найден');
     const appointments = await this.db.pool.query<{id:string;kind:'primary'|'secondary';position_id:string;position_name:string;
-      fte:string;effective_from:string;effective_to:string|null;status:'planned'}>(
+      fte:string;effective_from:string;effective_to:string|null;status:'planned'|'active'|'ended'}>(
       `SELECT id,kind,position_id,position_name,fte::text,effective_from::text,effective_to::text,status
        FROM appointments WHERE employee_id=$1 ORDER BY effective_from,kind`, [id]);
-    return { employee: { id: row.id, fullName: row.full_name, status: row.status, birthDate: row.birth_date,
-      inn: row.inn, passportSeries: row.passport_series, passportNumber: row.passport_number },
+    const access = await this.access.context(user);
+    const ids=appointments.rows.map((appointment)=>appointment.position_id);
+    if (!this.access.canView(access,'work',ids)) throw new ForbiddenException('Нет доступа к карточке');
+    const personal=this.access.canView(access,'personal',ids);
+    const sensitive=this.access.canView(access,'sensitive',ids);
+    if (sensitive) await this.access.auditSensitiveView(user.id,id);
+    return { employee: { id: row.id, fullName: row.full_name, status: row.status, birthDate: personal ? row.birth_date : null,
+      inn: sensitive ? row.inn : null, passportSeries: sensitive ? row.passport_series : null,
+      passportNumber: sensitive ? row.passport_number : null }, visibility:{personal,sensitive},
       assignments: appointments.rows.map((a) => ({ id:a.id, kind:a.kind, positionId:a.position_id,
         positionName:a.position_name, fte:Number(a.fte), effectiveFrom:a.effective_from,
         effectiveTo:a.effective_to, status:a.status })) };
@@ -102,9 +112,11 @@ export class PeopleService {
       await client.query(`INSERT INTO employees (id,last_name,first_name,middle_name,birth_date,inn,passport_series,passport_number,passport_key,name_key,status,created_by)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'candidate',$11)`,
       [employeeId,e.lastName,e.firstName,clean(e.middleName),e.birthDate,inn,series,number,passportKey,key,userId]);
-      await client.query(`INSERT INTO personnel_change_drafts (id,employee_id,type,status,basis,confirmed_name_birth_match,snapshot_version,created_by)
-        VALUES ($1,$2,'hire','draft',$3,$4,$5,$6)`,
-      [draftId,employeeId,input.basis,Boolean(nameMatch.rowCount),approvedStructure.snapshotVersion,userId]);
+      const effectiveDate=input.assignments.find((assignment)=>assignment.kind==='primary')!.effectiveFrom;
+      await client.query(`INSERT INTO personnel_change_drafts
+        (id,employee_id,type,status,basis,confirmed_name_birth_match,snapshot_version,created_by,effective_date,effective_at)
+        VALUES ($1,$2,'hire','draft',$3,$4,$5,$6,$7,$7::date::timestamp AT TIME ZONE 'Asia/Dushanbe')`,
+      [draftId,employeeId,input.basis,Boolean(nameMatch.rowCount),approvedStructure.snapshotVersion,userId,effectiveDate]);
       for (const a of input.assignments) {
         await client.query(`INSERT INTO appointments (id,employee_id,draft_id,kind,position_id,position_name,snapshot_version,fte,effective_from,effective_to,status,created_by)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'planned',$11)`,

@@ -1,4 +1,4 @@
-# TTL HR API — first local slice
+# TTL HR API — local development slices
 
 NestJS 12 API on `127.0.0.1:3001` in local mode. The web app proxies `/api/v1/*`
 to this API and sends browser requests from `APP_ORIGIN` (for example,
@@ -39,6 +39,7 @@ All routes start with `/api/v1`.
 | POST | `/auth/login` | `{email,password,totpCode}` -> `{user,csrfToken}` and HttpOnly session cookie |
 | GET | `/auth/session` | Current `{user,csrfToken}` or 401 |
 | POST | `/auth/logout` | Requires session cookie, exact `Origin`, and `X-CSRF-Token`; returns 204 |
+| POST | `/auth/reauth` | `{password}` + session, `Origin` and CSRF; grants 10 minutes for access changes or final decision |
 | GET | `/organization/tree` | Approved 19.05.2026 structure; requires session; 503 outside local mode |
 
 Login errors do not disclose whether an email exists. Ten failed attempts from
@@ -49,11 +50,13 @@ with AES-256-GCM. Only session token hashes are saved in PostgreSQL.
 
 ## Scope boundary
 
-The local database supports an administrator, HR specialists, sessions, candidate
-cards and hire drafts. Fine-grained access policies, approval by the general
-director, organization editing, printing, OpenAPI generation, recovery and
-multi-admin enrollment belong to later slices. Employee and organization
-endpoints remain unavailable in production until access rules are implemented.
+The local database supports administrator, HR, director and manager roles,
+candidate/active cards, configurable read permissions for employee data,
+and hire approvals. The policy engine covers employee `work`, `personal`,
+and `sensitive` categories. Document access, exports, restricted data,
+organization editing, non-hire events, printing, OpenAPI generation, recovery,
+and multi-admin enrollment belong to later slices. Employee, access and
+approval routes are disabled outside `APP_ENV=local`.
 
 ## Local employee draft slice
 
@@ -74,7 +77,59 @@ FTE and a basis. Assignments reference position IDs from the approved
 INN or passport; it returns 409 `NAME_BIRTH_MATCH` if name and date match until
 HR confirms and retries. Confirmation is audited. Each assignment is at most
 1.0 FTE and concurrent total is at most 2.0. The employee remains `candidate`,
-all appointments remain `planned`, and the change remains `draft`. No endpoint
-currently approves or applies it; the general director's approval workflow is
-still to be built. All new employee routes return 503 outside local mode until
-department-scoped access controls are implemented.
+all appointments remain `planned`, and the change remains `draft` until it is
+submitted and approved. All new employee routes return 503 outside local mode.
+
+## Local access and approval slice
+
+Private interactive commands `provision:hr-admin`, `provision:director`, and
+`provision:manager` create additional role accounts with password and TOTP.
+They are disabled outside local mode. Passwords and authenticator secrets are
+never included in source or shared logs.
+
+Platform admin sees all employee categories but cannot submit or approve a
+personnel event. HR admin and HR specialist see `work`, `personal`, and
+`sensitive` employee fields by default. The director sees `work` fields only.
+Managers see `work` fields within explicitly mapped branches. An administrator
+can add role or user allow/deny rules per employee field category and company
+or approved tree branch. Explicit matching deny wins; an unknown branch never
+grants access. No rule can remove the platform admin's full read access or
+grant final approval to another role. `GET /employees` filters records before
+pagination, and `GET /employees/:id` redacts personal/sensitive fields and
+returns `visibility`. Each sensitive-card view is audited.
+After submission, the general director always receives the work data needed
+for the final decision, even if a card-read override denies `work`. The
+override still applies to the employee card.
+
+| Method | Route | Result |
+|---|---|---|
+| GET | `/access/users` | Active users (admin only) |
+| GET | `/access/policies` | Explicit policy overrides (admin only) |
+| PUT | `/access/policies` | Upsert a policy with `subjectType`, `subjectId`, `category`, `effect`, `scope`, optional `unitId`, and `reason` |
+| DELETE | `/access/policies/:id` | Delete a policy with JSON `{reason}` |
+| GET | `/access/effective?userId=&employeeId=` | Calculated work/personal/sensitive view rights for a selected employee |
+| GET | `/access/managers` | Mapped structure branches and reviewers |
+| PUT | `/access/managers/:nodeId` | Map a branch to `{userId,reason}` |
+| GET | `/personnel-change-drafts` | Role-filtered project queue |
+| GET | `/personnel-change-drafts/:id` | Project, assignments, and manager reviews |
+| POST | `/personnel-change-drafts/:id/submit` | HR submits a draft; 409 `MANAGER_UNASSIGNED` when the required reviewer is not mapped |
+| POST | `/personnel-change-drafts/:id/manager-decision` | Assigned manager approves or rejects with `{decision,reason?}` |
+| POST | `/personnel-change-drafts/:id/director-decision` | General director approves with `{decision:'approve',orderNumber,orderDate}` or rejects with `{decision:'reject',reason}` |
+
+All mutations require exact `Origin` and CSRF. Access changes require a fresh
+password reauthentication within 10 minutes and a reason; the final director
+decision also requires fresh reauthentication. Policy changes, manager mappings,
+reviews, decisions, and sensitive reads are audited. Free-text `basis` is
+decision data visible to authorized HR, assigned manager, and director: do not
+enter passport, INN, or medical data there.
+An intermediate manager rejection records the reason and keeps the draft
+pending for the general director. The director can finalize its rejection;
+approval after a manager rejection requires a corrected draft and new review.
+
+The approval route is derived from the approved organization tree. A position
+directly under the general director needs no duplicate manager step. Other
+positions require an administrator to map the immediate parent branch to an
+active manager or director. Missing mapping blocks submission. A future-dated
+approved hire remains `candidate` with planned appointments. A local worker
+runs at API startup and every minute to apply due approved hires and activate
+or end appointments. The same operation is idempotent under a database lock.

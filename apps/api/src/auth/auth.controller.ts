@@ -2,7 +2,7 @@ import {
   BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode,
   Post, Req, Res, UnauthorizedException, UseGuards,
 } from '@nestjs/common';
-import { loginRequestSchema, type AuthSession } from '@ttl-hr/contracts';
+import { loginRequestSchema, reauthRequestSchema, reauthResponseSchema, type AuthSession } from '@ttl-hr/contracts';
 import type { Request, Response } from 'express';
 import { getConfig } from '../config';
 import { AuthService } from './auth.service';
@@ -44,6 +44,17 @@ export class AuthController {
   @UseGuards(SessionGuard)
   async session(@Req() req: AuthenticatedRequest): Promise<AuthSession> {
     return this.auth.response(req.auth);
+  }
+
+  @Post('reauth')
+  @HttpCode(200)
+  @UseGuards(SessionGuard)
+  async reauth(@Body() body: unknown, @Req() req: AuthenticatedRequest): Promise<{ reauthenticatedUntil: string }> {
+    assertSameOrigin(req);
+    if (!this.auth.verifyCsrf(req.auth.rawToken, req.headers['x-csrf-token'])) throw new ForbiddenException('Недействительный CSRF токен');
+    const parsed = reauthRequestSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('Введите пароль');
+    return reauthResponseSchema.parse(await this.auth.reauthenticate(req.auth, parsed.data.password, req.ip ?? req.socket.remoteAddress ?? 'unknown'));
   }
 
   @Post('logout')
