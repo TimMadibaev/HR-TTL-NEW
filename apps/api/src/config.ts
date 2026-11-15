@@ -1,0 +1,58 @@
+import { resolve } from 'node:path';
+import { isIP } from 'node:net';
+import { config as loadDotEnv } from 'dotenv';
+
+loadDotEnv({ path: resolve(__dirname, '../../../.env'), quiet: true });
+
+export interface AppConfig {
+  appEnv: 'local' | 'production';
+  appOrigin: string;
+  port: number;
+  databaseUrl: string;
+  mfaKey: Buffer;
+  csrfKey: Buffer;
+  trustedProxyIps: string[];
+}
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is required`);
+  return value;
+}
+
+function key(name: string): Buffer {
+  const encoded = required(name);
+  const decoded = Buffer.from(encoded, 'base64');
+  if (decoded.length !== 32 || decoded.toString('base64') !== encoded) {
+    throw new Error(`${name} must be exactly 32 random bytes encoded as base64`);
+  }
+  return decoded;
+}
+
+export function getConfig(): AppConfig {
+  const appEnv = required('APP_ENV');
+  if (appEnv !== 'local' && appEnv !== 'production') {
+    throw new Error('APP_ENV must be local or production');
+  }
+  const appOrigin = required('APP_ORIGIN');
+  const url = new URL(appOrigin);
+  if (url.origin !== appOrigin || (appEnv === 'production' && url.protocol !== 'https:')) {
+    throw new Error('APP_ORIGIN must be a bare origin; production requires HTTPS');
+  }
+  const port = Number(process.env.API_PORT ?? process.env.PORT ?? '3001');
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be valid');
+  const trustedProxyIps = (process.env.TRUSTED_PROXY_IPS ?? '').split(',').map((value) => value.trim()).filter(Boolean);
+  if (trustedProxyIps.some((value) => !isIP(value))) throw new Error('TRUSTED_PROXY_IPS must contain literal IP addresses');
+  if (appEnv === 'production' && trustedProxyIps.length === 0) {
+    throw new Error('TRUSTED_PROXY_IPS must identify the reverse proxy before production startup');
+  }
+  return {
+    appEnv,
+    appOrigin,
+    port,
+    databaseUrl: required('DATABASE_URL'),
+    mfaKey: key('MFA_ENCRYPTION_KEY'),
+    csrfKey: key('CSRF_SECRET'),
+    trustedProxyIps,
+  };
+}

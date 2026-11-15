@@ -1,0 +1,20 @@
+{
+  "name": "ttl-hr",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @ttl-hr/contracts build && pnpm --parallel --filter @ttl-hr/api --filter @ttl-hr/web dev",
+    "build": "pnpm --filter @ttl-hr/contracts build && pnpm --filter @ttl-hr/api build && pnpm --filter @ttl-hr/web build",
+    "typecheck": "pnpm --filter @ttl-hr/contracts typecheck && pnpm --filter @ttl-hr/api typecheck && pnpm --filter @ttl-hr/web typecheck",
+    "test": "pnpm --filter @ttl-hr/api test",
+    "lint": "pnpm --filter @ttl-hr/web lint",
+    "db:up": "docker compose --env-file .env -f infra/compose/local.yml up -d",
+    "db:down": "docker compose --env-file .env -f infra/compose/local.yml down"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}
