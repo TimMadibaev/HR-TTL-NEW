@@ -21,12 +21,14 @@ import { PrintArtifactCleanupService } from './credentials/print-artifact-cleanu
 import { PrintAgentController } from './print-agent/print-agent.controller';
 import { PrintAgentGuard } from './print-agent/print-agent.guard';
 import { PrintAgentService } from './print-agent/print-agent.service';
+import { NotificationsController } from './notifications/notifications.controller';
+import { NotificationsService } from './notifications/notifications.service';
 
 @Module({
   controllers: [AuthController, HealthController, OrganizationController, PeopleController, AccessController, ApprovalController,
     DocumentsController, DocumentAlertsController, ContractsController, CredentialsController, PublicCredentialsController,
-    PrintAgentController],
+    PrintAgentController, NotificationsController],
   providers: [DatabaseService, AuthService, SessionGuard, PeopleService, AccessService, ApprovalService, DocumentsService,
-    ContractsService, CredentialsService, PrintArtifactCleanupService, PrintAgentGuard, PrintAgentService],
+    ContractsService, CredentialsService, PrintArtifactCleanupService, PrintAgentGuard, PrintAgentService, NotificationsService],
 })
 export class AppModule {}

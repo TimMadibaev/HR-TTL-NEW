@@ -2,12 +2,15 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faClipboardCheck, faDiagramProject, faIdCard, faShieldHalved, faUsers } from '@fortawesome/free-solid-svg-icons';
+import { faBell, faClipboardCheck, faDiagramProject, faIdCard, faShieldHalved, faUsers } from '@fortawesome/free-solid-svg-icons';
+import { getUnreadNotificationCount } from '@/lib/notifications';
 
 const items = [
   { href: '/structure', label: 'Структура компании', icon: faDiagramProject, roles: null },
   { href: '/employees', label: 'Сотрудники', icon: faUsers, roles: null },
+  { href: '/notifications', label: 'Уведомления', icon: faBell, roles: null },
   { href: '/approvals', label: 'Согласования', icon: faClipboardCheck, roles: ['platform_admin', 'hr_admin', 'hr_specialist', 'department_manager', 'general_director'] },
   { href: '/print-jobs', label: 'Печать удостоверений', icon: faIdCard, roles: ['platform_admin', 'hr_admin', 'hr_specialist'] },
   { href: '/access', label: 'Права доступа', icon: faShieldHalved, roles: ['platform_admin'] },
@@ -15,12 +18,15 @@ const items = [
 
 export function WorkspaceNavigation({ role, onNavigate }: { role: string; onNavigate?: () => void }) {
   const pathname = usePathname();
+  const [unread,setUnread]=useState(0);
+  const update=useCallback(()=>{void getUnreadNotificationCount().then(setUnread).catch(()=>undefined);},[]);
+  useEffect(()=>{update();window.addEventListener('ttl-notifications-changed',update);return()=>window.removeEventListener('ttl-notifications-changed',update);},[pathname,update]);
   return <nav className="workspace-nav" aria-label="Основная навигация">
     <div className="nav-group-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
     {items.filter((item) => item.roles === null || (item.roles as readonly string[]).includes(role)).map((item) => {
       const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
       return <Link key={item.href} href={item.href} className={`nav-link${active ? ' nav-link-active' : ''}`} aria-current={active ? 'page' : undefined} onClick={onNavigate}>
-        <FontAwesomeIcon icon={item.icon} aria-hidden="true" /><span>{item.label}</span>
+        <FontAwesomeIcon icon={item.icon} aria-hidden="true" /><span>{item.label}</span>{item.href==='/notifications'&&unread>0&&<span className="nav-notification-badge" aria-label={`${unread} непрочитанных`}>{unread>99?'99+':unread}</span>}
       </Link>;
     })}
   </nav>;

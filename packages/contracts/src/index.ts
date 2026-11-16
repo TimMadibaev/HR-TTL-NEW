@@ -241,3 +241,14 @@ export const documentScanAlertsSchema = z.object({items:z.array(z.object({
   documentId:z.uuid(),employeeId:z.uuid(),employeeFullName:z.string(),originalName:z.string(),
   scanAttempts:z.number().int().min(3),createdAt:z.iso.datetime(),
 }))});
+
+export const notificationTypeSchema=z.enum(['document_expiring','contract_expiring','probation_expiring']);
+export const notificationSchema=z.object({
+  id:z.uuid(),type:notificationTypeSchema,title:z.string().min(1),body:z.string().min(1),
+  href:z.string().regex(/^\/employees\/[0-9a-f-]{36}$/),employeeId:z.uuid(),
+  thresholdDays:z.union([z.literal(3),z.literal(7),z.literal(14),z.literal(30),z.literal(90)]),
+  dueOn:z.iso.date(),readAt:z.iso.datetime().nullable(),createdAt:z.iso.datetime(),
+});
+export type Notification=z.infer<typeof notificationSchema>;
+export const notificationsSchema=z.object({items:z.array(notificationSchema)});
+export const notificationUnreadCountSchema=z.object({count:z.number().int().nonnegative()});
