@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthUser, EmployeeDetail, EmployeeList, EndSecondaryDraftRequest, HireDraftRequest, HireDraftResponse,
-  OrganizationNode, TransferPrimaryDraftRequest } from '@ttl-hr/contracts';
+  OrganizationNode, TerminateEmployeeDraftRequest, TransferPrimaryDraftRequest } from '@ttl-hr/contracts';
 import { DatabaseService } from '../database.service';
 import { AccessService } from '../access/access.service';
 import { approvedStructure } from '../organization/approved-structure';
@@ -40,6 +40,18 @@ function validateAssignments(assignments: HireDraftRequest['assignments']): void
 export class PeopleService {
   constructor(private readonly db: DatabaseService, private readonly access: AccessService) {}
 
+  private async lockEmployee(client:import('pg').PoolClient,employeeId:string):Promise<void> {
+    await client.query('SELECT pg_advisory_xact_lock(19802617,hashtext($1::text))',[employeeId]);
+  }
+
+  private async assertNoOpenChange(client:import('pg').PoolClient,employeeId:string,
+    types:string[]):Promise<void> {
+    const pending=await client.query(`SELECT type FROM personnel_change_drafts
+      WHERE employee_id=$1 AND type=ANY($2::text[]) AND status IN ('draft','pending_approval','approved') LIMIT 1`,
+    [employeeId,types]);
+    if (pending.rowCount) throw new ConflictException('Сначала завершите открытый кадровый проект сотрудника');
+  }
+
   async list(limit: number, offset: number, user: AuthUser): Promise<EmployeeList> {
     const access = await this.access.context(user);
     const result = await this.db.pool.query<{
@@ -49,14 +61,17 @@ export class PeopleService {
       coalesce(
         max(a.position_name) FILTER (WHERE a.kind='primary' AND a.status='active'),
         max(a.position_name) FILTER (WHERE a.kind='primary' AND a.status='planned'
-          AND appointment_draft.type='hire' AND appointment_draft.status<>'rejected')
+          AND appointment_draft.type='hire' AND appointment_draft.status<>'rejected'),
+        (array_agg(a.position_name ORDER BY a.effective_from DESC,a.id DESC)
+          FILTER (WHERE e.status='terminated' AND a.kind='primary' AND a.status='ended'))[1]
       ) AS primary_position_name,
       coalesce(sum(a.fte) FILTER (WHERE a.status='active'),peak.total_fte,0)::text AS total_fte,
       (CASE WHEN e.status='candidate'
         THEN count(a.id) FILTER (WHERE a.kind='secondary' AND a.status='planned')
         ELSE count(a.id) FILTER (WHERE a.kind='secondary' AND a.status='active') END)::text AS secondary_count,
       coalesce(array_remove(array_agg(a.position_id) FILTER (WHERE a.status='active'
-        OR (a.status='planned' AND appointment_draft.type='hire' AND appointment_draft.status<>'rejected')),NULL),ARRAY[]::text[]) AS position_ids
+        OR (a.status='planned' AND appointment_draft.type='hire' AND appointment_draft.status<>'rejected')
+        OR (e.status='terminated' AND a.status='ended')),NULL),ARRAY[]::text[]) AS position_ids
       FROM employees e LEFT JOIN appointments a ON a.employee_id=e.id
       LEFT JOIN personnel_change_drafts appointment_draft ON appointment_draft.id=a.draft_id
       LEFT JOIN LATERAL (
@@ -74,7 +89,8 @@ export class PeopleService {
         ) at_start
       ) peak ON true
       GROUP BY e.id,peak.total_fte ORDER BY e.last_name,e.first_name,e.id`);
-    const visible = result.rows.filter((row) => this.access.canView(access,'work',row.position_ids));
+    const visible = result.rows.filter((row) => this.access.canView(access,'work',row.position_ids,false,
+      !(row.status==='terminated' && user.role==='department_manager')));
     return { items: visible.slice(offset,offset+limit).map((r) => ({ id: r.id, fullName: r.full_name, status: r.status,
       primaryPositionName: r.primary_position_name, totalFte: Number(r.total_fte), secondaryCount: Number(r.secondary_count) })),
       total: visible.length, limit, offset };
@@ -98,11 +114,13 @@ export class PeopleService {
     const access = await this.access.context(user);
     const accessPositions=await this.db.pool.query<{position_id:string}>(`SELECT a.position_id FROM appointments a
       JOIN personnel_change_drafts d ON d.id=a.draft_id WHERE a.employee_id=$1
-        AND (a.status='active' OR (a.status='planned' AND d.type='hire' AND d.status<>'rejected'))`,[id]);
+        AND (a.status='active' OR (a.status='planned' AND d.type='hire' AND d.status<>'rejected')
+          OR ($2::boolean AND a.status='ended'))`,[id,row.status==='terminated']);
     const ids=accessPositions.rows.map((appointment)=>appointment.position_id);
-    if (!this.access.canView(access,'work',ids)) throw new ForbiddenException('Нет доступа к карточке');
-    const personal=this.access.canView(access,'personal',ids);
-    const sensitive=this.access.canView(access,'sensitive',ids);
+    const managerScope=!(user.role==='department_manager' && row.status==='terminated');
+    if (!this.access.canView(access,'work',ids,false,managerScope)) throw new ForbiddenException('Нет доступа к карточке');
+    const personal=this.access.canView(access,'personal',ids,false,managerScope);
+    const sensitive=this.access.canView(access,'sensitive',ids,false,managerScope);
     const piiKey=getConfig().piiKey;
     const inn=sensitive ? decryptPii(piiKey,id,'inn',row.inn_ciphertext) : null;
     const passportSeries=sensitive ? decryptPii(piiKey,id,'passport_series',row.passport_series_ciphertext) : null;
@@ -183,7 +201,8 @@ export class PeopleService {
     const client=await this.db.pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock(19802615)');
+      await this.lockEmployee(client,employeeId);
+      await this.assertNoOpenChange(client,employeeId,['terminate_employee']);
       const locked=await client.query<{status:string;kind:string}>(
         'SELECT status,kind FROM appointments WHERE id=$1 AND employee_id=$2 FOR UPDATE',[appointmentId,employeeId]);
       if (!locked.rowCount) throw new NotFoundException('Совмещение не найдено');
@@ -232,7 +251,8 @@ export class PeopleService {
     const client=await this.db.pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock(19802616)');
+      await this.lockEmployee(client,employeeId);
+      await this.assertNoOpenChange(client,employeeId,['terminate_employee']);
       const locked=await client.query<{kind:string;status:string;position_id:string;fte:string}>(
         'SELECT kind,status,position_id,fte::text FROM appointments WHERE id=$1 AND employee_id=$2 FOR UPDATE',
         [appointmentId,employeeId]);
@@ -274,6 +294,62 @@ export class PeopleService {
       if ((error as {code?:string}).code==='23505') {
         throw new ConflictException('Для этой основной должности уже есть открытый проект перевода');
       }
+      throw error;
+    } finally { client.release(); }
+  }
+
+  async createTerminationDraft(employeeId:string,input:TerminateEmployeeDraftRequest,
+    user:AuthUser):Promise<HireDraftResponse> {
+    const client=await this.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await this.lockEmployee(client,employeeId);
+      const employee=await client.query<{status:string}>(
+        'SELECT status FROM employees WHERE id=$1 FOR UPDATE',[employeeId]);
+      if (!employee.rowCount) throw new NotFoundException('Сотрудник не найден');
+      const scopedAppointments=await client.query<{id:string;kind:string;position_id:string;status:string;
+        effective_from:string;effective_to:string|null}>(`SELECT id,kind,position_id,status,
+        effective_from::text,effective_to::text FROM appointments
+        WHERE employee_id=$1 AND status IN ('active','planned','ended') ORDER BY effective_from DESC,id FOR UPDATE`,
+      [employeeId]);
+      const currentScope=scopedAppointments.rows.filter((appointment)=>
+        appointment.status==='active' || appointment.status==='planned');
+      const accessScope=currentScope.length ? currentScope : scopedAppointments.rows.filter((appointment)=>
+        appointment.status==='ended');
+      if (!accessScope.length) await this.access.assertCanCreateDraft(user,[]);
+      for (const appointment of accessScope) await this.access.assertCanCreateDraft(user,[appointment.position_id]);
+      if (!['active','on_leave','suspended'].includes(employee.rows[0]!.status)) {
+        throw new ConflictException('Уволить можно только сотрудника с действующими трудовыми отношениями');
+      }
+      const today=await client.query<{today:string}>(
+        "SELECT (now() AT TIME ZONE 'Asia/Dushanbe')::date::text AS today");
+      if (input.effectiveDate<today.rows[0]!.today) {
+        throw new BadRequestException('Дата увольнения не может быть прошедшей');
+      }
+      await this.assertNoOpenChange(client,employeeId,['end_secondary','transfer_primary','terminate_employee']);
+      const primary=currentScope.find((appointment)=>
+        appointment.kind==='primary' && appointment.status==='active');
+      if (!primary) throw new ConflictException('Действующая основная должность не найдена');
+      if (input.effectiveDate<primary.effective_from ||
+        (primary.effective_to && input.effectiveDate>=primary.effective_to)) {
+        throw new BadRequestException('Дата увольнения вне периода основной должности');
+      }
+      const draftId=randomUUID();
+      await client.query(`INSERT INTO personnel_change_drafts
+        (id,employee_id,type,status,basis,snapshot_version,created_by,effective_date,effective_at)
+        VALUES ($1,$2,'terminate_employee','draft',$3,$4,$5,$6,
+          ($6::date + time '23:59:59') AT TIME ZONE 'Asia/Dushanbe')`,
+      [draftId,employeeId,input.basis,approvedStructure.snapshotVersion,user.id,input.effectiveDate]);
+      for (const appointment of currentScope) await client.query(
+        `INSERT INTO personnel_change_draft_appointments (draft_id,appointment_id) VALUES ($1,$2)`,
+        [draftId,appointment.id]);
+      await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
+        VALUES ($1,$2,'draft_created')`,[draftId,user.id]);
+      await client.query('COMMIT');
+      return {draftId,employeeId,status:'draft'};
+    } catch(error) {
+      await client.query('ROLLBACK');
+      if ((error as {code?:string}).code==='23505') throw new ConflictException('Для сотрудника уже есть открытое увольнение');
       throw error;
     } finally { client.release(); }
   }

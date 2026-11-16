@@ -125,6 +125,7 @@ override still applies to the employee card.
 | GET | `/personnel-change-drafts/:id` | Project, assignments, and manager reviews |
 | POST | `/employees/:employeeId/appointments/:appointmentId/end-drafts` | HR creates a draft to end one active secondary appointment with `{effectiveDate,basis}` |
 | POST | `/employees/:employeeId/appointments/:appointmentId/transfer-drafts` | HR creates a primary-position transfer with `{positionId,fte,effectiveDate,basis}` |
+| POST | `/employees/:employeeId/termination-drafts` | HR prepares termination with `{effectiveDate,basis}`; date is the final working day |
 | POST | `/personnel-change-drafts/:id/submit` | HR submits a draft; 409 `MANAGER_UNASSIGNED` when the required reviewer is not mapped |
 | POST | `/personnel-change-drafts/:id/manager-decision` | Assigned manager approves or rejects with `{decision,reason?}` |
 | POST | `/personnel-change-drafts/:id/director-decision` | General director approves with `{decision:'approve',orderNumber,orderDate}` or rejects with `{decision:'reject',reason}` |
@@ -150,6 +151,28 @@ the review route, ends only the old primary appointment, and activates the new
 one on the approved date. A local worker runs at API startup and every minute
 to apply due approved hires, secondary-ending events, and primary transfers.
 The operation is idempotent under a database lock.
+
+An approved termination uses the same manager and director decision endpoints.
+Only the manager of the current primary position reviews it; a position directly
+under the general director skips the intermediate review. Creation requires an
+active employee and no open secondary-ending, transfer, or termination project.
+The draft records the affected active and planned appointments. No further
+secondary-ending or transfer draft can be opened while termination is pending.
+The final director decision requires a fresh reauthentication and order number/date.
+The worker applies termination at **23:59:59 Asia/Dushanbe on the final working
+day**, closes all captured current assignments, cancels future planned ones,
+marks the employee terminated, disables a linked user and deletes all their
+sessions in one transaction. Repeated worker runs do not repeat the event.
+The dismissal date is stored as the legal final working day. The existing
+hire/end/transfer slices still need a single documented interval convention
+before any as-of-date reporting or production release. Historical employee cards remain
+available to HR according to the same category/branch policies; ordinary
+manager branch access no longer grants access after termination.
+
+The local database has no structured labor-contract lifecycle or issued ID-card
+records. A document tagged `contract` is only a private attachment. Therefore
+this slice does **not** close a contract or revoke a physical/digital ID card;
+those cascades and their tests are required before production use.
 
 ## Local private-document slice
 

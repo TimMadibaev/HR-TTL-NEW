@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Query, Req, ServiceUnavailableException, UseGuards } from '@nestjs/common';
 import { employeeDetailSchema, employeeListSchema, endSecondaryDraftRequestSchema, hireDraftRequestSchema,
   transferPrimaryDraftRequestSchema,
+  terminateEmployeeDraftRequestSchema,
   hireDraftResponseSchema, type EmployeeDetail, type EmployeeList, type HireDraftResponse } from '@ttl-hr/contracts';
 import { z } from 'zod';
 import type { AuthenticatedRequest } from '../auth/session.guard';
@@ -81,5 +82,16 @@ export class PeopleController {
     if (!parsed.success) throw new BadRequestException('Проверьте новую должность, ставку, дату и основание');
     return hireDraftResponseSchema.parse(await this.people.createTransferPrimaryDraft(
       employeeId,appointmentId,parsed.data,req.auth.user));
+  }
+
+  @Post('employees/:employeeId/termination-drafts')
+  @HttpCode(201)
+  async terminateEmployee(@Body() body:unknown,@Req() req:AuthenticatedRequest,
+    @Param('employeeId') employeeId:string):Promise<HireDraftResponse> {
+    localOnly();this.assertMutation(req);
+    if (!z.uuid().safeParse(employeeId).success) throw new BadRequestException('Неверный идентификатор сотрудника');
+    const parsed=terminateEmployeeDraftRequestSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('Проверьте последний рабочий день и основание увольнения');
+    return hireDraftResponseSchema.parse(await this.people.createTerminationDraft(employeeId,parsed.data,req.auth.user));
   }
 }

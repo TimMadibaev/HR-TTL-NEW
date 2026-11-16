@@ -54,7 +54,8 @@ export class AccessService {
     return { user, policies: policies.rows, managerNodes: managers.rows.map((row) => row.node_id) };
   }
 
-  canView(context: AccessContext, category: Category, positionIds: string[], delegatedDraftReview = false): boolean {
+  canView(context: AccessContext, category: Category, positionIds: string[], delegatedDraftReview = false,
+    managerAssignmentScope = true): boolean {
     const { user } = context;
     if (user.role === 'platform_admin') return true;
     const relevant = context.policies.filter((policy) => policy.category === category &&
@@ -64,7 +65,7 @@ export class AccessService {
     if (delegatedDraftReview && category === 'work' && user.role === 'department_manager') return true;
     if (user.role === 'hr_specialist' || user.role === 'hr_admin') return true;
     if (user.role === 'general_director') return category === 'work';
-    if (user.role === 'department_manager' && category === 'work') {
+    if (managerAssignmentScope && user.role === 'department_manager' && category === 'work') {
       return context.managerNodes.some((nodeId) => positionIds.some((positionId) => containsPosition(nodeId, positionId)));
     }
     return false;
@@ -174,16 +175,22 @@ export class AccessService {
     const [user, positions] = await Promise.all([
       this.db.pool.query<{id:string;email:string;display_name:string;role:AuthUser['role']}>(
         'SELECT id,email,display_name,role FROM users WHERE id=$1 AND active=true',[userId]),
-      this.db.pool.query<{position_id:string}>(`SELECT a.position_id FROM appointments a
-        JOIN personnel_change_drafts d ON d.id=a.draft_id WHERE a.employee_id=$1
-          AND (a.status='active' OR (a.status='planned' AND d.type='hire' AND d.status<>'rejected'))`,[employeeId]),
+      this.db.pool.query<{position_id:string;employee_status:string}>(`SELECT a.position_id,e.status AS employee_status
+        FROM employees e LEFT JOIN appointments a ON a.employee_id=e.id
+        LEFT JOIN personnel_change_drafts d ON d.id=a.draft_id WHERE e.id=$1
+          AND (a.status='active' OR (a.status='planned' AND d.type='hire' AND d.status<>'rejected')
+            OR (e.status='terminated' AND a.status='ended'))`,[employeeId]),
     ]);
     if (!user.rowCount) throw new NotFoundException('Пользователь не найден');
     const employee = await this.db.pool.query('SELECT 1 FROM employees WHERE id=$1',[employeeId]);
     if (!employee.rowCount) throw new NotFoundException('Карточка не найдена');
     const row=user.rows[0]!;
     const context=await this.context({id:row.id,email:row.email,displayName:row.display_name,role:row.role});
-    const ids=positions.rows.map((position)=>position.position_id);
-    return {work:this.canView(context,'work',ids),personal:this.canView(context,'personal',ids),sensitive:this.canView(context,'sensitive',ids)};
+    const terminated=positions.rows[0]?.employee_status==='terminated';
+    const ids=positions.rows.map((position)=>position.position_id).filter(Boolean);
+    const managerScope=!(terminated && row.role==='department_manager');
+    return {work:this.canView(context,'work',ids,false,managerScope),
+      personal:this.canView(context,'personal',ids,false,managerScope),
+      sensitive:this.canView(context,'sensitive',ids,false,managerScope)};
   }
 }

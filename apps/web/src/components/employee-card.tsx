@@ -1,17 +1,18 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faArrowLeft, faArrowRightArrowLeft, faBriefcase, faCalendarXmark,
-  faCircleCheck, faCircleExclamation, faUser,
+  faCircleCheck, faCircleExclamation, faUser, faUserMinus,
 } from '@fortawesome/free-solid-svg-icons';
 import type { AuthSession, OrganizationNode } from '@ttl-hr/contracts';
 import { ApiError, getOrganizationTree } from '@/lib/api';
 import {
-  createEndSecondaryDraft, createTransferPrimaryDraft, getEmployee, peakFte, type EmployeeDetail,
+  createEndSecondaryDraft, createTerminateEmployeeDraft, createTransferPrimaryDraft,
+  getEmployee, peakFte, type EmployeeDetail,
 } from '@/lib/employees';
 import { EmployeeShell } from './employee-shell';
 import { EmployeeDocuments } from './employee-documents';
@@ -20,6 +21,11 @@ function formatDate(value:string):string {
   const [year,month,day]=value.split('-').map(Number);
   return new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',day:'2-digit',month:'2-digit',year:'numeric'})
     .format(new Date(Date.UTC(year,month-1,day)));
+}
+function isIsoDate(value:string):boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed=new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0,10)===value;
 }
 function positions(nodes:OrganizationNode[]):Array<{id:string;name:string}> {
   return nodes.flatMap((node)=>[
@@ -48,6 +54,13 @@ function Card({id,session}:{id:string;session:AuthSession}) {
   const [transferFte,setTransferFte]=useState('1');
   const [transferDate,setTransferDate]=useState('');
   const [transferBasis,setTransferBasis]=useState('');
+  const [terminating,setTerminating]=useState(false);
+  const [terminationDate,setTerminationDate]=useState('');
+  const [terminationBasis,setTerminationBasis]=useState('');
+  const [terminationErrors,setTerminationErrors]=useState<{date?:string;basis?:string}>({});
+  const [minimumTerminationDate,setMinimumTerminationDate]=useState('');
+  const terminationHeadingRef=useRef<HTMLHeadingElement>(null);
+  const actionErrorRef=useRef<HTMLDivElement>(null);
   const [busy,setBusy]=useState(false);
   const [createdDraft,setCreatedDraft]=useState<{id:string;label:string}|null>(null);
 
@@ -68,23 +81,71 @@ function Card({id,session}:{id:string;session:AuthSession}) {
       .catch(()=>{if(active)setPositionsError('Не удалось загрузить список должностей. Обновите страницу.');});
     return ()=>{active=false;};
   },[canCreate]);
+  useEffect(()=>{if(terminating)terminationHeadingRef.current?.focus();},[terminating]);
+  useEffect(()=>{
+    if (!terminating || (!terminationDate && !terminationBasis)) return;
+    const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};
+    window.addEventListener('beforeunload',warn);
+    return ()=>window.removeEventListener('beforeunload',warn);
+  },[terminating,terminationDate,terminationBasis]);
+  useEffect(()=>{if(actionError)actionErrorRef.current?.focus();},[actionError]);
 
-  const primary=record?.assignments.find((assignment)=>assignment.kind==='primary' && assignment.status!=='ended')
-    ?? record?.assignments.find((assignment)=>assignment.kind==='primary');
+  const primary=record?.assignments.find((assignment)=>assignment.kind==='primary' && assignment.status==='active')
+    ?? record?.assignments.find((assignment)=>assignment.kind==='primary' && assignment.status==='planned')
+    ?? record?.assignments.filter((assignment)=>assignment.kind==='primary' && assignment.status==='ended').at(-1);
   const secondaryCount=record?.assignments.filter((assignment)=>assignment.kind==='secondary'
     && assignment.status===(record.employee.status==='candidate'?'planned':'active')).length ?? 0;
   const totalFte=record ? record.employee.status==='candidate'
     ? peakFte(record.assignments.filter((assignment)=>assignment.status==='planned'))
     : record.assignments.filter((assignment)=>assignment.status==='active')
       .reduce((sum,assignment)=>sum+assignment.fte,0) : 0;
+  const canTerminate=canCreate && Boolean(record && ['active','on_leave','suspended'].includes(record.employee.status));
+  const affectedAssignments=record?.assignments.filter((assignment)=>
+    assignment.status==='active' || assignment.status==='planned') ?? [];
 
   function openEnd(appointmentId:string) {
-    setTransferringId(null);setClosingId(appointmentId);setClosingDate('');setClosingBasis('');
+    setTerminating(false);setTransferringId(null);setClosingId(appointmentId);setClosingDate('');setClosingBasis('');
     setCreatedDraft(null);setActionError(null);
   }
   function openTransfer(appointmentId:string,fte:number) {
-    setClosingId(null);setTransferringId(appointmentId);setTransferPosition('');setTransferFte(String(fte));
+    setTerminating(false);setClosingId(null);setTransferringId(appointmentId);setTransferPosition('');setTransferFte(String(fte));
     setTransferDate('');setTransferBasis('');setCreatedDraft(null);setActionError(null);
+  }
+  function openTermination() {
+    setClosingId(null);setTransferringId(null);setTerminating(true);
+    setMinimumTerminationDate(new Intl.DateTimeFormat('en-CA',{
+      timeZone:'Asia/Dushanbe',year:'numeric',month:'2-digit',day:'2-digit',
+    }).format(new Date()));
+    setTerminationDate('');setTerminationBasis('');setTerminationErrors({});
+    setCreatedDraft(null);setActionError(null);
+  }
+  function cancelTermination() {
+    if ((terminationDate || terminationBasis) && !window.confirm('Несохранённые данные проекта увольнения будут потеряны. Закрыть форму?')) return;
+    setTerminating(false);setTerminationErrors({});
+  }
+  async function terminateEmployee(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();if(busy || !canTerminate)return;
+    const errors:{date?:string;basis?:string}={};
+    if (!isIsoDate(terminationDate))
+      errors.date='Укажите дату последнего рабочего дня.';
+    else if (minimumTerminationDate && terminationDate<minimumTerminationDate)
+      errors.date='Последний рабочий день не может быть в прошлом.';
+    if (terminationBasis.trim().length<3 || terminationBasis.trim().length>2000)
+      errors.basis='Укажите основание от 3 до 2000 символов.';
+    setTerminationErrors(errors);
+    if (Object.keys(errors).length) {
+      requestAnimationFrame(()=>document.getElementById(errors.date?'termination-date':'termination-basis')?.focus());
+      return;
+    }
+    setBusy(true);setActionError(null);setCreatedDraft(null);
+    try {
+      const result=await createTerminateEmployeeDraft(id,{
+        effectiveDate:terminationDate,basis:terminationBasis.trim(),
+      },session.csrfToken);
+      setCreatedDraft({id:result.draftId,label:'Проект увольнения создан. Статус сотрудника и назначения пока не изменились.'});
+      setTerminating(false);setTerminationDate('');setTerminationBasis('');setTerminationErrors({});
+    } catch(cause) {setActionError(cause instanceof Error ? cause.message : 'Проект не сохранён.');}
+    finally {setBusy(false);}
   }
   async function endSecondary(event:FormEvent<HTMLFormElement>,appointmentId:string) {
     event.preventDefault();if(busy)return;
@@ -116,13 +177,15 @@ function Card({id,session}:{id:string;session:AuthSession}) {
     {error ? <div className="employee-empty" role="alert"><FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" /><h1>Карточка недоступна</h1><p>{error}</p></div>
       : !record ? <div className="employee-empty" aria-live="polite">Загружаем карточку…</div> : <>
         <div className="employee-card-header"><span className="employee-card-avatar"><FontAwesomeIcon icon={faUser} aria-hidden="true" /></span><div className="employee-card-headline"><div className="section-eyebrow">КАРТОЧКА СОТРУДНИКА</div><h1>{record.employee.fullName}</h1><div className="employee-card-summary"><span className="employee-status">{employeeStatusLabels[record.employee.status]}</span><span>{primary ? `${record.employee.status==='candidate'?'Планируется: ':''}${primary.positionName}` : 'Основная должность не назначена'}</span><span>Совмещений: {secondaryCount}</span><span>{record.employee.status==='candidate'?'План: ':''}Ставка: {totalFte.toLocaleString('ru-RU')}</span></div></div></div>
+        {canTerminate && !terminating && !closingId && !transferringId && <div className="employee-card-actions"><button className="secondary-button termination-trigger" type="button" disabled={busy} onClick={openTermination}><FontAwesomeIcon icon={faUserMinus} aria-hidden="true" /> Подготовить увольнение</button></div>}
         {record.employee.status==='candidate' && <div className="employee-note" role="note">Проект приёма сохранён и ещё не отправлен на согласование. Назначения пока не действуют.</div>}
-        {actionError && <div className="form-error approval-feedback" role="alert"><FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" /> {actionError}</div>}
+        {actionError && <div className="form-error approval-feedback" role="alert" tabIndex={-1} ref={actionErrorRef}><FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" /> {actionError}</div>}
         {createdDraft && <div className="approval-success approval-feedback" role="status"><FontAwesomeIcon icon={faCircleCheck} aria-hidden="true" /> {createdDraft.label} <Link href={`/approvals/${encodeURIComponent(createdDraft.id)}`}>Открыть и отправить на согласование</Link></div>}
+        {canTerminate && terminating && <section id="termination-panel" className="employee-info-panel termination-panel" aria-labelledby="termination-heading"><div className="termination-panel-heading"><div><div className="section-eyebrow">КАДРОВЫЙ ПРОЕКТ</div><h2 id="termination-heading" ref={terminationHeadingRef} tabIndex={-1}>Подготовить увольнение</h2><p>Проект не меняет статус сотрудника. После согласований и решения генерального директора увольнение вступит в силу в выбранный последний рабочий день в 23:59:59 по времени Душанбе.</p></div><button className="secondary-button" type="button" disabled={busy} onClick={cancelTermination}>Закрыть</button></div><div className="termination-impact" role="note"><h3>Затрагиваемые назначения</h3><p>Действующие назначения завершатся, а будущие планируемые — будут отменены.</p>{affectedAssignments.length ? <ul>{affectedAssignments.map((assignment)=><li key={assignment.id}><strong>{assignment.positionName}</strong><span>{assignment.kind==='primary'?'Основная должность':'Совмещение'} · {assignment.fte.toLocaleString('ru-RU')} ставки · {assignment.status==='planned'?`планируется с ${formatDate(assignment.effectiveFrom)}`:'действует'}</span></li>)}</ul> : <p>Действующих и запланированных назначений в карточке нет. Проверьте сведения перед созданием проекта.</p>}</div><form className="termination-form" onSubmit={(event)=>void terminateEmployee(event)} noValidate><label htmlFor="termination-date">Последний рабочий день<input id="termination-date" required type="date" min={minimumTerminationDate||undefined} value={terminationDate} aria-invalid={Boolean(terminationErrors.date)} aria-describedby={terminationErrors.date?'termination-date-error':'termination-date-hint'} onChange={(event)=>{setTerminationDate(event.target.value);setTerminationErrors((current)=>({...current,date:undefined}));}} /></label><p id="termination-date-hint" className="field-hint">Увольнение вступит в силу в 23:59:59 выбранного дня по времени Душанбе.</p>{terminationErrors.date && <p id="termination-date-error" className="form-error" role="alert">{terminationErrors.date}</p>}<label htmlFor="termination-basis">Основание<textarea id="termination-basis" required minLength={3} maxLength={2000} rows={4} value={terminationBasis} aria-invalid={Boolean(terminationErrors.basis)} aria-describedby={terminationErrors.basis?'termination-basis-error':'termination-basis-hint'} onChange={(event)=>{setTerminationBasis(event.target.value);setTerminationErrors((current)=>({...current,basis:undefined}));}} /></label><p id="termination-basis-hint" className="field-hint">Укажите документ или обстоятельства, на основании которых подготовлен проект.</p>{terminationErrors.basis && <p id="termination-basis-error" className="form-error" role="alert">{terminationErrors.basis}</p>}<div className="termination-form-actions"><button className="primary-button" type="submit" disabled={busy}>{busy?'Сохраняем…':'Создать проект увольнения'}</button><button className="secondary-button" type="button" disabled={busy} onClick={cancelTermination}>Отмена</button></div></form></section>}
         <div className="employee-card-grid"><section className="employee-info-panel" aria-labelledby="personal-heading"><h2 id="personal-heading">Личные сведения</h2><dl><div><dt>Дата рождения</dt><dd>{record.visibility?.personal===false?'Нет доступа':record.employee.birthDate?formatDate(record.employee.birthDate):'Не указана'}</dd></div><div><dt>ИНН</dt><dd>{record.visibility?.sensitive===false?'Нет доступа':record.employee.inn??'Не указан'}</dd></div><div><dt>Паспорт</dt><dd>{record.visibility?.sensitive===false?'Нет доступа':[record.employee.passportSeries,record.employee.passportNumber].filter(Boolean).join(' ')||'Не указан'}</dd></div></dl></section>
           <section className="employee-info-panel" aria-labelledby="assignment-heading"><h2 id="assignment-heading">Назначения и совмещения</h2>{record.assignments.length===0?<p className="detail-muted">Назначений пока нет.</p>:<ul className="assignment-list">{record.assignments.map((assignment)=><li className="assignment-list-item" key={assignment.id}><div className="assignment-row-main"><span className="assignment-icon"><FontAwesomeIcon icon={faBriefcase} aria-hidden="true" /></span><span><strong>{assignment.positionName}</strong><small>{assignment.kind==='primary'?'Основная должность':'Совмещение'} · Ставка: {assignment.fte.toLocaleString('ru-RU')}</small><small>С {formatDate(assignment.effectiveFrom)}{assignment.effectiveTo?` по ${formatDate(assignment.effectiveTo)}`:''} · {assignmentStatusLabels[assignment.status]??assignment.status}</small></span></div>
-            {canCreate && assignment.status==='active' && assignment.kind==='primary' && transferringId!==assignment.id && <button className="secondary-button assignment-end-button" type="button" onClick={()=>openTransfer(assignment.id,assignment.fte)}><FontAwesomeIcon icon={faArrowRightArrowLeft} aria-hidden="true" /> Перевести</button>}
-            {canCreate && assignment.status==='active' && assignment.kind==='secondary' && closingId!==assignment.id && <button className="secondary-button assignment-end-button" type="button" onClick={()=>openEnd(assignment.id)}><FontAwesomeIcon icon={faCalendarXmark} aria-hidden="true" /> Завершить</button>}
+            {canCreate && !terminating && assignment.status==='active' && assignment.kind==='primary' && transferringId!==assignment.id && <button className="secondary-button assignment-end-button" type="button" onClick={()=>openTransfer(assignment.id,assignment.fte)}><FontAwesomeIcon icon={faArrowRightArrowLeft} aria-hidden="true" /> Перевести</button>}
+            {canCreate && !terminating && assignment.status==='active' && assignment.kind==='secondary' && closingId!==assignment.id && <button className="secondary-button assignment-end-button" type="button" onClick={()=>openEnd(assignment.id)}><FontAwesomeIcon icon={faCalendarXmark} aria-hidden="true" /> Завершить</button>}
             {transferringId===assignment.id && <form className="assignment-end-form assignment-transfer-form" onSubmit={(event)=>void transferPrimary(event,assignment.id)}><p>Текущая должность сохранится до утверждения генеральным директором и наступления даты перевода.</p><label>Новая должность<select required value={transferPosition} onChange={(event)=>setTransferPosition(event.target.value)}><option value="">Выберите должность</option>{positionsList.filter((item)=>item.id!==assignment.positionId).map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Ставка<input required type="number" min="0.01" max="1" step="0.01" value={transferFte} onChange={(event)=>setTransferFte(event.target.value)} /></label><label>Дата перевода<input required type="date" min={assignment.effectiveFrom} value={transferDate} onChange={(event)=>setTransferDate(event.target.value)} /></label><label>Основание<textarea required minLength={3} maxLength={2000} rows={3} value={transferBasis} onChange={(event)=>setTransferBasis(event.target.value)} /></label>{positionsError && <p className="form-error" role="alert">{positionsError}</p>}<div><button className="primary-button" type="submit" disabled={busy||Boolean(positionsError)||!positionsList.length}>{busy?'Сохраняем…':'Создать проект'}</button><button className="secondary-button" type="button" disabled={busy} onClick={()=>setTransferringId(null)}>Отмена</button></div></form>}
             {closingId===assignment.id && <form className="assignment-end-form" onSubmit={(event)=>void endSecondary(event,assignment.id)}><p>Совмещение останется действующим до окончательного решения генерального директора.</p><label>Дата завершения<input required type="date" min={assignment.effectiveFrom} value={closingDate} onChange={(event)=>setClosingDate(event.target.value)} /></label><label>Основание<textarea required minLength={3} maxLength={2000} rows={3} value={closingBasis} onChange={(event)=>setClosingBasis(event.target.value)} /></label><div><button className="primary-button" type="submit" disabled={busy}>{busy?'Сохраняем…':'Создать проект'}</button><button className="secondary-button" type="button" disabled={busy} onClick={()=>setClosingId(null)}>Отмена</button></div></form>}
           </li>)}</ul>}</section></div>

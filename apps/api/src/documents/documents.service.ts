@@ -42,13 +42,16 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
 
   private async authorize(employeeId:string,user:AuthUser,write=false):Promise<void> {
     if (write && !['hr_admin','hr_specialist'].includes(user.role)) throw new ForbiddenException('Загрузка доступна кадровику');
-    const employee=await this.db.pool.query('SELECT 1 FROM employees WHERE id=$1',[employeeId]);
+    const employee=await this.db.pool.query<{status:string}>('SELECT status FROM employees WHERE id=$1',[employeeId]);
     if (!employee.rowCount) throw new NotFoundException('Сотрудник не найден');
     const assignments=await this.db.pool.query<{position_id:string}>(`SELECT a.position_id FROM appointments a
-      JOIN personnel_change_drafts d ON d.id=a.draft_id WHERE a.employee_id=$1
-        AND (a.status='active' OR (a.status='planned' AND d.type='hire' AND d.status<>'rejected'))`,[employeeId]);
+      JOIN personnel_change_drafts d ON d.id=a.draft_id
+      JOIN employees e ON e.id=a.employee_id WHERE a.employee_id=$1
+        AND (a.status='active' OR (a.status='planned' AND d.type='hire' AND d.status<>'rejected')
+          OR (e.status='terminated' AND a.status='ended'))`,[employeeId]);
     const context=await this.access.context(user);
-    if (!this.access.canView(context,'sensitive',assignments.rows.map((row)=>row.position_id))) {
+    const managerScope=!(user.role==='department_manager' && employee.rows[0]!.status==='terminated');
+    if (!this.access.canView(context,'sensitive',assignments.rows.map((row)=>row.position_id),false,managerScope)) {
       throw new ForbiddenException('Нет доступа к документам сотрудника');
     }
   }

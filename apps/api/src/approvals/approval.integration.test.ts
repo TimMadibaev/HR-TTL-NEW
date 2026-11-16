@@ -21,6 +21,8 @@ test('local access policies and hire approval enforce role, branch, reauth and f
   const passwordHash=await argon2.hash(password,{memoryCost:19_456,timeCost:2});
   let app:Awaited<ReturnType<typeof NestFactory.create>>|undefined;
   let directorDenyId:string|undefined;
+  let managerTerminationAllowId:string|undefined;
+  let hrTerminationDenyId:string|undefined;
   try {
     for (const [key,role] of [['admin','platform_admin'],['hr','hr_specialist'],['manager','department_manager'],
       ['director','general_director']] as const) {
@@ -232,6 +234,8 @@ test('local access policies and hire approval enforce role, branch, reauth and f
       `/employees/${employeeId}/appointments/${transferredPrimaryId}/transfer-drafts`,'POST',{
         positionId:'government-relations',fte:.75,effectiveDate:'2030-04-15',basis:'Исправленный проект перевода'});
     assert.equal(correctedTransfer.status,201);
+    assert.equal((await mutate('hr',`/employees/${employeeId}/termination-drafts`,'POST',{
+      effectiveDate:'2030-05-31',basis:'Нельзя уволить при открытом переводе'})).status,409);
 
     // An intermediate rejection is recorded, but only the director can make the final rejection.
     assert.equal((await mutate('admin','/access/managers/first-deputy','PUT',{
@@ -266,11 +270,98 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     assert.equal(((await finalRejection.json()) as {status:string}).status,'rejected');
     assert.equal((await mutate('admin',`/access/policies/${directorDenyId}`,'DELETE',{
       reason:'Проверка обязательного решения завершена'})).status,204);
+
+    // Termination closes every current assignment, cancels a future one and revokes a linked login.
+    const terminationHire=await mutate('hr','/personnel-change-drafts','POST',{
+      ...draftInput,employee:{...draftInput.employee,firstName:'Увольнение',
+        inn:String(Math.floor(Math.random()*1e12)).padStart(12,'0')},assignments:[
+        {kind:'primary',positionId:'quality-engineer',fte:1,effectiveFrom:'2030-01-01'},
+        {kind:'secondary',positionId:'technical-docs-engineer',fte:.4,effectiveFrom:'2030-01-01'},
+        {kind:'secondary',positionId:'government-relations',fte:.3,effectiveFrom:'2030-01-01'},
+        {kind:'secondary',positionId:'technical-director',fte:.2,effectiveFrom:'2030-06-01'},
+      ],basis:'Приём для проверки увольнения'});
+    assert.equal(terminationHire.status,201,await terminationHire.clone().text());
+    const {draftId:hireToTerminate,employeeId:terminatingEmployee}=await terminationHire.json() as {
+      draftId:string;employeeId:string};
+    assert.equal((await mutate('hr',`/personnel-change-drafts/${hireToTerminate}/submit`,'POST',{})).status,200);
+    assert.equal((await mutate('manager',`/personnel-change-drafts/${hireToTerminate}/manager-decision`,'POST',{
+      decision:'approve'})).status,200);
+    assert.equal((await mutate('director',`/personnel-change-drafts/${hireToTerminate}/director-decision`,'POST',{
+      decision:'approve',orderNumber:'ТЕСТ-ПРИЁМ-УВ',orderDate:'2029-12-01'})).status,200);
+    await app.get(ApprovalService).applyDue('2030-01-01');
+    const activePrimary=(await pool.query<{id:string}>(`SELECT id FROM appointments WHERE employee_id=$1
+      AND kind='primary' AND status='active'`,[terminatingEmployee])).rows[0]!.id;
+    const activeSecondary=(await pool.query<{id:string}>(`SELECT id FROM appointments WHERE employee_id=$1
+      AND kind='secondary' AND status='active' LIMIT 1`,[terminatingEmployee])).rows[0]!.id;
+    assert.equal((await mutate('manager',`/employees/${terminatingEmployee}/termination-drafts`,'POST',{
+      effectiveDate:'2030-05-31',basis:'Не кадровик'})).status,403);
+    const terminationCreated=await mutate('hr',`/employees/${terminatingEmployee}/termination-drafts`,'POST',{
+      effectiveDate:'2030-05-31',basis:'Завершение трудовых отношений'});
+    assert.equal(terminationCreated.status,201,await terminationCreated.clone().text());
+    const {draftId:terminationId}=await terminationCreated.json() as {draftId:string};
+    hrTerminationDenyId=randomUUID();
+    await pool.query(`INSERT INTO access_policies
+      (id,subject_type,subject_id,category,effect,scope,unit_id) VALUES ($1,'user',$2,'work','deny','unit','first-deputy')`,
+    [hrTerminationDenyId,ids.hr]);
+    assert.equal((await mutate('hr',`/employees/${terminatingEmployee}/termination-drafts`,'POST',{
+      effectiveDate:'2030-05-31',basis:'Недоступный повторный проект'})).status,403);
+    await pool.query('DELETE FROM access_policies WHERE id=$1',[hrTerminationDenyId]);
+    hrTerminationDenyId=undefined;
+    assert.equal((await mutate('hr',`/employees/${terminatingEmployee}/termination-drafts`,'POST',{
+      effectiveDate:'2030-05-31',basis:'Повторный проект увольнения'})).status,409);
+    assert.equal((await mutate('hr',`/employees/${terminatingEmployee}/appointments/${activePrimary}/transfer-drafts`,'POST',{
+      positionId:'technical-director',fte:1,effectiveDate:'2030-05-01',basis:'Конфликт с увольнением'})).status,409);
+    assert.equal((await mutate('hr',`/employees/${terminatingEmployee}/appointments/${activeSecondary}/end-drafts`,'POST',{
+      effectiveDate:'2030-05-01',basis:'Конфликт с увольнением'})).status,409);
+    const terminationDetail=await get('hr',`/personnel-change-drafts/${terminationId}`);
+    assert.equal(terminationDetail.status,200);
+    assert.deepEqual(((await terminationDetail.json()) as {changeType:string;assignments:unknown[]}).assignments.length,4);
+    const scheduled=await pool.query<{effective_at:string}>(`SELECT to_char(effective_at AT TIME ZONE 'Asia/Dushanbe',
+      'YYYY-MM-DD HH24:MI:SS') AS effective_at FROM personnel_change_drafts WHERE id=$1`,[terminationId]);
+    assert.equal(scheduled.rows[0]?.effective_at,'2030-05-31 23:59:59');
+    assert.equal((await mutate('hr',`/personnel-change-drafts/${terminationId}/submit`,'POST',{})).status,200);
+    assert.equal((await mutate('director',`/personnel-change-drafts/${terminationId}/director-decision`,'POST',{
+      decision:'approve',orderNumber:'ТЕСТ-УВ-1',orderDate:'2030-05-01'})).status,409);
+    assert.equal((await mutate('manager',`/personnel-change-drafts/${terminationId}/manager-decision`,'POST',{
+      decision:'approve'})).status,200);
+    assert.equal((await mutate('director',`/personnel-change-drafts/${terminationId}/director-decision`,'POST',{
+      decision:'approve',orderNumber:'ТЕСТ-УВ-1',orderDate:'2030-05-01'})).status,200);
+    await pool.query('UPDATE users SET employee_id=$1 WHERE id=$2',[terminatingEmployee,ids.admin]);
+    await app.get(ApprovalService).applyDue('2030-05-31T23:59:58+05:00');
+    assert.equal(((await (await get('hr',`/employees/${terminatingEmployee}`)).json()) as {
+      employee:{status:string}}).employee.status,'active');
+    assert.equal((await get('admin','/auth/session')).status,200);
+    await app.get(ApprovalService).applyDue('2030-05-31T23:59:59+05:00');
+    await app.get(ApprovalService).applyDue('2030-05-31T23:59:59+05:00');
+    const terminated=(await pool.query<{status:string;effective_to:string|null}>(
+      'SELECT status,effective_to::text FROM appointments WHERE employee_id=$1 ORDER BY id',
+      [terminatingEmployee])).rows;
+    assert.equal(terminated.filter((a)=>a.status==='ended' && a.effective_to==='2030-05-31').length,3);
+    assert.equal(terminated.filter((a)=>a.status==='cancelled').length,1);
+    assert.equal(((await (await get('hr',`/employees/${terminatingEmployee}`)).json()) as {
+      employee:{status:string}}).employee.status,'terminated');
+    assert.equal((await get('manager',`/employees/${terminatingEmployee}`)).status,403);
+    managerTerminationAllowId=randomUUID();
+    await pool.query(`INSERT INTO access_policies
+      (id,subject_type,subject_id,category,effect,scope,unit_id) VALUES ($1,'user',$2,'work','allow','unit','first-deputy')`,
+    [managerTerminationAllowId,ids.manager]);
+    assert.equal((await get('manager',`/employees/${terminatingEmployee}`)).status,200);
+    await pool.query('DELETE FROM access_policies WHERE id=$1',[managerTerminationAllowId]);
+    managerTerminationAllowId=undefined;
+    assert.equal((await get('admin','/auth/session')).status,401);
+    const terminationAudit=await pool.query<{count:string}>(`SELECT count(*)::text AS count
+      FROM personnel_audit_events WHERE draft_id=$1 AND event_type='employee_termination_applied'`,[terminationId]);
+    assert.equal(Number(terminationAudit.rows[0]!.count),1);
+    await app.get(ApprovalService).applyDue('2030-06-02');
+    assert.equal((await pool.query<{status:string}>(`SELECT status FROM appointments
+      WHERE employee_id=$1 AND effective_from='2030-06-01'`,[terminatingEmployee])).rows[0]!.status,'cancelled');
   } finally {
     await app?.close();
     const all=Object.values(ids);
     await pool.query('DELETE FROM access_audit_events WHERE actor_id=ANY($1::uuid[])',[all]);
     await pool.query('DELETE FROM access_policies WHERE subject_type=$1 AND subject_id=$2',['user',ids.hr]);
+    if (hrTerminationDenyId) await pool.query('DELETE FROM access_policies WHERE id=$1',[hrTerminationDenyId]);
+    if (managerTerminationAllowId) await pool.query('DELETE FROM access_policies WHERE id=$1',[managerTerminationAllowId]);
     if (directorDenyId) await pool.query('DELETE FROM access_policies WHERE id=$1',[directorDenyId]);
     await pool.query('DELETE FROM approval_managers WHERE updated_by=$1',[ids.admin]);
     await pool.query('DELETE FROM draft_manager_reviews WHERE draft_id IN (SELECT id FROM personnel_change_drafts WHERE created_by=$1)',[ids.hr]);
