@@ -40,7 +40,9 @@ test('local access policies and hire approval enforce role, branch, reauth and f
 
     const draftInput={type:'hire',employee:{lastName:'Тест',firstName:'Маршрут',birthDate:'1993-05-06',
       inn:String(Math.floor(Math.random()*1e12)).padStart(12,'0')},assignments:[
-      {kind:'primary',positionId:'quality-engineer',fte:1,effectiveFrom:'2030-01-01'}],basis:'Проверка маршрута согласования'};
+      {kind:'primary',positionId:'quality-engineer',fte:1,effectiveFrom:'2030-01-01'},
+      {kind:'secondary',positionId:'technical-docs-engineer',fte:.5,effectiveFrom:'2030-01-01'}],
+      basis:'Проверка маршрута согласования'};
     const created=await mutate('hr','/personnel-change-drafts','POST',draftInput);
     assert.equal(created.status,201);
     const {draftId,employeeId}=await created.json() as {draftId:string;employeeId:string};
@@ -115,6 +117,46 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     const afterDue=await get('hr',`/employees/${employeeId}`);
     assert.equal(((await afterDue.json()) as {employee:{status:string}}).employee.status,'active');
 
+    // Ending one secondary appointment follows the same route and leaves the primary appointment active.
+    assert.equal((await mutate('admin','/access/managers/first-deputy','PUT',{
+      userId:ids.manager,reason:'Проверка завершения совмещения'})).status,200);
+    const appointmentRows=await pool.query<{id:string;kind:string}>(
+      'SELECT id,kind FROM appointments WHERE employee_id=$1 ORDER BY kind',[employeeId]);
+    const primaryId=appointmentRows.rows.find((item)=>item.kind==='primary')!.id;
+    const secondaryId=appointmentRows.rows.find((item)=>item.kind==='secondary')!.id;
+    assert.equal((await mutate('manager',`/employees/${employeeId}/appointments/${secondaryId}/end-drafts`,'POST',{
+      effectiveDate:'2030-02-01',basis:'Завершение временного совмещения'})).status,403);
+    assert.equal((await mutate('hr',`/employees/${employeeId}/appointments/${primaryId}/end-drafts`,'POST',{
+      effectiveDate:'2030-02-01',basis:'Ошибочная попытка завершить основную должность'})).status,400);
+    const endCreated=await mutate('hr',`/employees/${employeeId}/appointments/${secondaryId}/end-drafts`,'POST',{
+      effectiveDate:'2030-02-01',basis:'Завершение временного совмещения'});
+    assert.equal(endCreated.status,201);
+    const {draftId:endDraftId}=await endCreated.json() as {draftId:string};
+    assert.equal((await mutate('hr',`/employees/${employeeId}/appointments/${secondaryId}/end-drafts`,'POST',{
+      effectiveDate:'2030-02-02',basis:'Повторный проект завершения'})).status,409);
+    assert.equal((await mutate('hr',`/personnel-change-drafts/${endDraftId}/submit`,'POST',{})).status,200);
+    assert.equal((await mutate('manager',`/personnel-change-drafts/${endDraftId}/manager-decision`,'POST',{
+      decision:'approve'})).status,200);
+    const endApproved=await mutate('director',`/personnel-change-drafts/${endDraftId}/director-decision`,'POST',{
+      decision:'approve',orderNumber:'ТЕСТ-СОВМ-1',orderDate:'2030-01-20'});
+    assert.equal(endApproved.status,200);
+    const endApprovedBody=await endApproved.json() as {status:string;changeType:string;effectiveDate:string};
+    assert.deepEqual([endApprovedBody.status,endApprovedBody.changeType,endApprovedBody.effectiveDate],
+      ['approved','end_secondary','2030-02-01']);
+    const beforeEnd=await pool.query<{status:string}>('SELECT status FROM appointments WHERE id=$1',[secondaryId]);
+    assert.equal(beforeEnd.rows[0]?.status,'active');
+    await app.get(ApprovalService).applyDue('2030-02-01');
+    await app.get(ApprovalService).applyDue('2030-02-01');
+    const endedAppointments=await pool.query<{id:string;kind:string;status:string;effective_to:string|null}>(
+      'SELECT id,kind,status,effective_to::text FROM appointments WHERE employee_id=$1 ORDER BY kind',[employeeId]);
+    assert.equal(endedAppointments.rows.find((item)=>item.kind==='primary')?.status,'active');
+    assert.deepEqual(endedAppointments.rows.find((item)=>item.kind==='secondary'),
+      {id:secondaryId,kind:'secondary',status:'ended',effective_to:'2030-02-01'});
+    assert.equal(((await (await get('hr',`/employees/${employeeId}`)).json()) as {employee:{status:string}}).employee.status,'active');
+    const endEvents=await pool.query<{count:string}>(`SELECT count(*)::text AS count FROM personnel_audit_events
+      WHERE draft_id=$1 AND event_type='secondary_end_applied'`,[endDraftId]);
+    assert.equal(Number(endEvents.rows[0]?.count),1);
+
     // An intermediate rejection is recorded, but only the director can make the final rejection.
     assert.equal((await mutate('admin','/access/managers/first-deputy','PUT',{
       userId:ids.manager,reason:'Проверка отклонения проекта'})).status,200);
@@ -157,6 +199,7 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     await pool.query('DELETE FROM approval_managers WHERE updated_by=$1',[ids.admin]);
     await pool.query('DELETE FROM draft_manager_reviews WHERE draft_id IN (SELECT id FROM personnel_change_drafts WHERE created_by=$1)',[ids.hr]);
     await pool.query('DELETE FROM personnel_audit_events WHERE draft_id IN (SELECT id FROM personnel_change_drafts WHERE created_by=$1)',[ids.hr]);
+    await pool.query("DELETE FROM personnel_change_drafts WHERE created_by=$1 AND type='end_secondary'",[ids.hr]);
     await pool.query('DELETE FROM appointments WHERE created_by=$1',[ids.hr]);
     await pool.query('DELETE FROM personnel_change_drafts WHERE created_by=$1',[ids.hr]);
     await pool.query('DELETE FROM employees WHERE created_by=$1',[ids.hr]);

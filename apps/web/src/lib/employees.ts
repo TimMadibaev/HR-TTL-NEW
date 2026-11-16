@@ -1,5 +1,6 @@
 import { ApiError } from './api';
-import { employeeDetailSchema, employeeListSchema, hireDraftResponseSchema, type EmployeeDetail, type EmployeeList, type HireDraftRequest } from '@ttl-hr/contracts';
+import { employeeDetailSchema, employeeListSchema, hireDraftResponseSchema, type EmployeeDetail, type EmployeeList,
+  type EndSecondaryDraftRequest, type HireDraftRequest } from '@ttl-hr/contracts';
 
 export type { EmployeeDetail } from '@ttl-hr/contracts';
 export type HireDraftInput = HireDraftRequest;
@@ -42,5 +43,19 @@ export async function createHireDraft(input: HireDraftInput, csrfToken: string):
     Object.assign(error, { code: body?.code });
     throw error;
   }
+  return hireDraftResponseSchema.parse(body);
+}
+
+export async function createEndSecondaryDraft(employeeId:string,appointmentId:string,
+  input:EndSecondaryDraftRequest,csrfToken:string):Promise<{draftId:string;employeeId:string;status:'draft'}> {
+  let response:Response;
+  try {
+    response=await fetch(`/api/v1/employees/${encodeURIComponent(employeeId)}/appointments/${encodeURIComponent(appointmentId)}/end-drafts`,{
+      method:'POST',credentials:'same-origin',cache:'no-store',
+      headers:{'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify(input),
+    });
+  } catch { throw new ApiError(0,'Нет соединения с сервером. Проект не сохранён.'); }
+  const body=await response.json().catch(()=>null) as {message?:string}|null;
+  if (!response.ok) throw new ApiError(response.status,body?.message ?? 'Не удалось создать проект завершения совмещения.');
   return hireDraftResponseSchema.parse(body);
 }

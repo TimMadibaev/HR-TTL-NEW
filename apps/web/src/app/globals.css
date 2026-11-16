@@ -288,11 +288,20 @@ button:disabled { cursor: not-allowed; }
 .employee-info-panel dt { color: #64748b; }
 .employee-info-panel dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 .assignment-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.assignment-list li { display: flex; gap: 12px; padding: 14px; border: 1px solid #e2e8f0; border-radius: 11px; }
-.assignment-list li > span:last-child { display: grid; gap: 5px; }
+.assignment-list li { padding: 14px; border: 1px solid #e2e8f0; border-radius: 11px; }
+.assignment-list-item { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 12px; }
+.assignment-row-main { display: flex; gap: 12px; min-width: 0; }
+.assignment-row-main > span:last-child { display: grid; gap: 5px; min-width: 0; }
 .assignment-list strong { font-size: 13px; }
 .assignment-list small { color: #475569; font-size: 12px; }
 .assignment-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 9px; background: #f1f5f9; color: #475569; }
+.assignment-end-button { min-height: 40px; }
+.assignment-end-form { display: grid; grid-column: 1/-1; grid-template-columns: minmax(150px,.7fr) minmax(220px,1.3fr); gap: 12px; padding-top: 13px; border-top: 1px solid #e2e8f0; }
+.assignment-end-form p { grid-column: 1/-1; margin: 0; color: #475569; font-size: 12px; line-height: 1.5; }
+.assignment-end-form label { display: grid; gap: 6px; color: #334155; font-size: 12px; font-weight: 600; }
+.assignment-end-form input, .assignment-end-form textarea { width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid #64748b; border-radius: 9px; color: #0f172a; }
+.assignment-end-form textarea { resize: vertical; }
+.assignment-end-form > div { display: flex; grid-column: 1/-1; justify-content: flex-end; gap: 9px; }
 .hire-form { display: grid; gap: 20px; }
 .hire-fields, .appointment-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
 .hire-fields label, .appointment-fields label, .basis-label { display: grid; gap: 7px; color: #334155; font-size: 13px; font-weight: 600; }
@@ -313,6 +322,7 @@ button:disabled { cursor: not-allowed; }
 .draft-saved h1 { margin: 0; font-size: 25px; }
 .draft-saved p { margin: 0 0 8px; color: #334155; line-height: 1.6; }
 @media (max-width: 850px) { .employee-card-grid { grid-template-columns: 1fr; } }
+@media (max-width: 650px) { .assignment-list-item { grid-template-columns: 1fr; } .assignment-end-button { justify-self: start; margin-left: 44px; } .assignment-end-form { grid-template-columns: 1fr; } .assignment-end-form > div { align-items: stretch; flex-direction: column; } }
 @media (max-width: 650px) { .employee-heading, .employee-list-toolbar { align-items: stretch; flex-direction: column; } .employee-create { width: 100%; } .employee-row { gap: 10px; padding-inline: 12px; } .employee-row-meta { justify-items: start; text-align: left; } .employee-row-arrow { display: none; } .employee-card-header { align-items: start; } .employee-card-summary { display: grid; justify-items: start; } .employee-card-summary > span:not(.employee-status) + span:not(.employee-status)::before { content: none; } .hire-fields, .appointment-fields { grid-template-columns: 1fr; } .hire-actions { flex-direction: column-reverse; } .hire-actions > * { width: 100%; } }
 
 /* Approval queue and access settings */

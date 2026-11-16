@@ -6,7 +6,9 @@ export type PersonnelDraft = {
   id: string;
   employeeId: string;
   employeeFullName: string;
+  changeType: 'hire' | 'end_secondary';
   status: DraftStatus;
+  effectiveDate: string;
   basis: string;
   createdAt: string;
   managerApprovals: ManagerApproval[];

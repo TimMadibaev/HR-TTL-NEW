@@ -7,8 +7,9 @@ import { getConfig } from '../config';
 import { DatabaseService } from '../database.service';
 import { approvedStructure } from '../organization/approved-structure';
 
-type DraftRow = { id:string;employee_id:string;employee_full_name:string;status:PersonnelDraftSummary['status'];
-  basis:string;created_at:Date;order_number:string|null;order_date:string|null;rejection_reason:string|null };
+type DraftRow = { id:string;employee_id:string;employee_full_name:string;change_type:PersonnelDraftSummary['changeType'];
+  status:PersonnelDraftSummary['status'];basis:string;effective_date:string;target_appointment_id:string|null;
+  created_at:Date;order_number:string|null;order_date:string|null;rejection_reason:string|null };
 type AssignmentRow = {id:string;kind:'primary'|'secondary';position_id:string;position_name:string;fte:string;
   effective_from:string;effective_to:string|null;status:'planned'|'active'|'ended'};
 type ReviewRow = {user_id:string;display_name:string;status:'pending'|'approved'|'rejected';reason:string|null};
@@ -40,15 +41,19 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
   private async row(id:string,client?:PoolClient):Promise<DraftRow> {
     const result=await (client ?? this.db.pool).query<DraftRow>(`SELECT d.id,d.employee_id,
       concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS employee_full_name,
-      d.status,d.basis,d.created_at,d.order_number,d.order_date::text,d.rejection_reason
+      d.type AS change_type,d.status,d.basis,d.effective_date::text,d.target_appointment_id,
+      d.created_at,d.order_number,d.order_date::text,d.rejection_reason
       FROM personnel_change_drafts d JOIN employees e ON e.id=d.employee_id WHERE d.id=$1`,[id]);
     if (!result.rowCount) throw new NotFoundException('Кадровый проект не найден');
     return result.rows[0]!;
   }
 
   private async assignments(id:string,client?:PoolClient):Promise<AssignmentRow[]> {
-    const result=await (client ?? this.db.pool).query<AssignmentRow>(`SELECT id,kind,position_id,position_name,fte::text,
-      effective_from::text,effective_to::text,status FROM appointments WHERE draft_id=$1 ORDER BY effective_from,kind,id`,[id]);
+    const result=await (client ?? this.db.pool).query<AssignmentRow>(`SELECT a.id,a.kind,a.position_id,a.position_name,
+      a.fte::text,a.effective_from::text,a.effective_to::text,a.status FROM personnel_change_drafts d
+      JOIN appointments a ON (d.type='hire' AND a.draft_id=d.id)
+        OR (d.type='end_secondary' AND a.id=d.target_appointment_id)
+      WHERE d.id=$1 ORDER BY a.effective_from,a.kind,a.id`,[id]);
     return result.rows;
   }
 
@@ -76,7 +81,8 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
   }
 
   private summary(row:DraftRow,reviews:ReviewRow[]):PersonnelDraftSummary {
-    return {id:row.id,employeeId:row.employee_id,employeeFullName:row.employee_full_name,status:row.status,
+    return {id:row.id,employeeId:row.employee_id,employeeFullName:row.employee_full_name,
+      changeType:row.change_type,status:row.status,effectiveDate:row.effective_date,
       basis:row.basis,createdAt:row.created_at.toISOString(),
       managerApprovals:reviews.map((review)=>({userId:review.user_id,displayName:review.display_name,
         status:review.status,reason:review.reason})),
@@ -204,28 +210,48 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
       await client.query('SELECT pg_advisory_xact_lock(19802614)');
       const date=todayOverride ?? (await client.query<{today:string}>(
         "SELECT (now() AT TIME ZONE 'Asia/Dushanbe')::date::text AS today")).rows[0]!.today;
-      const drafts=await client.query<{id:string;employee_id:string;status:string}>(
-        "SELECT id,employee_id,status FROM personnel_change_drafts WHERE status IN ('approved','applied') FOR UPDATE");
+      const drafts=await client.query<{id:string;employee_id:string;status:string;change_type:'hire'|'end_secondary';
+        effective_date:string;target_appointment_id:string|null;decided_by:string}>(`SELECT id,employee_id,status,
+        type AS change_type,effective_date::text,target_appointment_id,decided_by
+        FROM personnel_change_drafts WHERE status IN ('approved','applied') FOR UPDATE`);
       for (const draft of drafts.rows) {
+        if (draft.change_type==='end_secondary') {
+          if (draft.status==='applied' || draft.effective_date>date) continue;
+          const target=await client.query<{kind:string;status:string;effective_to:string|null}>(
+            'SELECT kind,status,effective_to::text FROM appointments WHERE id=$1 AND employee_id=$2 FOR UPDATE',
+            [draft.target_appointment_id,draft.employee_id]);
+          const appointment=target.rows[0];
+          if (!appointment || appointment.kind!=='secondary') throw new ConflictException('Целевое совмещение недоступно');
+          if (appointment.status==='ended' && appointment.effective_to!==draft.effective_date) {
+            throw new ConflictException('Совмещение завершено другим кадровым событием');
+          }
+          if (appointment.status!=='ended') await client.query(
+            "UPDATE appointments SET effective_to=$2,status='ended' WHERE id=$1",
+            [draft.target_appointment_id,draft.effective_date]);
+          await client.query("UPDATE personnel_change_drafts SET status='applied',applied_at=now() WHERE id=$1",[draft.id]);
+          await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
+            VALUES ($1,$2,'secondary_end_applied')`,[draft.id,draft.decided_by]);
+          await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
+            VALUES ($1,$2,'appointment_ended')`,[draft.id,draft.decided_by]);
+          continue;
+        }
         const assignments=await this.assignments(draft.id,client);
         const primary=assignments.find((assignment)=>assignment.kind==='primary');
         if (!primary || primary.effective_from>date) continue;
         if (draft.status==='approved') {
           await client.query("UPDATE personnel_change_drafts SET status='applied',applied_at=now() WHERE id=$1",[draft.id]);
-          const actor=await client.query<{decided_by:string}>('SELECT decided_by FROM personnel_change_drafts WHERE id=$1',[draft.id]);
           await client.query("INSERT INTO personnel_audit_events (draft_id,actor_id,event_type) VALUES ($1,$2,'hire_applied')",
-            [draft.id,actor.rows[0]!.decided_by]);
+            [draft.id,draft.decided_by]);
         }
         await client.query('UPDATE employees SET status=$2 WHERE id=$1',
-          [draft.employee_id,primary.effective_to && primary.effective_to<date?'terminated':'active']);
+          [draft.employee_id,primary.effective_to && primary.effective_to<=date?'terminated':'active']);
         for (const assignment of assignments) {
-          const next=assignment.effective_from>date?'planned':assignment.effective_to && assignment.effective_to<date?'ended':'active';
+          const next=assignment.effective_from>date?'planned':assignment.effective_to && assignment.effective_to<=date?'ended':'active';
           if (assignment.status===next) continue;
           await client.query('UPDATE appointments SET status=$2 WHERE id=$1',[assignment.id,next]);
           if (next!=='planned') {
-            const actor=await client.query<{decided_by:string}>('SELECT decided_by FROM personnel_change_drafts WHERE id=$1',[draft.id]);
             await client.query('INSERT INTO personnel_audit_events (draft_id,actor_id,event_type) VALUES ($1,$2,$3)',
-              [draft.id,actor.rows[0]!.decided_by,next==='active'?'appointment_activated':'appointment_ended']);
+              [draft.id,draft.decided_by,next==='active'?'appointment_activated':'appointment_ended']);
           }
         }
       }

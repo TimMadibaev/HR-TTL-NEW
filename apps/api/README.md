@@ -63,9 +63,9 @@ with AES-256-GCM. Only session token hashes are saved in PostgreSQL.
 
 The local database supports administrator, HR, director and manager roles,
 candidate/active cards, configurable read permissions for employee data,
-and hire approvals. The policy engine covers employee `work`, `personal`,
+hire approvals, and approved completion of a secondary appointment. The policy engine covers employee `work`, `personal`,
 and `sensitive` categories. Document access, exports, restricted data,
-organization editing, non-hire events, printing, OpenAPI generation, recovery,
+organization editing, other personnel events, printing, OpenAPI generation, recovery,
 and multi-admin enrollment belong to later slices. Employee, access and
 approval routes are disabled outside `APP_ENV=local`.
 
@@ -123,6 +123,7 @@ override still applies to the employee card.
 | PUT | `/access/managers/:nodeId` | Map a branch to `{userId,reason}` |
 | GET | `/personnel-change-drafts` | Role-filtered project queue |
 | GET | `/personnel-change-drafts/:id` | Project, assignments, and manager reviews |
+| POST | `/employees/:employeeId/appointments/:appointmentId/end-drafts` | HR creates a draft to end one active secondary appointment with `{effectiveDate,basis}` |
 | POST | `/personnel-change-drafts/:id/submit` | HR submits a draft; 409 `MANAGER_UNASSIGNED` when the required reviewer is not mapped |
 | POST | `/personnel-change-drafts/:id/manager-decision` | Assigned manager approves or rejects with `{decision,reason?}` |
 | POST | `/personnel-change-drafts/:id/director-decision` | General director approves with `{decision:'approve',orderNumber,orderDate}` or rejects with `{decision:'reject',reason}` |
@@ -141,9 +142,11 @@ The approval route is derived from the approved organization tree. A position
 directly under the general director needs no duplicate manager step. Other
 positions require an administrator to map the immediate parent branch to an
 active manager or director. Missing mapping blocks submission. A future-dated
-approved hire remains `candidate` with planned appointments. A local worker
-runs at API startup and every minute to apply due approved hires and activate
-or end appointments. The same operation is idempotent under a database lock.
+approved hire remains `candidate` with planned appointments. Ending a secondary
+appointment follows the same manager/director route and never ends the primary
+appointment. A local worker runs at API startup and every minute to apply due
+approved hires and secondary-ending events. The operation is idempotent under
+a database lock.
 
 ## Local private-document slice
 

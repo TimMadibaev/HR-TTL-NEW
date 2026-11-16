@@ -88,6 +88,10 @@ export const hireDraftRequestSchema = z.strictObject({
 export type HireDraftRequest = z.infer<typeof hireDraftRequestSchema>;
 export const hireDraftResponseSchema = z.object({ draftId: z.uuid(), employeeId: z.uuid(), status: z.literal('draft') });
 export type HireDraftResponse = z.infer<typeof hireDraftResponseSchema>;
+export const endSecondaryDraftRequestSchema = z.strictObject({
+  effectiveDate: z.iso.date(), basis: z.string().trim().min(3).max(2000),
+});
+export type EndSecondaryDraftRequest = z.infer<typeof endSecondaryDraftRequestSchema>;
 
 export const reauthRequestSchema = z.strictObject({ password: z.string().min(1).max(1024) });
 export const reauthResponseSchema = z.object({ reauthenticatedUntil: z.iso.datetime() });
@@ -118,7 +122,8 @@ export const draftStatusSchema = z.enum(['draft', 'pending_approval', 'approved'
 export const managerApprovalSchema = z.object({ userId: z.uuid(), displayName: z.string(),
   status: z.enum(['pending', 'approved', 'rejected']), reason: z.string().nullable() });
 export const personnelDraftSummarySchema = z.object({
-  id: z.uuid(), employeeId: z.uuid(), employeeFullName: z.string(), status: draftStatusSchema,
+  id: z.uuid(), employeeId: z.uuid(), employeeFullName: z.string(),
+  changeType: z.enum(['hire','end_secondary']), status: draftStatusSchema, effectiveDate: z.iso.date(),
   basis: z.string(), createdAt: z.iso.datetime(), managerApprovals: z.array(managerApprovalSchema),
   readyForDirector: z.boolean(), orderNumber: z.string().nullable(), orderDate: z.iso.date().nullable(),
   rejectionReason: z.string().nullable(),

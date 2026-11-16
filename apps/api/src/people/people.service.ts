@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import type { AuthUser, EmployeeDetail, EmployeeList, HireDraftRequest, HireDraftResponse, OrganizationNode } from '@ttl-hr/contracts';
+import type { AuthUser, EmployeeDetail, EmployeeList, EndSecondaryDraftRequest, HireDraftRequest, HireDraftResponse, OrganizationNode } from '@ttl-hr/contracts';
 import { DatabaseService } from '../database.service';
 import { AccessService } from '../access/access.service';
 import { approvedStructure } from '../organization/approved-structure';
@@ -142,6 +142,48 @@ export class PeopleService {
     } catch (error) {
       await client.query('ROLLBACK');
       if ((error as {code?:string}).code === '23505') throw new ConflictException({code:'IDENTITY_DUPLICATE',message:'ИНН или паспорт уже указан в другой карточке'});
+      throw error;
+    } finally { client.release(); }
+  }
+
+  async createEndSecondaryDraft(employeeId:string,appointmentId:string,input:EndSecondaryDraftRequest,
+    user:AuthUser):Promise<HireDraftResponse> {
+    const target=await this.db.pool.query<{employee_id:string;kind:string;status:string;effective_from:string;
+      effective_to:string|null;position_id:string}>(`SELECT employee_id,kind,status,effective_from::text,
+      effective_to::text,position_id FROM appointments WHERE id=$1`,[appointmentId]);
+    const appointment=target.rows[0];
+    if (!appointment || appointment.employee_id!==employeeId) throw new NotFoundException('Совмещение не найдено');
+    if (appointment.kind!=='secondary') throw new BadRequestException('Основную должность нельзя завершить как совмещение');
+    if (appointment.status!=='active') throw new ConflictException('Завершить можно только действующее совмещение');
+    if (input.effectiveDate<appointment.effective_from) throw new BadRequestException('Дата завершения раньше начала совмещения');
+    if (appointment.effective_to && input.effectiveDate>appointment.effective_to) {
+      throw new BadRequestException('Дата завершения выходит за действующий период');
+    }
+    await this.access.assertCanCreateDraft(user,[appointment.position_id]);
+    const draftId=randomUUID();
+    const client=await this.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(19802615)');
+      const locked=await client.query<{status:string;kind:string}>(
+        'SELECT status,kind FROM appointments WHERE id=$1 AND employee_id=$2 FOR UPDATE',[appointmentId,employeeId]);
+      if (!locked.rowCount) throw new NotFoundException('Совмещение не найдено');
+      if (locked.rows[0]!.kind!=='secondary' || locked.rows[0]!.status!=='active') {
+        throw new ConflictException('Совмещение уже изменилось; обновите карточку');
+      }
+      await client.query(`INSERT INTO personnel_change_drafts
+        (id,employee_id,type,status,basis,snapshot_version,created_by,effective_date,effective_at,target_appointment_id)
+        VALUES ($1,$2,'end_secondary','draft',$3,$4,$5,$6,$6::date::timestamp AT TIME ZONE 'Asia/Dushanbe',$7)`,
+      [draftId,employeeId,input.basis,approvedStructure.snapshotVersion,user.id,input.effectiveDate,appointmentId]);
+      await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
+        VALUES ($1,$2,'draft_created')`,[draftId,user.id]);
+      await client.query('COMMIT');
+      return {draftId,employeeId,status:'draft'};
+    } catch(error) {
+      await client.query('ROLLBACK');
+      if ((error as {code?:string}).code==='23505') {
+        throw new ConflictException('Для этого совмещения уже есть открытый кадровый проект');
+      }
       throw error;
     } finally { client.release(); }
   }

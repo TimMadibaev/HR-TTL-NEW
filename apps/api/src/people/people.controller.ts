@@ -1,5 +1,6 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Query, Req, ServiceUnavailableException, UseGuards } from '@nestjs/common';
-import { employeeDetailSchema, employeeListSchema, hireDraftRequestSchema, hireDraftResponseSchema, type EmployeeDetail, type EmployeeList, type HireDraftResponse } from '@ttl-hr/contracts';
+import { employeeDetailSchema, employeeListSchema, endSecondaryDraftRequestSchema, hireDraftRequestSchema,
+  hireDraftResponseSchema, type EmployeeDetail, type EmployeeList, type HireDraftResponse } from '@ttl-hr/contracts';
 import { z } from 'zod';
 import type { AuthenticatedRequest } from '../auth/session.guard';
 import { SessionGuard } from '../auth/session.guard';
@@ -16,6 +17,15 @@ function localOnly(): void {
 @UseGuards(SessionGuard)
 export class PeopleController {
   constructor(private readonly people: PeopleService, private readonly auth: AuthService, private readonly access: AccessService) {}
+
+  private assertMutation(req:AuthenticatedRequest):void {
+    if (req.auth.user.role !== 'hr_specialist' && req.auth.user.role !== 'hr_admin') {
+      throw new ForbiddenException('Создание проекта доступно кадровику');
+    }
+    if (req.headers.origin !== getConfig().appOrigin || !this.auth.verifyCsrf(req.auth.rawToken, req.headers['x-csrf-token'])) {
+      throw new ForbiddenException('Недопустимый источник запроса');
+    }
+  }
 
   @Get('employees')
   async list(@Req() req: AuthenticatedRequest, @Query('limit') rawLimit?: string, @Query('offset') rawOffset?: string): Promise<EmployeeList> {
@@ -37,13 +47,24 @@ export class PeopleController {
   @HttpCode(201)
   async create(@Body() body: unknown, @Req() req: AuthenticatedRequest): Promise<HireDraftResponse> {
     localOnly();
-    if (req.auth.user.role !== 'hr_specialist' && req.auth.user.role !== 'hr_admin') throw new ForbiddenException('Создание проекта доступно кадровику');
-    if (req.headers.origin !== getConfig().appOrigin || !this.auth.verifyCsrf(req.auth.rawToken, req.headers['x-csrf-token'])) {
-      throw new ForbiddenException('Недопустимый источник запроса');
-    }
+    this.assertMutation(req);
     const parsed = hireDraftRequestSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException('Проверьте данные сотрудника и назначения');
     await this.access.assertCanCreateDraft(req.auth.user,parsed.data.assignments.map((assignment)=>assignment.positionId));
     return hireDraftResponseSchema.parse(await this.people.createHireDraft(parsed.data, req.auth.user.id));
+  }
+
+  @Post('employees/:employeeId/appointments/:appointmentId/end-drafts')
+  @HttpCode(201)
+  async endSecondary(@Body() body:unknown,@Req() req:AuthenticatedRequest,
+    @Param('employeeId') employeeId:string,@Param('appointmentId') appointmentId:string):Promise<HireDraftResponse> {
+    localOnly();this.assertMutation(req);
+    if (!z.uuid().safeParse(employeeId).success || !z.uuid().safeParse(appointmentId).success) {
+      throw new BadRequestException('Неверный идентификатор назначения');
+    }
+    const parsed=endSecondaryDraftRequestSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('Проверьте дату и основание завершения');
+    return hireDraftResponseSchema.parse(await this.people.createEndSecondaryDraft(
+      employeeId,appointmentId,parsed.data,req.auth.user));
   }
 }
