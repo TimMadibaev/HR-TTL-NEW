@@ -1,6 +1,6 @@
 /*
  * TTL HR InDesign Print Agent
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Runs one server-assigned credential-print job in Adobe InDesign on Windows.
  * It intentionally has no HR database credentials, no employee filters and no
@@ -9,14 +9,19 @@
 
 #target "InDesign"
 
-var TTL_AGENT_VERSION = "1.0.0";
+var TTL_AGENT_VERSION = "1.1.0";
 var TTL_CONFIG_PATH = "C:/ProgramData/TTL-HR-Print/agent.config.json";
 var TTL_MAX_FIELD_LENGTH = 240;
 
 function die(message) { throw new Error("TTL HR Print Agent: " + message); }
 function own(object, key) { return Object.prototype.hasOwnProperty.call(object, key); }
 function trim(value) { return String(value || "").replace(/^\s+|\s+$/g, ""); }
-function isoNow() { return new Date().toUTCString(); }
+function pad2(value) { return value < 10 ? "0" + value : String(value); }
+function isoNow() {
+    var date = new Date();
+    return date.getUTCFullYear() + "-" + pad2(date.getUTCMonth() + 1) + "-" + pad2(date.getUTCDate()) +
+        "T" + pad2(date.getUTCHours()) + ":" + pad2(date.getUTCMinutes()) + ":" + pad2(date.getUTCSeconds()) + "Z";
+}
 
 function readUtf8(file) {
     if (!file.exists) die("File not found: " + file.fsName);
@@ -96,6 +101,7 @@ function loadConfig() {
     cfg.client_cert_path = absoluteFile(cfg.client_cert_path, "client_cert_path");
     cfg.client_key_path = absoluteFile(cfg.client_key_path, "client_key_path");
     cfg.ca_bundle_path = absoluteFile(cfg.ca_bundle_path, "ca_bundle_path");
+    cfg.access_token_path = absoluteFile(cfg.access_token_path, "access_token_path");
     cfg.template_root = ensureFolder(new Folder(trim(cfg.template_root)));
     cfg.workspace_root = ensureFolder(new Folder(trim(cfg.workspace_root)));
     cfg.template_manifest = absoluteFile(cfg.template_manifest, "template_manifest");
@@ -110,6 +116,7 @@ function curlBase(cfg) {
         " --cacert " + commandQuote(cfg.ca_bundle_path.fsName) +
         " --cert " + commandQuote(cfg.client_cert_path.fsName) +
         " --key " + commandQuote(cfg.client_key_path.fsName) +
+        " -H @" + commandQuote(cfg.access_token_path.fsName) +
         " -H " + commandQuote("X-TTL-Agent-ID: " + cfg.agent_id) +
         " -H " + commandQuote("X-TTL-Agent-Version: " + TTL_AGENT_VERSION);
 }

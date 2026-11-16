@@ -53,7 +53,7 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
       a.fte::text,a.effective_from::text,a.effective_to::text,a.status FROM personnel_change_drafts d
       JOIN appointments a ON a.draft_id=d.id
         OR (d.type IN ('end_secondary','transfer_primary') AND a.id=d.target_appointment_id)
-        OR (d.type='terminate_employee' AND EXISTS (SELECT 1 FROM personnel_change_draft_appointments da
+        OR (d.type IN ('terminate_employee','contract_create') AND EXISTS (SELECT 1 FROM personnel_change_draft_appointments da
           WHERE da.draft_id=d.id AND da.appointment_id=a.id))
       WHERE d.id=$1 ORDER BY a.effective_from,a.kind,a.id`,[id]);
     return result.rows;
@@ -265,6 +265,24 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
             }
           }
           await client.query("UPDATE employees SET status='terminated' WHERE id=$1",[draft.employee_id]);
+          const endedContracts=await client.query(`UPDATE contracts SET status='terminated',
+            effective_to=CASE WHEN effective_to IS NULL OR effective_to>$2::date THEN $2::date ELSE effective_to END,
+            updated_at=$3 WHERE employee_id=$1 AND status='active' RETURNING source_draft_id`,
+          [draft.employee_id,draft.effective_date,instant]);
+          for (const contract of endedContracts.rows as Array<{source_draft_id:string}>) await client.query(
+            "INSERT INTO personnel_audit_events (draft_id,actor_id,event_type) VALUES ($1,$2,'contract_terminated')",
+            [contract.source_draft_id,draft.decided_by]);
+          const revokedCards=await client.query<{id:string}>(`UPDATE employee_id_cards SET status='revoked',revoked_at=$2,
+            revoke_reason='Трудовые отношения прекращены',updated_at=$2 WHERE employee_id=$1 AND status<>'revoked' RETURNING id`,
+          [draft.employee_id,instant]);
+          for (const card of revokedCards.rows) await client.query(`INSERT INTO credential_audit_events
+            (card_id,actor_user_id,event_type,reason) VALUES ($1,$2,'card_revoked','Трудовые отношения прекращены')`,
+          [card.id,draft.decided_by]);
+          const cancelledJobs=await client.query<{id:string;card_id:string}>(`UPDATE credential_print_jobs SET status='cancelled',
+            updated_at=$2 WHERE employee_id=$1 AND status='queued' RETURNING id,card_id`,[draft.employee_id,instant]);
+          for (const job of cancelledJobs.rows) await client.query(`INSERT INTO credential_audit_events
+            (card_id,job_id,actor_user_id,event_type,reason) VALUES ($1,$2,$3,'job_cancelled','Трудовые отношения прекращены')`,
+          [job.card_id,job.id,draft.decided_by]);
           const disabled=await client.query("UPDATE users SET active=false WHERE employee_id=$1 AND active=true RETURNING id",[draft.employee_id]);
           await client.query('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE employee_id=$1)',[draft.employee_id]);
           if (disabled.rowCount) await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
@@ -277,6 +295,26 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
         const employee=await client.query<{status:string}>('SELECT status FROM employees WHERE id=$1',[draft.employee_id]);
         if (employee.rows[0]?.status==='terminated') continue;
         if (draft.status==='approved' && draft.effective_at>instant) continue;
+        if (draft.change_type==='contract_create') {
+          if (draft.status==='applied') continue;
+          const snapshot=await client.query<{contract_id:string;number:string;type:string;signed_at:string;
+            effective_from:string;effective_to:string|null;probation_until:string|null;basis_document_id:string|null}>(
+            `SELECT contract_id,number,type,signed_at::text,effective_from::text,effective_to::text,
+             probation_until::text,basis_document_id FROM personnel_change_draft_contracts WHERE draft_id=$1 FOR UPDATE`,[draft.id]);
+          const contract=snapshot.rows[0];
+          if (!contract) throw new ConflictException('Снимок договора недоступен');
+          const active=await client.query("SELECT 1 FROM contracts WHERE employee_id=$1 AND status='active' FOR UPDATE",[draft.employee_id]);
+          if (active.rowCount) throw new ConflictException('У сотрудника уже есть действующий договор');
+          await client.query(`INSERT INTO contracts (id,employee_id,number,type,signed_at,effective_from,effective_to,
+            probation_until,status,basis_document_id,source_draft_id,created_by)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'active',$9,$10,$11) ON CONFLICT (source_draft_id) DO NOTHING`,
+          [contract.contract_id,draft.employee_id,contract.number,contract.type,contract.signed_at,contract.effective_from,
+            contract.effective_to,contract.probation_until,contract.basis_document_id,draft.id,draft.decided_by]);
+          await client.query("UPDATE personnel_change_drafts SET status='applied',applied_at=$2 WHERE id=$1",[draft.id,instant]);
+          await client.query("INSERT INTO personnel_audit_events (draft_id,actor_id,event_type) VALUES ($1,$2,'contract_activated')",
+            [draft.id,draft.decided_by]);
+          continue;
+        }
         if (draft.change_type==='transfer_primary') {
           if (draft.status==='applied' || draft.effective_date>date) continue;
           const target=await client.query<{status:string;effective_to:string|null}>(
@@ -352,6 +390,8 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
         await client.query('UPDATE employees SET status=$2 WHERE id=$1',
           [draft.employee_id,activePrimary.rowCount?'active':'terminated']);
       }
+      await client.query(`UPDATE contracts SET status='ended',updated_at=$1
+        WHERE status='active' AND effective_to IS NOT NULL AND effective_to<$2::date`,[instant,date]);
       await client.query('COMMIT');
     } catch (error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }

@@ -72,6 +72,74 @@ export const employeeDetailSchema = z.object({
 });
 export type EmployeeDetail = z.infer<typeof employeeDetailSchema>;
 
+export const contractTypeSchema = z.enum(['permanent','fixed_term']);
+export const contractStatusSchema = z.enum(['draft','active','ended','terminated']);
+export const laborContractSchema = z.object({
+  id:z.uuid(),employeeId:z.uuid(),number:z.string(),type:contractTypeSchema,
+  signedAt:z.iso.date(),effectiveFrom:z.iso.date(),effectiveTo:z.iso.date().nullable(),
+  probationUntil:z.iso.date().nullable(),status:contractStatusSchema,
+  basisDocumentId:z.uuid().nullable(),createdAt:z.iso.datetime(),
+});
+export const laborContractsSchema = z.object({items:z.array(laborContractSchema)});
+export type LaborContract = z.infer<typeof laborContractSchema>;
+export const createContractDraftRequestSchema = z.strictObject({
+  number:z.string().trim().min(1).max(100),type:contractTypeSchema,signedAt:z.iso.date(),
+  effectiveFrom:z.iso.date(),effectiveTo:z.iso.date().optional(),probationUntil:z.iso.date().optional(),
+  basisDocumentId:z.uuid().optional(),basis:z.string().trim().min(3).max(2000),
+}).superRefine((value,ctx)=>{
+  if (value.type==='fixed_term' && !value.effectiveTo) ctx.addIssue({code:'custom',path:['effectiveTo'],message:'Для срочного договора укажите дату окончания'});
+  if (value.type==='permanent' && value.effectiveTo) ctx.addIssue({code:'custom',path:['effectiveTo'],message:'Для бессрочного договора дата окончания не указывается'});
+  if (value.effectiveTo && value.effectiveTo<value.effectiveFrom) ctx.addIssue({code:'custom',path:['effectiveTo'],message:'Дата окончания раньше начала договора'});
+  if (value.probationUntil && (value.probationUntil<value.effectiveFrom || value.effectiveTo && value.probationUntil>value.effectiveTo))
+    ctx.addIssue({code:'custom',path:['probationUntil'],message:'Испытательный срок вне периода договора'});
+});
+export type CreateContractDraftRequest = z.infer<typeof createContractDraftRequestSchema>;
+
+export const employeeIdCardStatusSchema = z.enum(['draft','published','expired','revoked']);
+export const employeeIdCardSchema = z.object({
+  id:z.uuid(),employeeId:z.uuid(),employeeCode:z.string(),status:employeeIdCardStatusSchema,
+  issueDate:z.iso.date(),validUntil:z.iso.date(),fullNameRu:z.string(),fullNameTg:z.string(),
+  positionRu:z.string(),positionTg:z.string(),departmentRu:z.string(),departmentTg:z.string(),
+  publicUrl:z.url().nullable(),publishedAt:z.iso.datetime().nullable(),revokedAt:z.iso.datetime().nullable(),
+  revokeReason:z.string().nullable(),createdAt:z.iso.datetime(),
+});
+export const employeeIdCardsSchema=z.object({items:z.array(employeeIdCardSchema)});
+export type EmployeeIdCard=z.infer<typeof employeeIdCardSchema>;
+export const createEmployeeIdCardRequestSchema=z.strictObject({
+  employeeCode:z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9._-]+$/),
+  issueDate:z.iso.date(),validUntil:z.iso.date(),fullNameTg:z.string().trim().min(1).max(240),
+  positionTg:z.string().trim().min(1).max(240),departmentTg:z.string().trim().min(1).max(240),
+}).refine((value)=>value.validUntil>=value.issueDate,{path:['validUntil'],message:'Срок действия раньше даты выдачи'});
+export type CreateEmployeeIdCardRequest=z.infer<typeof createEmployeeIdCardRequestSchema>;
+export const revokeEmployeeIdCardRequestSchema=z.strictObject({reason:z.string().trim().min(3).max(500)});
+export const publicEmployeeIdCardSchema=z.object({
+  valid:z.literal(true),fullName:z.string(),position:z.string(),department:z.string(),
+  employeeCode:z.string(),validUntil:z.iso.date(),photoUrl:z.url().nullable(),
+});
+export type PublicEmployeeIdCard=z.infer<typeof publicEmployeeIdCardSchema>;
+
+export const credentialPrintJobStatusSchema=z.enum([
+  'queued','claimed','rendering','pdf_ready','failed','cancelled','operator_confirmed',
+]);
+export const createCredentialPrintJobRequestSchema=z.strictObject({
+  cardId:z.uuid(),templateId:z.string().trim().min(1).max(128),copies:z.number().int().min(1).max(10),
+  idempotencyKey:z.string().trim().min(8).max(128).regex(/^[A-Za-z0-9._-]+$/),
+});
+export type CreateCredentialPrintJobRequest=z.infer<typeof createCredentialPrintJobRequestSchema>;
+export const credentialPrintJobSchema=z.object({
+  id:z.uuid(),cardId:z.uuid(),employeeId:z.uuid(),templateId:z.string(),templateSha256:z.string().regex(/^[0-9a-f]{64}$/),
+  copies:z.number().int().positive(),status:credentialPrintJobStatusSchema,agentId:z.string().nullable(),
+  pdfSha256:z.string().regex(/^[0-9a-f]{64}$/).nullable(),pdfBytes:z.number().int().positive().nullable(),
+  errorCode:z.string().nullable(),createdAt:z.iso.datetime(),claimedAt:z.iso.datetime().nullable(),
+  completedAt:z.iso.datetime().nullable(),
+});
+export type CredentialPrintJob=z.infer<typeof credentialPrintJobSchema>;
+export const credentialPrintResultMetadataSchema=z.strictObject({
+  job_id:z.uuid(),status:z.enum(['pdf_ready','failed']),agent_version:z.string().min(1).max(50),
+  completed_at:z.iso.datetime(),pdf_sha256:z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  pdf_bytes:z.number().int().positive().max(10_485_760).optional(),detail:z.string().max(500).optional(),
+});
+
 export const hireDraftRequestSchema = z.strictObject({
   type: z.literal('hire'),
   employee: z.strictObject({
@@ -133,7 +201,7 @@ export const managerApprovalSchema = z.object({ userId: z.uuid(), displayName: z
   status: z.enum(['pending', 'approved', 'rejected']), reason: z.string().nullable() });
 export const personnelDraftSummarySchema = z.object({
   id: z.uuid(), employeeId: z.uuid(), employeeFullName: z.string(),
-  changeType: z.enum(['hire','end_secondary','transfer_primary','terminate_employee']), status: draftStatusSchema,
+  changeType: z.enum(['hire','end_secondary','transfer_primary','terminate_employee','contract_create']), status: draftStatusSchema,
   effectiveDate: z.iso.date(), targetAppointmentId: z.uuid().nullable(),
   basis: z.string(), createdAt: z.iso.datetime(), managerApprovals: z.array(managerApprovalSchema),
   readyForDirector: z.boolean(), orderNumber: z.string().nullable(), orderDate: z.iso.date().nullable(),

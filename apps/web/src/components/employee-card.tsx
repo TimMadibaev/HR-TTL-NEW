@@ -16,6 +16,7 @@ import {
 } from '@/lib/employees';
 import { EmployeeShell } from './employee-shell';
 import { EmployeeDocuments } from './employee-documents';
+import { EmployeeEmployment } from './employee-employment';
 
 function formatDate(value:string):string {
   const [year,month,day]=value.split('-').map(Number);
@@ -190,6 +191,8 @@ function Card({id,session}:{id:string;session:AuthSession}) {
             {closingId===assignment.id && <form className="assignment-end-form" onSubmit={(event)=>void endSecondary(event,assignment.id)}><p>Совмещение останется действующим до окончательного решения генерального директора.</p><label>Дата завершения<input required type="date" min={assignment.effectiveFrom} value={closingDate} onChange={(event)=>setClosingDate(event.target.value)} /></label><label>Основание<textarea required minLength={3} maxLength={2000} rows={3} value={closingBasis} onChange={(event)=>setClosingBasis(event.target.value)} /></label><div><button className="primary-button" type="submit" disabled={busy}>{busy?'Сохраняем…':'Создать проект'}</button><button className="secondary-button" type="button" disabled={busy} onClick={()=>setClosingId(null)}>Отмена</button></div></form>}
           </li>)}</ul>}</section></div>
         <EmployeeDocuments employeeId={id} session={session} visible={record.visibility?.sensitive??false} />
+        <EmployeeEmployment employeeId={id} employeeStatus={record.employee.status} session={session}
+          onDraft={(draft)=>setCreatedDraft(draft)} />
       </>}
   </>;
 }

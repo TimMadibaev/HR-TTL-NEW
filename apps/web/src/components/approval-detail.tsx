@@ -46,7 +46,8 @@ function Detail({ id, session }: { id: string; session: AuthSession }) {
   const isSecondaryEnd=record?.changeType==='end_secondary';
   const isTransfer=record?.changeType==='transfer_primary';
   const isTermination=record?.changeType==='terminate_employee';
-  const changeTitle=isSecondaryEnd?'Завершение совмещения':isTransfer?'Перевод':isTermination?'Увольнение':'Приём';
+  const isContract=record?.changeType==='contract_create';
+  const changeTitle=isSecondaryEnd?'Завершение совмещения':isTransfer?'Перевод':isTermination?'Увольнение':isContract?'Трудовой договор':'Приём';
   useEffect(() => {
     if (!verifiedUntil) return;
     const timer = window.setTimeout(() => setVerifiedUntil(null), Math.max(0, new Date(verifiedUntil).getTime() - Date.now()));

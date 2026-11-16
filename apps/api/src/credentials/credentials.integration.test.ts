@@ -1,0 +1,126 @@
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { NestFactory } from '@nestjs/core';
+import { Pool } from 'pg';
+import { AppModule } from '../app.module';
+import { ApprovalService } from '../approvals/approval.service';
+import { getConfig } from '../config';
+
+test('contract approval, ID card, InDesign print result and termination cascade work end to end',async(context)=>{
+  const config=getConfig();
+  if (config.appEnv!=='local' || !['localhost','127.0.0.1','[::1]'].includes(new URL(config.databaseUrl).hostname)) {
+    context.skip('Local PostgreSQL only');return;
+  }
+  const pool=new Pool({connectionString:config.databaseUrl});
+  const ids={hr:randomUUID(),manager:randomUUID(),director:randomUUID()};
+  const tokens={hr:randomBytes(32).toString('hex'),manager:randomBytes(32).toString('hex'),director:randomBytes(32).toString('hex')};
+  const agentId=`test-agent-${randomUUID()}`;const agentToken=randomBytes(32).toString('base64url');
+  const fingerprint=randomBytes(32).toString('hex');const templateId=`test-template-${randomUUID()}`;
+  let employeeId:string|undefined;let app:Awaited<ReturnType<typeof NestFactory.create>>|undefined;
+  let renderedJobId:string|undefined;
+  try {
+    for (const [key,role] of [['hr','hr_specialist'],['manager','department_manager'],['director','general_director']] as const) {
+      await pool.query(`INSERT INTO users (id,email,display_name,role,password_hash,totp_secret_ciphertext)
+        VALUES ($1,$2,$3,$4,'test-only','test-only')`,[ids[key],`credential-${ids[key]}@example.invalid`,key,role]);
+      await pool.query(`INSERT INTO sessions (token_hash,user_id,expires_at,reauthenticated_at)
+        VALUES ($1,$2,now()+interval '1 hour',now())`,[createHash('sha256').update(tokens[key]).digest('hex'),ids[key]]);
+    }
+    await pool.query(`INSERT INTO approval_managers (node_id,user_id,updated_by) VALUES ('first-deputy',$1,$2)`,
+      [ids.manager,ids.hr]);
+    app=await NestFactory.create(AppModule,{logger:false});app.setGlobalPrefix('api/v1');await app.listen(0,'127.0.0.1');
+    const base=`${await app.getUrl()}/api/v1`;const csrf=(key:keyof typeof ids)=>createHmac('sha256',config.csrfKey)
+      .update(`csrf:${tokens[key]}`).digest('hex');
+    const mutate=(key:keyof typeof ids,path:string,body:unknown)=>fetch(`${base}${path}`,{method:'POST',headers:{
+      Cookie:`ttl_hr_session=${tokens[key]}`,Origin:config.appOrigin,'X-CSRF-Token':csrf(key),'Content-Type':'application/json'},
+    body:JSON.stringify(body)});
+    const get=(key:keyof typeof ids,path:string)=>fetch(`${base}${path}`,{headers:{Cookie:`ttl_hr_session=${tokens[key]}`}});
+    const decide=async(draftId:string,order:string)=>{
+      assert.equal((await mutate('hr',`/personnel-change-drafts/${draftId}/submit`,{})).status,200);
+      assert.equal((await mutate('manager',`/personnel-change-drafts/${draftId}/manager-decision`,{decision:'approve'})).status,200);
+      const final=await mutate('director',`/personnel-change-drafts/${draftId}/director-decision`,{
+        decision:'approve',orderNumber:order,orderDate:'2033-12-01'});
+      assert.equal(final.status,200,await final.clone().text());
+    };
+
+    const hire=await mutate('hr','/personnel-change-drafts',{type:'hire',employee:{lastName:'Тестов',firstName:'Печатник',
+      birthDate:'1990-01-01',inn:String(Math.floor(Math.random()*1e12)).padStart(12,'0')},assignments:[{
+        kind:'primary',positionId:'quality-engineer',fte:1,effectiveFrom:'2034-01-01'}],basis:'Сквозная проверка'});
+    assert.equal(hire.status,201,await hire.clone().text());
+    const hireBody=await hire.json() as {draftId:string;employeeId:string};employeeId=hireBody.employeeId;
+    await decide(hireBody.draftId,'ТЕСТ-ПРИЁМ');await app.get(ApprovalService).applyDue('2034-01-01');
+
+    const contract=await mutate('hr',`/employees/${employeeId}/contract-drafts`,{number:`TEST-${randomUUID()}`,
+      type:'permanent',signedAt:'2033-12-20',effectiveFrom:'2034-02-01',basis:'Трудовой договор'});
+    assert.equal(contract.status,201,await contract.clone().text());const contractDraft=(await contract.json()) as {draftId:string};
+    await decide(contractDraft.draftId,'ТЕСТ-ДОГОВОР');await app.get(ApprovalService).applyDue('2034-02-01');
+    const contracts=await get('hr',`/employees/${employeeId}/contracts`);assert.equal(contracts.status,200);
+    assert.equal(((await contracts.json()) as {items:Array<{status:string}>}).items[0]?.status,'active');
+
+    const cardResponse=await mutate('hr',`/employees/${employeeId}/id-cards`,{employeeCode:`T-${randomUUID()}`,
+      issueDate:'2034-02-01',validUntil:'2035-02-01',fullNameTg:'Санҷиш Чопгар',
+      positionTg:'Муҳандиси назорати сифат',departmentTg:'Муовини якуми директори генералӣ'});
+    assert.equal(cardResponse.status,201,await cardResponse.clone().text());const card=(await cardResponse.json()) as {id:string};
+    const published=await mutate('hr',`/id-cards/${card.id}/publish`,{});assert.equal(published.status,200,await published.clone().text());
+    const publishedBody=await published.json() as {publicUrl:string};assert.ok(publishedBody.publicUrl);
+    const publicPath=new URL(publishedBody.publicUrl).pathname;
+    assert.equal((await fetch(`${new URL(base).origin}${publicPath}`)).status,200);
+    await pool.query(`INSERT INTO credential_templates (id,sha256,version,pdf_preset,status,approved_by,approved_at)
+      VALUES ($1,$2,'test','TTL HR ID PDF','approved',$3,now())`,[templateId,'a'.repeat(64),ids.director]);
+    await pool.query(`INSERT INTO print_agents (id,token_hash,certificate_fingerprint,scopes,token_expires_at)
+      VALUES ($1,$2,$3,ARRAY['print.jobs.claim','print.jobs.read_payload','print.jobs.submit_result'],now()+interval '1 hour')`,
+    [agentId,createHash('sha256').update(agentToken).digest('hex'),fingerprint]);
+    const jobResponse=await mutate('hr','/credential-print-jobs',{cardId:card.id,templateId,copies:1,
+      idempotencyKey:`job-${randomUUID()}`});assert.equal(jobResponse.status,201,await jobResponse.clone().text());
+    const job=(await jobResponse.json()) as {id:string};renderedJobId=job.id;
+    const agentHeaders={Authorization:`Bearer ${agentToken}`,'X-TTL-Agent-ID':agentId,
+      'X-TTL-Client-Cert-Verified':'SUCCESS','X-TTL-Client-Cert-Fingerprint':fingerprint};
+    const next=await fetch(`${base}/print-agent/jobs/next`,{headers:agentHeaders});assert.equal(next.status,200,await next.clone().text());
+    const nextBody=await next.json() as {job:{id:string;fields:Record<string,string>}};assert.equal(nextBody.job.id,job.id);
+    assert.equal(nextBody.job.fields['ttl.tg.full_name'],'Санҷиш Чопгар');
+    const pdf=Buffer.from('%PDF-1.7\nTTL TEST\n%%EOF','ascii');const resultForm=new FormData();
+    resultForm.append('metadata',new Blob([JSON.stringify({job_id:job.id,status:'pdf_ready',agent_version:'test',
+      completed_at:new Date().toISOString(),pdf_sha256:createHash('sha256').update(pdf).digest('hex'),pdf_bytes:pdf.length})],
+    {type:'application/json'}),'result.json');resultForm.append('pdf',new Blob([pdf],{type:'application/pdf'}),'credential.pdf');
+    const accepted=await fetch(`${base}/print-agent/jobs/${job.id}/result`,{method:'POST',headers:agentHeaders,body:resultForm});
+    assert.equal(accepted.status,200,await accepted.clone().text());
+    assert.equal(((await (await get('hr',`/credential-print-jobs/${job.id}`)).json()) as {status:string}).status,'pdf_ready');
+    const downloaded=await get('hr',`/credential-print-jobs/${job.id}/pdf`);assert.equal(downloaded.status,200);
+    assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()),pdf);
+
+    const queuedResponse=await mutate('hr','/credential-print-jobs',{cardId:card.id,templateId,copies:1,
+      idempotencyKey:`job-${randomUUID()}`});const queued=(await queuedResponse.json()) as {id:string};
+    const termination=await mutate('hr',`/employees/${employeeId}/termination-drafts`,{
+      effectiveDate:'2034-03-01',basis:'Завершение сквозной проверки'});assert.equal(termination.status,201,await termination.clone().text());
+    const terminationId=((await termination.json()) as {draftId:string}).draftId;await decide(terminationId,'ТЕСТ-УВОЛЬНЕНИЕ');
+    await app.get(ApprovalService).applyDue('2034-03-01T23:59:59+05:00');
+    assert.equal((await pool.query<{status:string}>('SELECT status FROM contracts WHERE employee_id=$1',[employeeId])).rows[0]!.status,'terminated');
+    assert.equal((await pool.query<{status:string}>('SELECT status FROM employee_id_cards WHERE id=$1',[card.id])).rows[0]!.status,'revoked');
+    assert.equal((await pool.query<{status:string}>('SELECT status FROM credential_print_jobs WHERE id=$1',[queued.id])).rows[0]!.status,'cancelled');
+    assert.equal((await fetch(`${new URL(base).origin}${publicPath}`)).status,404);
+  } finally {
+    await app?.close();
+    if (renderedJobId) await rm(join(config.privateDocumentRoot,'print-jobs',`${renderedJobId}.pdf`),{force:true});
+    await pool.query('DELETE FROM credential_audit_events WHERE agent_id=$1 OR actor_user_id=ANY($2::uuid[])',[agentId,Object.values(ids)]);
+    await pool.query('DELETE FROM credential_print_jobs WHERE template_id=$1',[templateId]);
+    await pool.query('DELETE FROM print_agents WHERE id=$1',[agentId]);
+    await pool.query('DELETE FROM credential_templates WHERE id=$1',[templateId]);
+    if (employeeId) {
+      await pool.query('DELETE FROM employee_id_cards WHERE employee_id=$1',[employeeId]);
+      await pool.query('DELETE FROM contracts WHERE employee_id=$1',[employeeId]);
+      await pool.query('DELETE FROM personnel_change_draft_contracts WHERE draft_id IN (SELECT id FROM personnel_change_drafts WHERE employee_id=$1)',[employeeId]);
+      await pool.query('DELETE FROM draft_manager_reviews WHERE draft_id IN (SELECT id FROM personnel_change_drafts WHERE employee_id=$1)',[employeeId]);
+      await pool.query('DELETE FROM personnel_audit_events WHERE draft_id IN (SELECT id FROM personnel_change_drafts WHERE employee_id=$1)',[employeeId]);
+      await pool.query('DELETE FROM personnel_change_draft_appointments WHERE draft_id IN (SELECT id FROM personnel_change_drafts WHERE employee_id=$1)',[employeeId]);
+      await pool.query('DELETE FROM appointments WHERE employee_id=$1',[employeeId]);
+      await pool.query('DELETE FROM personnel_change_drafts WHERE employee_id=$1',[employeeId]);
+      await pool.query('DELETE FROM employees WHERE id=$1',[employeeId]);
+    }
+    await pool.query("DELETE FROM approval_managers WHERE node_id='first-deputy' AND updated_by=$1",[ids.hr]);
+    await pool.query('DELETE FROM sessions WHERE user_id=ANY($1::uuid[])',[Object.values(ids)]);
+    await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[Object.values(ids)]);await pool.end();
+  }
+});

@@ -13,9 +13,19 @@ import { ApprovalController } from './approvals/approval.controller';
 import { ApprovalService } from './approvals/approval.service';
 import { DocumentAlertsController, DocumentsController } from './documents/documents.controller';
 import { DocumentsService } from './documents/documents.service';
+import { ContractsController } from './contracts/contracts.controller';
+import { ContractsService } from './contracts/contracts.service';
+import { CredentialsController, PublicCredentialsController } from './credentials/credentials.controller';
+import { CredentialsService } from './credentials/credentials.service';
+import { PrintAgentController } from './print-agent/print-agent.controller';
+import { PrintAgentGuard } from './print-agent/print-agent.guard';
+import { PrintAgentService } from './print-agent/print-agent.service';
 
 @Module({
-  controllers: [AuthController, HealthController, OrganizationController, PeopleController, AccessController, ApprovalController, DocumentsController, DocumentAlertsController],
-  providers: [DatabaseService, AuthService, SessionGuard, PeopleService, AccessService, ApprovalService, DocumentsService],
+  controllers: [AuthController, HealthController, OrganizationController, PeopleController, AccessController, ApprovalController,
+    DocumentsController, DocumentAlertsController, ContractsController, CredentialsController, PublicCredentialsController,
+    PrintAgentController],
+  providers: [DatabaseService, AuthService, SessionGuard, PeopleService, AccessService, ApprovalService, DocumentsService,
+    ContractsService, CredentialsService, PrintAgentGuard, PrintAgentService],
 })
 export class AppModule {}

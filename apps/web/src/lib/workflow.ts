@@ -6,7 +6,7 @@ export type PersonnelDraft = {
   id: string;
   employeeId: string;
   employeeFullName: string;
-  changeType: 'hire' | 'end_secondary' | 'transfer_primary' | 'terminate_employee';
+  changeType: 'hire' | 'end_secondary' | 'transfer_primary' | 'terminate_employee' | 'contract_create';
   status: DraftStatus;
   effectiveDate: string;
   targetAppointmentId: string | null;
