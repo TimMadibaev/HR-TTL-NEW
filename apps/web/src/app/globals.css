@@ -299,9 +299,10 @@ button:disabled { cursor: not-allowed; }
 .assignment-end-form { display: grid; grid-column: 1/-1; grid-template-columns: minmax(150px,.7fr) minmax(220px,1.3fr); gap: 12px; padding-top: 13px; border-top: 1px solid #e2e8f0; }
 .assignment-end-form p { grid-column: 1/-1; margin: 0; color: #475569; font-size: 12px; line-height: 1.5; }
 .assignment-end-form label { display: grid; gap: 6px; color: #334155; font-size: 12px; font-weight: 600; }
-.assignment-end-form input, .assignment-end-form textarea { width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid #64748b; border-radius: 9px; color: #0f172a; }
+.assignment-end-form input, .assignment-end-form select, .assignment-end-form textarea { width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid #64748b; border-radius: 9px; background: #fff; color: #0f172a; }
 .assignment-end-form textarea { resize: vertical; }
 .assignment-end-form > div { display: flex; grid-column: 1/-1; justify-content: flex-end; gap: 9px; }
+.assignment-transfer-form { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .hire-form { display: grid; gap: 20px; }
 .hire-fields, .appointment-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
 .hire-fields label, .appointment-fields label, .basis-label { display: grid; gap: 7px; color: #334155; font-size: 13px; font-weight: 600; }

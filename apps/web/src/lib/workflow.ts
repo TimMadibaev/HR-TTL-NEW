@@ -6,9 +6,10 @@ export type PersonnelDraft = {
   id: string;
   employeeId: string;
   employeeFullName: string;
-  changeType: 'hire' | 'end_secondary';
+  changeType: 'hire' | 'end_secondary' | 'transfer_primary';
   status: DraftStatus;
   effectiveDate: string;
+  targetAppointmentId: string | null;
   basis: string;
   createdAt: string;
   managerApprovals: ManagerApproval[];
@@ -18,7 +19,7 @@ export type PersonnelDraft = {
   rejectionReason?: string | null;
 };
 export type PersonnelDraftDetail = PersonnelDraft & {
-  assignments: Array<{ kind: 'primary' | 'secondary'; positionName: string; fte: number; effectiveFrom: string; effectiveTo: string | null; status: string }>;
+  assignments: Array<{ id:string;kind: 'primary' | 'secondary'; positionName: string; fte: number; effectiveFrom: string; effectiveTo: string | null; status: string }>;
 };
 export type AccessUser = { id: string; email: string; displayName: string; role: string };
 export type AccessCategory = 'work' | 'personal' | 'sensitive';

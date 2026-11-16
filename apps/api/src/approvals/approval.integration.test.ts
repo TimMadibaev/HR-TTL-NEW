@@ -157,13 +157,89 @@ test('local access policies and hire approval enforce role, branch, reauth and f
       WHERE draft_id=$1 AND event_type='secondary_end_applied'`,[endDraftId]);
     assert.equal(Number(endEvents.rows[0]?.count),1);
 
+    // A primary transfer keeps the current appointment active until the approved date.
+    assert.equal((await mutate('manager',`/employees/${employeeId}/appointments/${primaryId}/transfer-drafts`,'POST',{
+      positionId:'technical-director',fte:1,effectiveDate:'2030-03-01',basis:'Перевод в техническое руководство'})).status,403);
+    assert.equal((await mutate('hr',`/employees/${employeeId}/appointments/${secondaryId}/transfer-drafts`,'POST',{
+      positionId:'technical-director',fte:1,effectiveDate:'2030-03-01',basis:'Ошибочная попытка перевода совмещения'})).status,400);
+    assert.equal((await mutate('hr',`/employees/${employeeId}/appointments/${primaryId}/transfer-drafts`,'POST',{
+      positionId:'quality-engineer',fte:1,effectiveDate:'2030-03-01',basis:'Перевод без изменения условий'})).status,400);
+    const transferCreated=await mutate('hr',`/employees/${employeeId}/appointments/${primaryId}/transfer-drafts`,'POST',{
+      positionId:'technical-director',fte:1,effectiveDate:'2030-03-01',basis:'Перевод в техническое руководство'});
+    assert.equal(transferCreated.status,201);
+    const {draftId:transferDraftId}=await transferCreated.json() as {draftId:string};
+    assert.equal((await mutate('hr',`/employees/${employeeId}/appointments/${primaryId}/transfer-drafts`,'POST',{
+      positionId:'government-relations',fte:1,effectiveDate:'2030-03-02',basis:'Повторный проект перевода'})).status,409);
+    const transferDetail=await get('hr',`/personnel-change-drafts/${transferDraftId}`);
+    const transferDetailBody=await transferDetail.json() as {changeType:string;targetAppointmentId:string;
+      assignments:Array<{id:string;positionName:string;status:string}>};
+    assert.equal(transferDetailBody.changeType,'transfer_primary');
+    assert.equal(transferDetailBody.targetAppointmentId,primaryId);
+    assert.deepEqual(transferDetailBody.assignments.map((item)=>[item.positionName,item.status]),[
+      ['Инженер по техническому контролю качества','active'],['Технический директор','planned'],
+    ]);
+    assert.equal((await mutate('hr',`/personnel-change-drafts/${transferDraftId}/submit`,'POST',{})).status,200);
+    assert.equal((await mutate('manager',`/personnel-change-drafts/${transferDraftId}/manager-decision`,'POST',{
+      decision:'approve'})).status,200);
+    const transferApproved=await mutate('director',`/personnel-change-drafts/${transferDraftId}/director-decision`,'POST',{
+      decision:'approve',orderNumber:'ТЕСТ-ПЕР-1',orderDate:'2030-02-20'});
+    assert.equal(transferApproved.status,200);
+    const beforeTransfer=await pool.query<{status:string}>('SELECT status FROM appointments WHERE id=$1',[primaryId]);
+    assert.equal(beforeTransfer.rows[0]?.status,'active');
+    await app.get(ApprovalService).applyDue('2030-03-01');
+    await app.get(ApprovalService).applyDue('2030-03-01');
+    const transferredPrimaries=await pool.query<{id:string;position_id:string;status:string;effective_to:string|null}>(
+      `SELECT id,position_id,status,effective_to::text FROM appointments
+       WHERE employee_id=$1 AND kind='primary' ORDER BY effective_from,id`,[employeeId]);
+    assert.deepEqual(transferredPrimaries.rows,[
+      {id:primaryId,position_id:'quality-engineer',status:'ended',effective_to:'2030-03-01'},
+      {id:transferredPrimaries.rows[1]!.id,position_id:'technical-director',status:'active',effective_to:null},
+    ]);
+    assert.equal(((await (await get('hr',`/employees/${employeeId}`)).json()) as {employee:{status:string}}).employee.status,'active');
+    const employeeRegister=await (await get('hr','/employees?limit=100&offset=0')).json() as {
+      items:Array<{id:string;primaryPositionName:string|null;totalFte:number;secondaryCount:number}>};
+    const registerRow=employeeRegister.items.find((item)=>item.id===employeeId)!;
+    assert.deepEqual([registerRow.primaryPositionName,registerRow.totalFte,registerRow.secondaryCount],
+      ['Технический директор',1,0]);
+    const transferEvents=await pool.query<{count:string}>(`SELECT count(*)::text AS count FROM personnel_audit_events
+      WHERE draft_id=$1 AND event_type='primary_transfer_applied'`,[transferDraftId]);
+    assert.equal(Number(transferEvents.rows[0]?.count),1);
+
+    // A proposed destination never grants employee-card access, and a final rejection cancels the proposal.
+    const transferredPrimaryId=transferredPrimaries.rows[1]!.id;
+    assert.equal((await get('manager',`/employees/${employeeId}`)).status,403);
+    const rejectedTransfer=await mutate('hr',
+      `/employees/${employeeId}/appointments/${transferredPrimaryId}/transfer-drafts`,'POST',{
+        positionId:'government-relations',fte:1,effectiveDate:'2030-04-01',basis:'Проект перевода для проверки отказа'});
+    assert.equal(rejectedTransfer.status,201);
+    const {draftId:rejectedTransferId}=await rejectedTransfer.json() as {draftId:string};
+    assert.equal((await get('manager',`/employees/${employeeId}`)).status,403);
+    assert.equal((await get('manager',`/employees/${employeeId}/documents`)).status,403);
+    assert.equal((await mutate('hr',`/personnel-change-drafts/${rejectedTransferId}/submit`,'POST',{})).status,200);
+    assert.equal((await get('manager',`/personnel-change-drafts/${rejectedTransferId}`)).status,200);
+    assert.equal((await get('manager',`/employees/${employeeId}`)).status,403);
+    assert.equal((await get('manager',`/employees/${employeeId}/documents`)).status,403);
+    assert.equal((await mutate('manager',`/personnel-change-drafts/${rejectedTransferId}/manager-decision`,'POST',{
+      decision:'reject',reason:'Перевод не согласован руководителем'})).status,200);
+    assert.equal((await mutate('director',`/personnel-change-drafts/${rejectedTransferId}/director-decision`,'POST',{
+      decision:'reject',reason:'Окончательный отказ в переводе'})).status,200);
+    const cancelledProposal=await pool.query<{status:string}>(
+      `SELECT status FROM appointments WHERE draft_id=$1 AND kind='primary'`,[rejectedTransferId]);
+    assert.equal(cancelledProposal.rows[0]?.status,'cancelled');
+    assert.equal((await get('manager',`/employees/${employeeId}`)).status,403);
+    assert.equal((await get('manager',`/employees/${employeeId}/documents`)).status,403);
+    const correctedTransfer=await mutate('hr',
+      `/employees/${employeeId}/appointments/${transferredPrimaryId}/transfer-drafts`,'POST',{
+        positionId:'government-relations',fte:.75,effectiveDate:'2030-04-15',basis:'Исправленный проект перевода'});
+    assert.equal(correctedTransfer.status,201);
+
     // An intermediate rejection is recorded, but only the director can make the final rejection.
     assert.equal((await mutate('admin','/access/managers/first-deputy','PUT',{
       userId:ids.manager,reason:'Проверка отклонения проекта'})).status,200);
     const rejectedInput={...draftInput,employee:{...draftInput.employee,
       inn:String(Math.floor(Math.random()*1e12)).padStart(12,'0'),firstName:'Отклонение'}};
     const secondCreated=await mutate('hr','/personnel-change-drafts','POST',rejectedInput);
-    assert.equal(secondCreated.status,201);
+    assert.equal(secondCreated.status,201,await secondCreated.clone().text());
     const {draftId:secondId,employeeId:secondEmployeeId}=await secondCreated.json() as {draftId:string;employeeId:string};
     assert.equal((await mutate('hr',`/personnel-change-drafts/${secondId}/submit`,'POST',{})).status,200);
     // A read policy cannot remove the director's mandatory final-decision record.
@@ -199,9 +275,22 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     await pool.query('DELETE FROM approval_managers WHERE updated_by=$1',[ids.admin]);
     await pool.query('DELETE FROM draft_manager_reviews WHERE draft_id IN (SELECT id FROM personnel_change_drafts WHERE created_by=$1)',[ids.hr]);
     await pool.query('DELETE FROM personnel_audit_events WHERE draft_id IN (SELECT id FROM personnel_change_drafts WHERE created_by=$1)',[ids.hr]);
-    await pool.query("DELETE FROM personnel_change_drafts WHERE created_by=$1 AND type='end_secondary'",[ids.hr]);
-    await pool.query('DELETE FROM appointments WHERE created_by=$1',[ids.hr]);
-    await pool.query('DELETE FROM personnel_change_drafts WHERE created_by=$1',[ids.hr]);
+    const cleanupClient=await pool.connect();
+    try {
+      await cleanupClient.query('BEGIN');
+      await cleanupClient.query('SET CONSTRAINTS personnel_change_drafts_target_appointment_id_fkey DEFERRED');
+      await cleanupClient.query(`DELETE FROM appointments WHERE draft_id IN
+        (SELECT id FROM personnel_change_drafts WHERE created_by=$1 AND type='transfer_primary')`,[ids.hr]);
+      await cleanupClient.query("DELETE FROM personnel_change_drafts WHERE created_by=$1 AND type IN ('end_secondary','transfer_primary')",[ids.hr]);
+      await cleanupClient.query('DELETE FROM appointments WHERE created_by=$1',[ids.hr]);
+      await cleanupClient.query('DELETE FROM personnel_change_drafts WHERE created_by=$1',[ids.hr]);
+      await cleanupClient.query('COMMIT');
+    } catch (error) {
+      await cleanupClient.query('ROLLBACK');
+      throw error;
+    } finally {
+      cleanupClient.release();
+    }
     await pool.query('DELETE FROM employees WHERE created_by=$1',[ids.hr]);
     await pool.query('DELETE FROM auth_audit_events WHERE user_id=ANY($1::uuid[])',[all]);
     await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[all]);

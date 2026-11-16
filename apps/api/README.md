@@ -124,6 +124,7 @@ override still applies to the employee card.
 | GET | `/personnel-change-drafts` | Role-filtered project queue |
 | GET | `/personnel-change-drafts/:id` | Project, assignments, and manager reviews |
 | POST | `/employees/:employeeId/appointments/:appointmentId/end-drafts` | HR creates a draft to end one active secondary appointment with `{effectiveDate,basis}` |
+| POST | `/employees/:employeeId/appointments/:appointmentId/transfer-drafts` | HR creates a primary-position transfer with `{positionId,fte,effectiveDate,basis}` |
 | POST | `/personnel-change-drafts/:id/submit` | HR submits a draft; 409 `MANAGER_UNASSIGNED` when the required reviewer is not mapped |
 | POST | `/personnel-change-drafts/:id/manager-decision` | Assigned manager approves or rejects with `{decision,reason?}` |
 | POST | `/personnel-change-drafts/:id/director-decision` | General director approves with `{decision:'approve',orderNumber,orderDate}` or rejects with `{decision:'reject',reason}` |
@@ -144,9 +145,11 @@ positions require an administrator to map the immediate parent branch to an
 active manager or director. Missing mapping blocks submission. A future-dated
 approved hire remains `candidate` with planned appointments. Ending a secondary
 appointment follows the same manager/director route and never ends the primary
-appointment. A local worker runs at API startup and every minute to apply due
-approved hires and secondary-ending events. The operation is idempotent under
-a database lock.
+appointment. A primary transfer includes the current and proposed branches in
+the review route, ends only the old primary appointment, and activates the new
+one on the approved date. A local worker runs at API startup and every minute
+to apply due approved hires, secondary-ending events, and primary transfers.
+The operation is idempotent under a database lock.
 
 ## Local private-document slice
 

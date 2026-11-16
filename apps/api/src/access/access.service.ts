@@ -174,7 +174,9 @@ export class AccessService {
     const [user, positions] = await Promise.all([
       this.db.pool.query<{id:string;email:string;display_name:string;role:AuthUser['role']}>(
         'SELECT id,email,display_name,role FROM users WHERE id=$1 AND active=true',[userId]),
-      this.db.pool.query<{position_id:string}>('SELECT position_id FROM appointments WHERE employee_id=$1',[employeeId]),
+      this.db.pool.query<{position_id:string}>(`SELECT a.position_id FROM appointments a
+        JOIN personnel_change_drafts d ON d.id=a.draft_id WHERE a.employee_id=$1
+          AND (a.status='active' OR (a.status='planned' AND d.type='hire' AND d.status<>'rejected'))`,[employeeId]),
     ]);
     if (!user.rowCount) throw new NotFoundException('Пользователь не найден');
     const employee = await this.db.pool.query('SELECT 1 FROM employees WHERE id=$1',[employeeId]);

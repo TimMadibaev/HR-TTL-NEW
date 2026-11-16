@@ -1,5 +1,6 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Query, Req, ServiceUnavailableException, UseGuards } from '@nestjs/common';
 import { employeeDetailSchema, employeeListSchema, endSecondaryDraftRequestSchema, hireDraftRequestSchema,
+  transferPrimaryDraftRequestSchema,
   hireDraftResponseSchema, type EmployeeDetail, type EmployeeList, type HireDraftResponse } from '@ttl-hr/contracts';
 import { z } from 'zod';
 import type { AuthenticatedRequest } from '../auth/session.guard';
@@ -65,6 +66,20 @@ export class PeopleController {
     const parsed=endSecondaryDraftRequestSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException('Проверьте дату и основание завершения');
     return hireDraftResponseSchema.parse(await this.people.createEndSecondaryDraft(
+      employeeId,appointmentId,parsed.data,req.auth.user));
+  }
+
+  @Post('employees/:employeeId/appointments/:appointmentId/transfer-drafts')
+  @HttpCode(201)
+  async transferPrimary(@Body() body:unknown,@Req() req:AuthenticatedRequest,
+    @Param('employeeId') employeeId:string,@Param('appointmentId') appointmentId:string):Promise<HireDraftResponse> {
+    localOnly();this.assertMutation(req);
+    if (!z.uuid().safeParse(employeeId).success || !z.uuid().safeParse(appointmentId).success) {
+      throw new BadRequestException('Неверный идентификатор назначения');
+    }
+    const parsed=transferPrimaryDraftRequestSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('Проверьте новую должность, ставку, дату и основание');
+    return hireDraftResponseSchema.parse(await this.people.createTransferPrimaryDraft(
       employeeId,appointmentId,parsed.data,req.auth.user));
   }
 }

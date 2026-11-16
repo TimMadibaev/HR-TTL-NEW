@@ -11,7 +11,7 @@ type DraftRow = { id:string;employee_id:string;employee_full_name:string;change_
   status:PersonnelDraftSummary['status'];basis:string;effective_date:string;target_appointment_id:string|null;
   created_at:Date;order_number:string|null;order_date:string|null;rejection_reason:string|null };
 type AssignmentRow = {id:string;kind:'primary'|'secondary';position_id:string;position_name:string;fte:string;
-  effective_from:string;effective_to:string|null;status:'planned'|'active'|'ended'};
+  effective_from:string;effective_to:string|null;status:'planned'|'active'|'ended'|'cancelled'};
 type ReviewRow = {user_id:string;display_name:string;status:'pending'|'approved'|'rejected';reason:string|null};
 
 function pathToPosition(id:string,nodes:OrganizationNode[]=approvedStructure.roots,path:OrganizationNode[]=[]):OrganizationNode[]|null {
@@ -31,9 +31,9 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit():void {
     if (getConfig().appEnv!=='local') return;
-    void this.applyDue().catch((error)=>process.stderr.write(`Due hire application failed: ${error instanceof Error ? error.message : 'unknown'}\n`));
+    void this.applyDue().catch((error)=>process.stderr.write(`Due personnel application failed: ${error instanceof Error ? error.message : 'unknown'}\n`));
     this.timer=setInterval(()=>{ void this.applyDue().catch((error)=>process.stderr.write(
-      `Due hire application failed: ${error instanceof Error ? error.message : 'unknown'}\n`)); },60_000);
+      `Due personnel application failed: ${error instanceof Error ? error.message : 'unknown'}\n`)); },60_000);
     this.timer.unref();
   }
   onModuleDestroy():void { if (this.timer) clearInterval(this.timer); }
@@ -51,8 +51,8 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
   private async assignments(id:string,client?:PoolClient):Promise<AssignmentRow[]> {
     const result=await (client ?? this.db.pool).query<AssignmentRow>(`SELECT a.id,a.kind,a.position_id,a.position_name,
       a.fte::text,a.effective_from::text,a.effective_to::text,a.status FROM personnel_change_drafts d
-      JOIN appointments a ON (d.type='hire' AND a.draft_id=d.id)
-        OR (d.type='end_secondary' AND a.id=d.target_appointment_id)
+      JOIN appointments a ON a.draft_id=d.id
+        OR (d.type IN ('end_secondary','transfer_primary') AND a.id=d.target_appointment_id)
       WHERE d.id=$1 ORDER BY a.effective_from,a.kind,a.id`,[id]);
     return result.rows;
   }
@@ -83,6 +83,7 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
   private summary(row:DraftRow,reviews:ReviewRow[]):PersonnelDraftSummary {
     return {id:row.id,employeeId:row.employee_id,employeeFullName:row.employee_full_name,
       changeType:row.change_type,status:row.status,effectiveDate:row.effective_date,
+      targetAppointmentId:row.target_appointment_id,
       basis:row.basis,createdAt:row.created_at.toISOString(),
       managerApprovals:reviews.map((review)=>({userId:review.user_id,displayName:review.display_name,
         status:review.status,reason:review.reason})),
@@ -181,8 +182,8 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
     const client=await this.db.pool.connect();
     try {
       await client.query('BEGIN');
-      const draft=await client.query<{status:string}>(
-        'SELECT status FROM personnel_change_drafts WHERE id=$1 FOR UPDATE',[id]);
+      const draft=await client.query<{status:string;change_type:'hire'|'end_secondary'|'transfer_primary'}>(
+        'SELECT status,type AS change_type FROM personnel_change_drafts WHERE id=$1 FOR UPDATE',[id]);
       if (!draft.rowCount) throw new NotFoundException('Кадровый проект не найден');
       if (draft.rows[0]!.status!=='pending_approval') throw new ConflictException('Проект уже рассмотрен');
       const pending=await client.query("SELECT 1 FROM draft_manager_reviews WHERE draft_id=$1 AND status='pending' LIMIT 1",[id]);
@@ -195,6 +196,11 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
           decision==='approve'?orderNumber:null,decision==='approve'?orderDate:null]);
       await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
         VALUES ($1,$2,$3)`,[id,user.id,decision==='approve'?'director_approved':'director_rejected']);
+      if (decision==='reject' && draft.rows[0]!.change_type==='transfer_primary') {
+        await client.query("UPDATE appointments SET status='cancelled' WHERE draft_id=$1 AND status='planned'",[id]);
+        await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
+          VALUES ($1,$2,'appointment_cancelled')`,[id,user.id]);
+      }
       await client.query('COMMIT');
     } catch (error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }
@@ -210,11 +216,43 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
       await client.query('SELECT pg_advisory_xact_lock(19802614)');
       const date=todayOverride ?? (await client.query<{today:string}>(
         "SELECT (now() AT TIME ZONE 'Asia/Dushanbe')::date::text AS today")).rows[0]!.today;
-      const drafts=await client.query<{id:string;employee_id:string;status:string;change_type:'hire'|'end_secondary';
+      const drafts=await client.query<{id:string;employee_id:string;status:string;
+        change_type:'hire'|'end_secondary'|'transfer_primary';
         effective_date:string;target_appointment_id:string|null;decided_by:string}>(`SELECT id,employee_id,status,
         type AS change_type,effective_date::text,target_appointment_id,decided_by
         FROM personnel_change_drafts WHERE status IN ('approved','applied') FOR UPDATE`);
       for (const draft of drafts.rows) {
+        if (draft.change_type==='transfer_primary') {
+          if (draft.status==='applied' || draft.effective_date>date) continue;
+          const target=await client.query<{status:string;effective_to:string|null}>(
+            `SELECT status,effective_to::text FROM appointments
+             WHERE id=$1 AND employee_id=$2 AND kind='primary' FOR UPDATE`,
+            [draft.target_appointment_id,draft.employee_id]);
+          const proposed=await client.query<{id:string;status:string;effective_from:string}>(
+            `SELECT id,status,effective_from::text FROM appointments
+             WHERE draft_id=$1 AND employee_id=$2 AND kind='primary' FOR UPDATE`,[draft.id,draft.employee_id]);
+          const current=target.rows[0];const next=proposed.rows[0];
+          if (!current || !next || next.effective_from!==draft.effective_date) {
+            throw new ConflictException('Назначения перевода недоступны');
+          }
+          if (current.status==='ended' && current.effective_to!==draft.effective_date) {
+            throw new ConflictException('Основная должность завершена другим кадровым событием');
+          }
+          if (!['active','ended'].includes(current.status) || !['planned','active'].includes(next.status)) {
+            throw new ConflictException('Состояние назначений перевода изменилось');
+          }
+          if (current.status!=='ended') await client.query(
+            "UPDATE appointments SET effective_to=$2,status='ended' WHERE id=$1",
+            [draft.target_appointment_id,draft.effective_date]);
+          if (next.status!=='active') await client.query("UPDATE appointments SET status='active' WHERE id=$1",[next.id]);
+          await client.query("UPDATE employees SET status='active' WHERE id=$1",[draft.employee_id]);
+          await client.query("UPDATE personnel_change_drafts SET status='applied',applied_at=now() WHERE id=$1",[draft.id]);
+          await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
+            VALUES ($1,$2,'primary_transfer_applied')`,[draft.id,draft.decided_by]);
+          await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
+            VALUES ($1,$2,'appointment_ended'),($1,$2,'appointment_activated')`,[draft.id,draft.decided_by]);
+          continue;
+        }
         if (draft.change_type==='end_secondary') {
           if (draft.status==='applied' || draft.effective_date>date) continue;
           const target=await client.query<{kind:string;status:string;effective_to:string|null}>(
@@ -243,8 +281,6 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
           await client.query("INSERT INTO personnel_audit_events (draft_id,actor_id,event_type) VALUES ($1,$2,'hire_applied')",
             [draft.id,draft.decided_by]);
         }
-        await client.query('UPDATE employees SET status=$2 WHERE id=$1',
-          [draft.employee_id,primary.effective_to && primary.effective_to<=date?'terminated':'active']);
         for (const assignment of assignments) {
           const next=assignment.effective_from>date?'planned':assignment.effective_to && assignment.effective_to<=date?'ended':'active';
           if (assignment.status===next) continue;
@@ -254,6 +290,11 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
               [draft.id,draft.decided_by,next==='active'?'appointment_activated':'appointment_ended']);
           }
         }
+        const activePrimary=await client.query(`SELECT 1 FROM appointments
+          WHERE employee_id=$1 AND kind='primary' AND effective_from<=$2
+            AND (effective_to IS NULL OR effective_to>$2) LIMIT 1`,[draft.employee_id,date]);
+        await client.query('UPDATE employees SET status=$2 WHERE id=$1',
+          [draft.employee_id,activePrimary.rowCount?'active':'terminated']);
       }
       await client.query('COMMIT');
     } catch (error) { await client.query('ROLLBACK'); throw error; }

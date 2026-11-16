@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import type { AuthUser, EmployeeDetail, EmployeeList, EndSecondaryDraftRequest, HireDraftRequest, HireDraftResponse, OrganizationNode } from '@ttl-hr/contracts';
+import type { AuthUser, EmployeeDetail, EmployeeList, EndSecondaryDraftRequest, HireDraftRequest, HireDraftResponse,
+  OrganizationNode, TransferPrimaryDraftRequest } from '@ttl-hr/contracts';
 import { DatabaseService } from '../database.service';
 import { AccessService } from '../access/access.service';
 import { approvedStructure } from '../organization/approved-structure';
@@ -45,16 +46,28 @@ export class PeopleService {
       id: string; full_name: string; status: EmployeeList['items'][number]['status']; primary_position_name: string | null;
       total_fte: string; secondary_count: string; position_ids: string[];
     }>(`SELECT e.id, concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS full_name, e.status,
-      max(a.position_name) FILTER (WHERE a.kind = 'primary') AS primary_position_name,
-      coalesce(peak.total_fte,0)::text AS total_fte,
-      count(a.id) FILTER (WHERE a.kind = 'secondary')::text AS secondary_count,
-      coalesce(array_remove(array_agg(a.position_id),NULL),ARRAY[]::text[]) AS position_ids
+      coalesce(
+        max(a.position_name) FILTER (WHERE a.kind='primary' AND a.status='active'),
+        max(a.position_name) FILTER (WHERE a.kind='primary' AND a.status='planned'
+          AND appointment_draft.type='hire' AND appointment_draft.status<>'rejected')
+      ) AS primary_position_name,
+      coalesce(sum(a.fte) FILTER (WHERE a.status='active'),peak.total_fte,0)::text AS total_fte,
+      (CASE WHEN e.status='candidate'
+        THEN count(a.id) FILTER (WHERE a.kind='secondary' AND a.status='planned')
+        ELSE count(a.id) FILTER (WHERE a.kind='secondary' AND a.status='active') END)::text AS secondary_count,
+      coalesce(array_remove(array_agg(a.position_id) FILTER (WHERE a.status='active'
+        OR (a.status='planned' AND appointment_draft.type='hire' AND appointment_draft.status<>'rejected')),NULL),ARRAY[]::text[]) AS position_ids
       FROM employees e LEFT JOIN appointments a ON a.employee_id=e.id
+      LEFT JOIN personnel_change_drafts appointment_draft ON appointment_draft.id=a.draft_id
       LEFT JOIN LATERAL (
         SELECT max(at_start.fte_at_date) AS total_fte FROM (
           SELECT sum(active.fte) AS fte_at_date
-          FROM (SELECT DISTINCT effective_from FROM appointments WHERE employee_id=e.id) start_date
-          JOIN appointments active ON active.employee_id=e.id
+          FROM (SELECT DISTINCT a1.effective_from FROM appointments a1
+            JOIN personnel_change_drafts d1 ON d1.id=a1.draft_id
+            WHERE a1.employee_id=e.id AND a1.status='planned' AND d1.type='hire' AND d1.status<>'rejected') start_date
+          JOIN appointments active ON active.employee_id=e.id AND active.status='planned'
+          JOIN personnel_change_drafts active_draft ON active_draft.id=active.draft_id
+            AND active_draft.type='hire' AND active_draft.status<>'rejected'
             AND active.effective_from <= start_date.effective_from
             AND (active.effective_to IS NULL OR active.effective_to >= start_date.effective_from)
           GROUP BY start_date.effective_from
@@ -76,11 +89,17 @@ export class PeopleService {
     const row = result.rows[0];
     if (!row) throw new NotFoundException('Сотрудник не найден');
     const appointments = await this.db.pool.query<{id:string;kind:'primary'|'secondary';position_id:string;position_name:string;
-      fte:string;effective_from:string;effective_to:string|null;status:'planned'|'active'|'ended'}>(
-      `SELECT id,kind,position_id,position_name,fte::text,effective_from::text,effective_to::text,status
-       FROM appointments WHERE employee_id=$1 ORDER BY effective_from,kind`, [id]);
+      fte:string;effective_from:string;effective_to:string|null;status:'planned'|'active'|'ended'|'cancelled'}>(
+      `SELECT a.id,a.kind,a.position_id,a.position_name,a.fte::text,a.effective_from::text,a.effective_to::text,a.status
+       FROM appointments a JOIN personnel_change_drafts d ON d.id=a.draft_id
+       WHERE a.employee_id=$1 AND (a.status IN ('active','ended')
+         OR (a.status='planned' AND d.type='hire' AND d.status<>'rejected'))
+       ORDER BY a.effective_from,a.kind`, [id]);
     const access = await this.access.context(user);
-    const ids=appointments.rows.map((appointment)=>appointment.position_id);
+    const accessPositions=await this.db.pool.query<{position_id:string}>(`SELECT a.position_id FROM appointments a
+      JOIN personnel_change_drafts d ON d.id=a.draft_id WHERE a.employee_id=$1
+        AND (a.status='active' OR (a.status='planned' AND d.type='hire' AND d.status<>'rejected'))`,[id]);
+    const ids=accessPositions.rows.map((appointment)=>appointment.position_id);
     if (!this.access.canView(access,'work',ids)) throw new ForbiddenException('Нет доступа к карточке');
     const personal=this.access.canView(access,'personal',ids);
     const sensitive=this.access.canView(access,'sensitive',ids);
@@ -183,6 +202,77 @@ export class PeopleService {
       await client.query('ROLLBACK');
       if ((error as {code?:string}).code==='23505') {
         throw new ConflictException('Для этого совмещения уже есть открытый кадровый проект');
+      }
+      throw error;
+    } finally { client.release(); }
+  }
+
+  async createTransferPrimaryDraft(employeeId:string,appointmentId:string,input:TransferPrimaryDraftRequest,
+    user:AuthUser):Promise<HireDraftResponse> {
+    const destination=position(input.positionId);
+    if (!destination) throw new BadRequestException('Новая должность отсутствует в утверждённой схеме');
+    if (Math.abs(Math.round(input.fte*100)-input.fte*100)>1e-8) {
+      throw new BadRequestException('Доля ставки задаётся с точностью до 0,01');
+    }
+    const target=await this.db.pool.query<{employee_id:string;kind:string;status:string;effective_from:string;
+      effective_to:string|null;position_id:string;fte:string}>(`SELECT employee_id,kind,status,effective_from::text,
+      effective_to::text,position_id,fte::text FROM appointments WHERE id=$1`,[appointmentId]);
+    const current=target.rows[0];
+    if (!current || current.employee_id!==employeeId) throw new NotFoundException('Основное назначение не найдено');
+    await this.access.assertCanCreateDraft(user,[current.position_id,input.positionId]);
+    if (current.kind!=='primary') throw new BadRequestException('Перевести можно только основное назначение');
+    if (current.status!=='active') throw new ConflictException('Перевести можно только действующего сотрудника');
+    if (input.effectiveDate<current.effective_from || (current.effective_to && input.effectiveDate>current.effective_to)) {
+      throw new BadRequestException('Дата перевода выходит за действующий период назначения');
+    }
+    if (current.position_id===input.positionId && Number(current.fte)===input.fte) {
+      throw new BadRequestException('Новая должность и ставка совпадают с текущими');
+    }
+    const draftId=randomUUID();
+    const client=await this.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(19802616)');
+      const locked=await client.query<{kind:string;status:string;position_id:string;fte:string}>(
+        'SELECT kind,status,position_id,fte::text FROM appointments WHERE id=$1 AND employee_id=$2 FOR UPDATE',
+        [appointmentId,employeeId]);
+      const lockedCurrent=locked.rows[0];
+      if (!lockedCurrent) throw new NotFoundException('Основное назначение не найдено');
+      if (lockedCurrent.kind!=='primary' || lockedCurrent.status!=='active') {
+        throw new ConflictException('Основное назначение уже изменилось; обновите карточку');
+      }
+      const others=await client.query<{kind:'primary'|'secondary';fte:string;effective_from:string;effective_to:string|null}>(
+        `SELECT kind,fte::text,effective_from::text,effective_to::text FROM appointments
+         WHERE employee_id=$1 AND id<>$2 AND status<>'cancelled'
+           AND (effective_to IS NULL OR effective_to >= $3)`,
+        [employeeId,appointmentId,input.effectiveDate]);
+      const dates=new Set([input.effectiveDate,...others.rows
+        .filter((item)=>item.effective_from>=input.effectiveDate).map((item)=>item.effective_from)]);
+      for (const date of dates) {
+        const overlapping=others.rows.filter((item)=>item.effective_from<=date && (!item.effective_to || item.effective_to>=date));
+        if (overlapping.some((item)=>item.kind==='primary')) {
+          throw new ConflictException('На выбранный период уже запланирована другая основная должность');
+        }
+        const total=Math.round(input.fte*100)+overlapping.reduce((sum,item)=>sum+Math.round(Number(item.fte)*100),0);
+        if (total>200) throw new BadRequestException('После перевода суммарная занятость превысит 2,0 ставки');
+      }
+      await client.query(`INSERT INTO personnel_change_drafts
+        (id,employee_id,type,status,basis,snapshot_version,created_by,effective_date,effective_at,target_appointment_id)
+        VALUES ($1,$2,'transfer_primary','draft',$3,$4,$5,$6,$6::date::timestamp AT TIME ZONE 'Asia/Dushanbe',$7)`,
+      [draftId,employeeId,input.basis,approvedStructure.snapshotVersion,user.id,input.effectiveDate,appointmentId]);
+      await client.query(`INSERT INTO appointments
+        (id,employee_id,draft_id,kind,position_id,position_name,snapshot_version,fte,effective_from,status,created_by)
+        VALUES ($1,$2,$3,'primary',$4,$5,$6,$7,$8,'planned',$9)`,
+      [randomUUID(),employeeId,draftId,input.positionId,destination.name,approvedStructure.snapshotVersion,
+        input.fte,input.effectiveDate,user.id]);
+      await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
+        VALUES ($1,$2,'draft_created')`,[draftId,user.id]);
+      await client.query('COMMIT');
+      return {draftId,employeeId,status:'draft'};
+    } catch(error) {
+      await client.query('ROLLBACK');
+      if ((error as {code?:string}).code==='23505') {
+        throw new ConflictException('Для этой основной должности уже есть открытый проект перевода');
       }
       throw error;
     } finally { client.release(); }
