@@ -1,8 +1,9 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, NotFoundException, Param,
-  Post, Req, Res, ServiceUnavailableException, UseGuards } from '@nestjs/common';
+  Post, Query, Req, Res, ServiceUnavailableException, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
-import { createCredentialPrintJobRequestSchema, createEmployeeIdCardRequestSchema, credentialPrintJobSchema,
-  employeeIdCardSchema, employeeIdCardsSchema, publicEmployeeIdCardSchema, revokeEmployeeIdCardRequestSchema,
+import { confirmCredentialPrintJobRequestSchema, createCredentialPrintJobRequestSchema, createEmployeeIdCardRequestSchema,
+  credentialPrintJobSchema, credentialPrintJobsSchema, credentialPrintJobStatusSchema, employeeIdCardSchema,
+  employeeIdCardsSchema, publicEmployeeIdCardSchema, rejectCredentialPrintJobRequestSchema, revokeEmployeeIdCardRequestSchema,
   type CredentialPrintJob, type EmployeeIdCard, type PublicEmployeeIdCard } from '@ttl-hr/contracts';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service';
@@ -55,6 +56,12 @@ export class CredentialsController {
     if (!parsed.success) throw new BadRequestException('Проверьте параметры печати');
     return credentialPrintJobSchema.parse(await this.credentials.createJob(parsed.data,req.auth.user));
   }
+  @Get('credential-print-jobs')
+  async jobs(@Query('status') status:unknown,@Req() req:AuthenticatedRequest):Promise<{items:CredentialPrintJob[]}> {
+    localOnly();const parsed=status===undefined?undefined:credentialPrintJobStatusSchema.safeParse(status);
+    if (parsed && !parsed.success) throw new BadRequestException('Неизвестный статус печати');
+    return credentialPrintJobsSchema.parse(await this.credentials.jobs(req.auth.user,parsed?.data));
+  }
   @Get('credential-print-jobs/:id')
   async job(@Param('id') id:string,@Req() req:AuthenticatedRequest):Promise<CredentialPrintJob> {
     localOnly();this.uuid(id);return credentialPrintJobSchema.parse(await this.credentials.job(id,req.auth.user));
@@ -69,6 +76,20 @@ export class CredentialsController {
   @HttpCode(200)
   async cancel(@Param('id') id:string,@Req() req:AuthenticatedRequest):Promise<CredentialPrintJob> {
     localOnly();this.uuid(id);this.mutation(req);return credentialPrintJobSchema.parse(await this.credentials.cancelJob(id,req.auth.user));
+  }
+  @Post('credential-print-jobs/:id/confirm')
+  @HttpCode(200)
+  async confirm(@Param('id') id:string,@Body() body:unknown,@Req() req:AuthenticatedRequest):Promise<CredentialPrintJob> {
+    localOnly();this.uuid(id);this.mutation(req);const parsed=confirmCredentialPrintJobRequestSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('Проверьте данные о фактической печати');
+    return credentialPrintJobSchema.parse(await this.credentials.confirmJob(id,parsed.data,req.auth.user));
+  }
+  @Post('credential-print-jobs/:id/reject')
+  @HttpCode(200)
+  async reject(@Param('id') id:string,@Body() body:unknown,@Req() req:AuthenticatedRequest):Promise<CredentialPrintJob> {
+    localOnly();this.uuid(id);this.mutation(req);const parsed=rejectCredentialPrintJobRequestSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('Укажите причину отклонения PDF');
+    return credentialPrintJobSchema.parse(await this.credentials.rejectJob(id,parsed.data.reason,req.auth.user));
   }
 }
 

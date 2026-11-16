@@ -14,7 +14,9 @@
     "provision:hr": "node dist/scripts/provision-hr.js hr_specialist",
     "provision:hr-admin": "node dist/scripts/provision-hr.js hr_admin",
     "provision:director": "node dist/scripts/provision-hr.js general_director",
-    "provision:manager": "node dist/scripts/provision-hr.js department_manager"
+    "provision:manager": "node dist/scripts/provision-hr.js department_manager",
+    "provision:print-agent": "node dist/scripts/provision-print-agent.js",
+    "register:credential-template": "node dist/scripts/register-credential-template.js"
   },
   "dependencies": {
     "@nestjs/common": "12.5.0",

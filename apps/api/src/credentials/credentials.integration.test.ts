@@ -9,6 +9,7 @@ import { Pool } from 'pg';
 import { AppModule } from '../app.module';
 import { ApprovalService } from '../approvals/approval.service';
 import { getConfig } from '../config';
+import { PrintArtifactCleanupService } from './print-artifact-cleanup.service';
 
 test('contract approval, ID card, InDesign print result and termination cascade work end to end',async(context)=>{
   const config=getConfig();
@@ -90,6 +91,33 @@ test('contract approval, ID card, InDesign print result and termination cascade 
     assert.equal(((await (await get('hr',`/credential-print-jobs/${job.id}`)).json()) as {status:string}).status,'pdf_ready');
     const downloaded=await get('hr',`/credential-print-jobs/${job.id}/pdf`);assert.equal(downloaded.status,200);
     assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()),pdf);
+    const queue=await get('hr','/credential-print-jobs?status=pdf_ready');assert.equal(queue.status,200);
+    assert.ok(((await queue.json()) as {items:Array<{id:string;employeeFullName:string}>}).items
+      .some((item)=>item.id===job.id && item.employeeFullName==='Тестов Печатник'));
+    const confirmed=await mutate('hr',`/credential-print-jobs/${job.id}/confirm`,{
+      printedCopies:1,printerName:'Тестовый принтер',notes:'Проверено в сквозном тесте'});
+    assert.equal(confirmed.status,200,await confirmed.clone().text());
+    assert.equal(((await confirmed.json()) as {status:string}).status,'operator_confirmed');
+    await pool.query("UPDATE credential_print_jobs SET pdf_expires_at=now()-interval '1 minute' WHERE id=$1",[job.id]);
+    assert.equal(await app.get(PrintArtifactCleanupService).cleanupExpired(),1);
+    assert.equal((await get('hr',`/credential-print-jobs/${job.id}/pdf`)).status,404);
+    assert.equal((await pool.query<{pdf_path:string|null}>('SELECT pdf_path FROM credential_print_jobs WHERE id=$1',[job.id])).rows[0]!.pdf_path,null);
+
+    const rejectedResponse=await mutate('hr','/credential-print-jobs',{cardId:card.id,templateId,copies:2,
+      idempotencyKey:`job-${randomUUID()}`});const rejectedJob=(await rejectedResponse.json()) as {id:string};
+    await pool.query(`UPDATE credential_print_jobs SET status='pdf_ready',pdf_sha256=$2,pdf_bytes=$3,
+      pdf_path=$4,pdf_expires_at=now()+interval '1 hour',completed_at=now() WHERE id=$1`,
+    [rejectedJob.id,createHash('sha256').update(pdf).digest('hex'),pdf.length,join(config.privateDocumentRoot,'print-jobs',`${rejectedJob.id}.pdf`)]);
+    const rejected=await mutate('hr',`/credential-print-jobs/${rejectedJob.id}/reject`,{reason:'Неверное выравнивание макета'});
+    assert.equal(rejected.status,200,await rejected.clone().text());
+    assert.equal(((await rejected.json()) as {status:string}).status,'operator_rejected');
+
+    const readyBeforeTerminationResponse=await mutate('hr','/credential-print-jobs',{cardId:card.id,templateId,copies:1,
+      idempotencyKey:`job-${randomUUID()}`});const readyBeforeTermination=(await readyBeforeTerminationResponse.json()) as {id:string};
+    await pool.query(`UPDATE credential_print_jobs SET status='pdf_ready',pdf_sha256=$2,pdf_bytes=$3,
+      pdf_path=$4,pdf_expires_at=now()+interval '1 hour',completed_at=now() WHERE id=$1`,
+    [readyBeforeTermination.id,createHash('sha256').update(pdf).digest('hex'),pdf.length,
+      join(config.privateDocumentRoot,'print-jobs',`${readyBeforeTermination.id}.pdf`)]);
 
     const queuedResponse=await mutate('hr','/credential-print-jobs',{cardId:card.id,templateId,copies:1,
       idempotencyKey:`job-${randomUUID()}`});const queued=(await queuedResponse.json()) as {id:string};
@@ -100,6 +128,8 @@ test('contract approval, ID card, InDesign print result and termination cascade 
     assert.equal((await pool.query<{status:string}>('SELECT status FROM contracts WHERE employee_id=$1',[employeeId])).rows[0]!.status,'terminated');
     assert.equal((await pool.query<{status:string}>('SELECT status FROM employee_id_cards WHERE id=$1',[card.id])).rows[0]!.status,'revoked');
     assert.equal((await pool.query<{status:string}>('SELECT status FROM credential_print_jobs WHERE id=$1',[queued.id])).rows[0]!.status,'cancelled');
+    assert.equal((await pool.query<{status:string}>('SELECT status FROM credential_print_jobs WHERE id=$1',[readyBeforeTermination.id])).rows[0]!.status,'cancelled');
+    assert.equal((await get('hr',`/credential-print-jobs/${readyBeforeTermination.id}/pdf`)).status,404);
     assert.equal((await fetch(`${new URL(base).origin}${publicPath}`)).status,404);
   } finally {
     await app?.close();

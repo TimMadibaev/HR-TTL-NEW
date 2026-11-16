@@ -119,21 +119,33 @@ export const publicEmployeeIdCardSchema=z.object({
 export type PublicEmployeeIdCard=z.infer<typeof publicEmployeeIdCardSchema>;
 
 export const credentialPrintJobStatusSchema=z.enum([
-  'queued','claimed','rendering','pdf_ready','failed','cancelled','operator_confirmed',
+  'queued','claimed','rendering','pdf_ready','failed','cancelled','operator_confirmed','operator_rejected',
 ]);
+export type CredentialPrintJobStatus=z.infer<typeof credentialPrintJobStatusSchema>;
 export const createCredentialPrintJobRequestSchema=z.strictObject({
   cardId:z.uuid(),templateId:z.string().trim().min(1).max(128),copies:z.number().int().min(1).max(10),
   idempotencyKey:z.string().trim().min(8).max(128).regex(/^[A-Za-z0-9._-]+$/),
 });
 export type CreateCredentialPrintJobRequest=z.infer<typeof createCredentialPrintJobRequestSchema>;
+export const confirmCredentialPrintJobRequestSchema=z.strictObject({
+  printedCopies:z.number().int().min(1).max(10),printerName:z.string().trim().min(2).max(120),
+  notes:z.string().trim().max(1000).optional(),
+});
+export type ConfirmCredentialPrintJobRequest=z.infer<typeof confirmCredentialPrintJobRequestSchema>;
+export const rejectCredentialPrintJobRequestSchema=z.strictObject({reason:z.string().trim().min(3).max(1000)});
+export type RejectCredentialPrintJobRequest=z.infer<typeof rejectCredentialPrintJobRequestSchema>;
 export const credentialPrintJobSchema=z.object({
   id:z.uuid(),cardId:z.uuid(),employeeId:z.uuid(),templateId:z.string(),templateSha256:z.string().regex(/^[0-9a-f]{64}$/),
+  employeeFullName:z.string().min(1),
   copies:z.number().int().positive(),status:credentialPrintJobStatusSchema,agentId:z.string().nullable(),
   pdfSha256:z.string().regex(/^[0-9a-f]{64}$/).nullable(),pdfBytes:z.number().int().positive().nullable(),
   errorCode:z.string().nullable(),createdAt:z.iso.datetime(),claimedAt:z.iso.datetime().nullable(),
-  completedAt:z.iso.datetime().nullable(),
+  completedAt:z.iso.datetime().nullable(),pdfExpiresAt:z.iso.datetime().nullable(),
+  printedCopies:z.number().int().positive().nullable(),printerName:z.string().nullable(),operatorNotes:z.string().nullable(),
+  confirmedByDisplayName:z.string().nullable(),confirmedAt:z.iso.datetime().nullable(),
 });
 export type CredentialPrintJob=z.infer<typeof credentialPrintJobSchema>;
+export const credentialPrintJobsSchema=z.object({items:z.array(credentialPrintJobSchema)});
 export const credentialPrintResultMetadataSchema=z.strictObject({
   job_id:z.uuid(),status:z.enum(['pdf_ready','failed']),agent_version:z.string().min(1).max(50),
   completed_at:z.iso.datetime(),pdf_sha256:z.string().regex(/^[0-9a-f]{64}$/).optional(),

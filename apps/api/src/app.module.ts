@@ -17,6 +17,7 @@ import { ContractsController } from './contracts/contracts.controller';
 import { ContractsService } from './contracts/contracts.service';
 import { CredentialsController, PublicCredentialsController } from './credentials/credentials.controller';
 import { CredentialsService } from './credentials/credentials.service';
+import { PrintArtifactCleanupService } from './credentials/print-artifact-cleanup.service';
 import { PrintAgentController } from './print-agent/print-agent.controller';
 import { PrintAgentGuard } from './print-agent/print-agent.guard';
 import { PrintAgentService } from './print-agent/print-agent.service';
@@ -26,6 +27,6 @@ import { PrintAgentService } from './print-agent/print-agent.service';
     DocumentsController, DocumentAlertsController, ContractsController, CredentialsController, PublicCredentialsController,
     PrintAgentController],
   providers: [DatabaseService, AuthService, SessionGuard, PeopleService, AccessService, ApprovalService, DocumentsService,
-    ContractsService, CredentialsService, PrintAgentGuard, PrintAgentService],
+    ContractsService, CredentialsService, PrintArtifactCleanupService, PrintAgentGuard, PrintAgentService],
 })
 export class AppModule {}

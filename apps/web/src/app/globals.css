@@ -494,3 +494,41 @@ button:disabled { cursor: not-allowed; }
 .text-danger-button:hover { background: #fef2f2; }
 @media (max-width: 950px) { .employment-grid { grid-template-columns: 1fr; } .employment-form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 650px) { .employment-workspace { padding: 17px; } .employment-heading { flex-direction: column; } .employment-actions, .employment-actions > *, .employment-form-grid { width: 100%; } .employment-form-grid { grid-template-columns: 1fr; } .employment-list li { align-items: stretch; flex-direction: column; } .employment-list .record-status { align-self: flex-start; } .compact-button { width: 100%; } }
+
+/* Credential print operator workspace */
+.print-heading { align-items: center; }
+.print-security-note { display: flex; align-items: flex-start; gap: 11px; margin: 0 0 18px; padding: 14px 16px; border: 1px solid #bfdbfe; border-radius: 12px; background: #eff6ff; color: #1e3a8a; font-size: 13px; line-height: 1.55; }
+.print-security-note svg { flex: none; margin-top: 2px; }
+.print-feedback { margin-bottom: 16px; }
+.print-queue { overflow: hidden; border: 1px solid var(--color-border); border-radius: 15px; background: #fff; box-shadow: 0 2px 7px rgba(15,23,42,.025); }
+.print-job-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.print-job-card { display: grid; grid-template-columns: minmax(260px,1fr) minmax(180px,.45fr) auto; gap: 15px 20px; align-items: center; padding: 19px 21px; }
+.print-job-card + .print-job-card { border-top: 1px solid #edf1f6; }
+.print-job-main { display: flex; align-items: center; gap: 13px; min-width: 0; }
+.print-job-main > span:last-child { display: grid; gap: 5px; min-width: 0; }
+.print-job-main strong { font-size: 14px; overflow-wrap: anywhere; }
+.print-job-main small, .print-job-state small, .print-result small { color: #64748b; font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+.print-job-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 11px; background: #eff6ff; color: #2563eb; }
+.print-job-state { display: grid; justify-items: start; gap: 5px; }
+.print-status-pdf_ready { background: #dbeafe; color: #1d4ed8; }
+.print-status-operator_confirmed { background: #dcfce7; color: #166534; }
+.print-status-operator_rejected, .print-status-failed { background: #fef2f2; color: #b91c1c; }
+.print-job-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.print-job-actions a { text-decoration: none; }
+.print-reject-button { color: #9f1239; border-color: #fecdd3; }
+.print-result { display: grid; grid-column: 1/-1; gap: 4px; padding: 12px 14px; border-radius: 10px; background: #f0fdf4; color: #166534; font-size: 12px; }
+.print-result p { margin: 1px 0; color: #334155; line-height: 1.5; white-space: pre-wrap; }
+.print-result-rejected { background: #fff1f2; color: #9f1239; }
+.print-action-form { display: grid; grid-column: 1/-1; gap: 13px; padding: 17px; border: 1px solid #bfdbfe; border-radius: 12px; background: #f8fbff; }
+.print-action-form h3 { margin: 0; font-size: 14px; }
+.print-action-form > div { display: grid; grid-template-columns: minmax(140px,.45fr) minmax(220px,1fr); gap: 13px; }
+.print-action-form label { display: grid; gap: 7px; color: #334155; font-size: 12px; font-weight: 600; }
+.print-action-form input, .print-action-form textarea { width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid #94a3b8; border-radius: 9px; background: #fff; color: #0f172a; font-size: 13px; }
+.print-action-form textarea { resize: vertical; }
+.print-action-form > span { display: flex; justify-content: flex-end; gap: 9px; }
+.print-action-reject { border-color: #fecdd3; background: #fffafa; }
+.danger-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 9px 15px; border: 1px solid #be123c; border-radius: 10px; background: #be123c; color: #fff; font-size: 13px; font-weight: 700; }
+.danger-button:hover:not(:disabled) { background: #9f1239; }
+.danger-button:disabled { opacity: .65; }
+@media (max-width: 1050px) { .print-job-card { grid-template-columns: minmax(0,1fr) minmax(170px,.45fr); } .print-job-actions { grid-column: 1/-1; justify-content: flex-start; } }
+@media (max-width: 650px) { .print-heading { align-items: stretch; } .print-heading .secondary-button { width: 100%; } .print-job-card { grid-template-columns: 1fr; padding: 17px; } .print-job-actions { grid-column: auto; display: grid; grid-template-columns: 1fr; } .print-job-actions > * { width: 100%; } .print-action-form { grid-column: auto; } .print-action-form > div { grid-template-columns: 1fr; } .print-action-form > span { flex-direction: column-reverse; } .print-action-form > span > * { width: 100%; } }

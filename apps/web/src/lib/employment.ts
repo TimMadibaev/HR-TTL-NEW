@@ -1,6 +1,7 @@
-import { credentialPrintJobSchema, employeeIdCardSchema, employeeIdCardsSchema, hireDraftResponseSchema,
+import { credentialPrintJobSchema, credentialPrintJobsSchema, employeeIdCardSchema, employeeIdCardsSchema, hireDraftResponseSchema,
   laborContractsSchema, type CreateContractDraftRequest, type CreateCredentialPrintJobRequest,
-  type CreateEmployeeIdCardRequest, type CredentialPrintJob, type EmployeeIdCard, type LaborContract } from '@ttl-hr/contracts';
+  type CreateEmployeeIdCardRequest, type CredentialPrintJob, type CredentialPrintJobStatus, type EmployeeIdCard,
+  type LaborContract } from '@ttl-hr/contracts';
 import { ApiError } from './api';
 
 async function request(path:string,init:RequestInit={},csrf?:string):Promise<unknown> {
@@ -30,3 +31,11 @@ export async function getCredentialTemplates():Promise<Array<{id:string;version:
 }
 export const createPrintJob=async(input:CreateCredentialPrintJobRequest,csrf:string):Promise<CredentialPrintJob>=>credentialPrintJobSchema.parse(
   await request('/credential-print-jobs',{method:'POST',body:JSON.stringify(input)},csrf));
+export const getPrintJobs=async(status?:CredentialPrintJobStatus):Promise<CredentialPrintJob[]>=>credentialPrintJobsSchema.parse(
+  await request(`/credential-print-jobs${status?`?status=${encodeURIComponent(status)}`:''}`)).items;
+export const cancelPrintJob=async(id:string,csrf:string):Promise<CredentialPrintJob>=>credentialPrintJobSchema.parse(
+  await request(`/credential-print-jobs/${encodeURIComponent(id)}/cancel`,{method:'POST',body:'{}'},csrf));
+export const confirmPrintJob=async(id:string,input:{printedCopies:number;printerName:string;notes?:string},csrf:string):Promise<CredentialPrintJob>=>credentialPrintJobSchema.parse(
+  await request(`/credential-print-jobs/${encodeURIComponent(id)}/confirm`,{method:'POST',body:JSON.stringify(input)},csrf));
+export const rejectPrintJob=async(id:string,reason:string,csrf:string):Promise<CredentialPrintJob>=>credentialPrintJobSchema.parse(
+  await request(`/credential-print-jobs/${encodeURIComponent(id)}/reject`,{method:'POST',body:JSON.stringify({reason})},csrf));

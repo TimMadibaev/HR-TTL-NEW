@@ -3,12 +3,13 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faClipboardCheck, faDiagramProject, faShieldHalved, faUsers } from '@fortawesome/free-solid-svg-icons';
+import { faClipboardCheck, faDiagramProject, faIdCard, faShieldHalved, faUsers } from '@fortawesome/free-solid-svg-icons';
 
 const items = [
   { href: '/structure', label: 'Структура компании', icon: faDiagramProject, roles: null },
   { href: '/employees', label: 'Сотрудники', icon: faUsers, roles: null },
   { href: '/approvals', label: 'Согласования', icon: faClipboardCheck, roles: ['platform_admin', 'hr_admin', 'hr_specialist', 'department_manager', 'general_director'] },
+  { href: '/print-jobs', label: 'Печать удостоверений', icon: faIdCard, roles: ['platform_admin', 'hr_admin', 'hr_specialist'] },
   { href: '/access', label: 'Права доступа', icon: faShieldHalved, roles: ['platform_admin'] },
 ] as const;
 

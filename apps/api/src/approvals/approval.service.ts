@@ -279,7 +279,7 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
             (card_id,actor_user_id,event_type,reason) VALUES ($1,$2,'card_revoked','Трудовые отношения прекращены')`,
           [card.id,draft.decided_by]);
           const cancelledJobs=await client.query<{id:string;card_id:string}>(`UPDATE credential_print_jobs SET status='cancelled',
-            updated_at=$2 WHERE employee_id=$1 AND status='queued' RETURNING id,card_id`,[draft.employee_id,instant]);
+            updated_at=$2 WHERE employee_id=$1 AND status IN ('queued','claimed','rendering','pdf_ready') RETURNING id,card_id`,[draft.employee_id,instant]);
           for (const job of cancelledJobs.rows) await client.query(`INSERT INTO credential_audit_events
             (card_id,job_id,actor_user_id,event_type,reason) VALUES ($1,$2,$3,'job_cancelled','Трудовые отношения прекращены')`,
           [job.card_id,job.id,draft.decided_by]);

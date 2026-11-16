@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import type { AuthUser, CreateCredentialPrintJobRequest, CreateEmployeeIdCardRequest, CredentialPrintJob,
-  EmployeeIdCard, OrganizationNode, PublicEmployeeIdCard } from '@ttl-hr/contracts';
+import type { AuthUser, ConfirmCredentialPrintJobRequest, CreateCredentialPrintJobRequest, CreateEmployeeIdCardRequest,
+  CredentialPrintJob, EmployeeIdCard, OrganizationNode, PublicEmployeeIdCard } from '@ttl-hr/contracts';
 import type { PoolClient } from 'pg';
 import { AccessService } from '../access/access.service';
 import { getConfig } from '../config';
@@ -17,8 +17,12 @@ type CardRow={id:string;employee_id:string;employee_code:string;status:EmployeeI
   department_ru:string;department_tg:string;public_token_ciphertext:string|null;published_at:Date|null;
   revoked_at:Date|null;revoke_reason:string|null;created_at:Date};
 type JobRow={id:string;card_id:string;employee_id:string;template_id:string;template_sha256:string;copies:number;
+  employee_full_name:string;
   status:CredentialPrintJob['status'];claimed_by:string|null;pdf_sha256:string|null;pdf_bytes:number|null;
-  error_code:string|null;created_at:Date;claimed_at:Date|null;completed_at:Date|null};
+  error_code:string|null;created_at:Date;claimed_at:Date|null;completed_at:Date|null;pdf_expires_at:Date|null;
+  printed_copies:number|null;printer_name:string|null;operator_notes:string|null;confirmed_by_display_name:string|null;
+  confirmed_at:Date|null};
+type JobScopeRow=JobRow & {primary_position_id:string|null};
 
 function pathToPosition(id:string,nodes:OrganizationNode[]=approvedStructure.roots,path:OrganizationNode[]=[]):OrganizationNode[]|null {
   for (const node of nodes) { const next=[...path,node];if (node.id===id) return node.kind==='position'?next:null;
@@ -59,10 +63,20 @@ export class CredentialsService {
 
   private mapJob(row:JobRow):CredentialPrintJob {
     return {id:row.id,cardId:row.card_id,employeeId:row.employee_id,templateId:row.template_id,
-      templateSha256:row.template_sha256,copies:Number(row.copies),status:row.status,agentId:row.claimed_by,
+      templateSha256:row.template_sha256,employeeFullName:row.employee_full_name,copies:Number(row.copies),status:row.status,agentId:row.claimed_by,
       pdfSha256:row.pdf_sha256,pdfBytes:row.pdf_bytes,errorCode:row.error_code,createdAt:row.created_at.toISOString(),
-      claimedAt:row.claimed_at?.toISOString() ?? null,completedAt:row.completed_at?.toISOString() ?? null};
+      claimedAt:row.claimed_at?.toISOString() ?? null,completedAt:row.completed_at?.toISOString() ?? null,
+      pdfExpiresAt:row.pdf_expires_at?.toISOString() ?? null,printedCopies:row.printed_copies===null?null:Number(row.printed_copies),
+      printerName:row.printer_name,operatorNotes:row.operator_notes,confirmedByDisplayName:row.confirmed_by_display_name,
+      confirmedAt:row.confirmed_at?.toISOString() ?? null};
   }
+
+  private jobSelect(where:string):string { return `SELECT j.id,j.card_id,j.employee_id,j.template_id,j.template_sha256,j.copies,
+    concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS employee_full_name,j.status,j.claimed_by,j.pdf_sha256,
+    j.pdf_bytes,j.error_code,j.created_at,j.claimed_at,j.completed_at,j.pdf_expires_at,j.printed_copies,j.printer_name,
+    j.operator_notes,u.display_name AS confirmed_by_display_name,j.confirmed_at
+    FROM credential_print_jobs j JOIN employees e ON e.id=j.employee_id
+    LEFT JOIN users u ON u.id=j.confirmed_by ${where}`; }
 
   async templates(user:AuthUser):Promise<{items:Array<{id:string;version:string;pdfPreset:string}>}> {
     if (!['platform_admin','hr_admin','hr_specialist'].includes(user.role)) {
@@ -149,7 +163,10 @@ export class CredentialsService {
         employee_code,status,issue_date::text,valid_until::text,full_name_ru,full_name_tg,position_ru,position_tg,
         department_ru,department_tg,public_token_ciphertext,published_at,revoked_at,revoke_reason,created_at`,[id,reason]);
       if (!updated.rowCount) throw new ConflictException('Удостоверение уже недействительно');
-      await client.query("UPDATE credential_print_jobs SET status='cancelled',updated_at=now() WHERE card_id=$1 AND status='queued'",[id]);
+      const cancelled=await client.query<{id:string}>(`UPDATE credential_print_jobs SET status='cancelled',updated_at=now()
+        WHERE card_id=$1 AND status IN ('queued','claimed','rendering','pdf_ready') RETURNING id`,[id]);
+      for (const job of cancelled.rows) await client.query(`INSERT INTO credential_audit_events
+        (card_id,job_id,actor_user_id,event_type,reason) VALUES ($1,$2,$3,'job_cancelled',$4)`,[id,job.id,user.id,reason]);
       await client.query(`INSERT INTO credential_audit_events (card_id,actor_user_id,event_type,reason)
         VALUES ($1,$2,'card_revoked',$3)`,[id,user.id,reason]);await client.query('COMMIT');
       return this.card(updated.rows[0]!,true);
@@ -178,9 +195,7 @@ export class CredentialsService {
     if (!token) throw new ConflictException('Публичный код удостоверения недоступен');
     const template=await this.db.pool.query<{sha256:string}>("SELECT sha256 FROM credential_templates WHERE id=$1 AND status='approved'",[input.templateId]);
     if (!template.rowCount) throw new BadRequestException('Выберите утверждённый шаблон печати');
-    const existing=await this.db.pool.query<JobRow>(`SELECT id,card_id,employee_id,template_id,template_sha256,copies,status,
-      claimed_by,pdf_sha256,pdf_bytes,error_code,created_at,claimed_at,completed_at FROM credential_print_jobs
-      WHERE created_by=$1 AND idempotency_key=$2`,[user.id,input.idempotencyKey]);
+    const existing=await this.db.pool.query<JobRow>(this.jobSelect('WHERE j.created_by=$1 AND j.idempotency_key=$2'),[user.id,input.idempotencyKey]);
     if (existing.rowCount) return this.mapJob(existing.rows[0]!);
     const id=randomUUID();const publicUrl=`${getConfig().appOrigin}/api/v1/public/id-cards/${token}`;
     const fields={'ttl.ru.employee_code':row.employee_code,'ttl.ru.full_name':row.full_name_ru,
@@ -188,27 +203,50 @@ export class CredentialsService {
       'ttl.ru.valid_until':row.valid_until,'ttl.ru.qr_url':publicUrl,'ttl.tg.employee_code':row.employee_code,
       'ttl.tg.full_name':row.full_name_tg,'ttl.tg.position':row.position_tg,'ttl.tg.department':row.department_tg,
       'ttl.tg.issue_date':row.issue_date,'ttl.tg.valid_until':row.valid_until,'ttl.tg.qr_url':publicUrl};
-    const created=await this.db.pool.query<JobRow>(`INSERT INTO credential_print_jobs
+    const created=await this.db.pool.query<JobRow>(`WITH created AS (INSERT INTO credential_print_jobs
       (id,card_id,employee_id,template_id,template_sha256,idempotency_key,copies,fields_snapshot,status,created_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'queued',$9) RETURNING id,card_id,employee_id,template_id,template_sha256,
-      copies,status,claimed_by,pdf_sha256,pdf_bytes,error_code,created_at,claimed_at,completed_at`,
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'queued',$9) RETURNING *)
+      SELECT j.id,j.card_id,j.employee_id,j.template_id,j.template_sha256,j.copies,
+      concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS employee_full_name,j.status,j.claimed_by,j.pdf_sha256,
+      j.pdf_bytes,j.error_code,j.created_at,j.claimed_at,j.completed_at,j.pdf_expires_at,j.printed_copies,j.printer_name,
+      j.operator_notes,NULL::text AS confirmed_by_display_name,j.confirmed_at
+      FROM created j JOIN employees e ON e.id=j.employee_id`,
     [id,row.id,row.employee_id,input.templateId,template.rows[0]!.sha256,input.idempotencyKey,input.copies,fields,user.id]);
     await this.db.pool.query(`INSERT INTO credential_audit_events (card_id,job_id,actor_user_id,event_type)
       VALUES ($1,$2,$3,'job_queued')`,[row.id,id,user.id]);return this.mapJob(created.rows[0]!);
   }
 
   async job(id:string,user:AuthUser):Promise<CredentialPrintJob> {
-    const result=await this.db.pool.query<JobRow>(`SELECT id,card_id,employee_id,template_id,template_sha256,copies,status,
-      claimed_by,pdf_sha256,pdf_bytes,error_code,created_at,claimed_at,completed_at FROM credential_print_jobs WHERE id=$1`,[id]);
+    const result=await this.db.pool.query<JobRow>(this.jobSelect('WHERE j.id=$1'),[id]);
     if (!result.rowCount) throw new NotFoundException('Задание печати не найдено');await this.employeeScope(result.rows[0]!.employee_id,user);
     return this.mapJob(result.rows[0]!);
+  }
+
+  async jobs(user:AuthUser,status?:CredentialPrintJob['status']):Promise<{items:CredentialPrintJob[]}> {
+    if (!['platform_admin','hr_admin','hr_specialist'].includes(user.role)) throw new ForbiddenException('Очередь печати доступна кадровой службе');
+    const context=await this.access.context(user);
+    const params:unknown[]=[];let condition='';
+    if (status) {params.push(status);condition='WHERE j.status=$1';}
+    const result=await this.db.pool.query<JobScopeRow>(`SELECT j.id,j.card_id,j.employee_id,j.template_id,j.template_sha256,j.copies,
+      concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS employee_full_name,j.status,j.claimed_by,j.pdf_sha256,
+      j.pdf_bytes,j.error_code,j.created_at,j.claimed_at,j.completed_at,j.pdf_expires_at,j.printed_copies,j.printer_name,
+      j.operator_notes,u.display_name AS confirmed_by_display_name,j.confirmed_at,scope.primary_position_id
+      FROM credential_print_jobs j JOIN employees e ON e.id=j.employee_id LEFT JOIN users u ON u.id=j.confirmed_by
+      LEFT JOIN LATERAL (SELECT a.position_id AS primary_position_id FROM appointments a WHERE a.employee_id=j.employee_id
+        AND a.kind='primary' ORDER BY (a.status='active') DESC,a.effective_from DESC,a.id DESC LIMIT 1) scope ON true
+      ${condition}
+      ORDER BY j.created_at DESC,j.id DESC LIMIT 500`,params);
+    const visible=result.rows.filter((row)=>this.access.canView(context,'work',row.primary_position_id?[row.primary_position_id]:[]));
+    return {items:visible.map((row)=>this.mapJob(row))};
   }
 
   async jobPdf(id:string,user:AuthUser):Promise<Buffer> {
     await this.job(id,user);
     const result=await this.db.pool.query<{pdf_path:string|null;pdf_sha256:string|null;pdf_bytes:number|null}>(
-      `SELECT pdf_path,pdf_sha256,pdf_bytes FROM credential_print_jobs
-       WHERE id=$1 AND status IN ('pdf_ready','operator_confirmed') AND pdf_expires_at>now()`,[id]);
+      `SELECT j.pdf_path,j.pdf_sha256,j.pdf_bytes FROM credential_print_jobs j
+       JOIN employee_id_cards c ON c.id=j.card_id
+       WHERE j.id=$1 AND j.status IN ('pdf_ready','operator_confirmed') AND j.pdf_expires_at>now()
+         AND c.status='published' AND c.valid_until>=(now() AT TIME ZONE 'Asia/Dushanbe')::date`,[id]);
     const row=result.rows[0];if (!row?.pdf_path || !row.pdf_sha256 || !row.pdf_bytes) throw new NotFoundException('PDF недоступен или срок хранения истёк');
     const expected=resolve(join(getConfig().privateDocumentRoot,'print-jobs',`${id}.pdf`));
     if (resolve(row.pdf_path)!==expected) throw new ConflictException('Путь PDF не прошёл проверку безопасности');
@@ -222,11 +260,57 @@ export class CredentialsService {
   async cancelJob(id:string,user:AuthUser):Promise<CredentialPrintJob> {
     const current=await this.job(id,user);const scope=await this.employeeScope(current.employeeId,user);
     await this.access.assertCanCreateDraft(user,[scope.primary.positionId]);
-    const updated=await this.db.pool.query<JobRow>(`UPDATE credential_print_jobs SET status='cancelled',updated_at=now()
-      WHERE id=$1 AND status='queued' RETURNING id,card_id,employee_id,template_id,template_sha256,copies,status,
-      claimed_by,pdf_sha256,pdf_bytes,error_code,created_at,claimed_at,completed_at`,[id]);
+    const updated=await this.db.pool.query<JobRow>(`WITH changed AS (UPDATE credential_print_jobs SET status='cancelled',updated_at=now()
+      WHERE id=$1 AND status='queued' RETURNING *)
+      SELECT j.id,j.card_id,j.employee_id,j.template_id,j.template_sha256,j.copies,
+      concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS employee_full_name,j.status,j.claimed_by,j.pdf_sha256,
+      j.pdf_bytes,j.error_code,j.created_at,j.claimed_at,j.completed_at,j.pdf_expires_at,j.printed_copies,j.printer_name,
+      j.operator_notes,NULL::text AS confirmed_by_display_name,j.confirmed_at FROM changed j JOIN employees e ON e.id=j.employee_id`,[id]);
     if (!updated.rowCount) throw new ConflictException('Отменить можно только задание в очереди');
     await this.db.pool.query(`INSERT INTO credential_audit_events (card_id,job_id,actor_user_id,event_type)
       VALUES ($1,$2,$3,'job_cancelled')`,[current.cardId,id,user.id]);return this.mapJob(updated.rows[0]!);
+  }
+
+  async confirmJob(id:string,input:ConfirmCredentialPrintJobRequest,user:AuthUser):Promise<CredentialPrintJob> {
+    const current=await this.job(id,user);const scope=await this.employeeScope(current.employeeId,user);
+    await this.access.assertCanCreateDraft(user,[scope.primary.positionId]);
+    if (input.printedCopies>current.copies) throw new BadRequestException('Напечатанных экземпляров не может быть больше заказанных');
+    const client=await this.db.pool.connect();
+    try {await client.query('BEGIN');
+      const updated=await client.query<JobRow>(`WITH changed AS (UPDATE credential_print_jobs j SET
+        status='operator_confirmed',printed_copies=$2,printer_name=$3,operator_notes=$4,confirmed_by=$5,confirmed_at=now(),updated_at=now()
+        FROM employee_id_cards c,employees active_employee WHERE j.id=$1 AND j.card_id=c.id AND j.employee_id=active_employee.id
+          AND j.status='pdf_ready' AND j.pdf_expires_at>now() AND c.status='published'
+          AND c.valid_until>=(now() AT TIME ZONE 'Asia/Dushanbe')::date AND active_employee.status='active' RETURNING j.*)
+        SELECT j.id,j.card_id,j.employee_id,j.template_id,j.template_sha256,j.copies,
+        concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS employee_full_name,j.status,j.claimed_by,j.pdf_sha256,
+        j.pdf_bytes,j.error_code,j.created_at,j.claimed_at,j.completed_at,j.pdf_expires_at,j.printed_copies,j.printer_name,
+        j.operator_notes,u.display_name AS confirmed_by_display_name,j.confirmed_at FROM changed j JOIN employees e ON e.id=j.employee_id
+        LEFT JOIN users u ON u.id=j.confirmed_by`,[id,input.printedCopies,input.printerName,input.notes ?? null,user.id]);
+      if (!updated.rowCount) throw new ConflictException('Подтвердить можно только готовый PDF действующего удостоверения до окончания срока хранения');
+      await client.query(`INSERT INTO credential_audit_events (card_id,job_id,actor_user_id,event_type,reason)
+        VALUES ($1,$2,$3,'job_operator_confirmed',$4)`,[current.cardId,id,user.id,input.notes ?? null]);
+      await client.query('COMMIT');return this.mapJob(updated.rows[0]!);
+    } catch(error) {await client.query('ROLLBACK');throw error;} finally {client.release();}
+  }
+
+  async rejectJob(id:string,reason:string,user:AuthUser):Promise<CredentialPrintJob> {
+    const current=await this.job(id,user);const scope=await this.employeeScope(current.employeeId,user);
+    await this.access.assertCanCreateDraft(user,[scope.primary.positionId]);
+    const client=await this.db.pool.connect();
+    try {await client.query('BEGIN');
+      const updated=await client.query<JobRow>(`WITH changed AS (UPDATE credential_print_jobs SET
+        status='operator_rejected',operator_notes=$2,confirmed_by=$3,confirmed_at=now(),updated_at=now()
+        WHERE id=$1 AND status='pdf_ready' AND pdf_expires_at>now() RETURNING *)
+        SELECT j.id,j.card_id,j.employee_id,j.template_id,j.template_sha256,j.copies,
+        concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS employee_full_name,j.status,j.claimed_by,j.pdf_sha256,
+        j.pdf_bytes,j.error_code,j.created_at,j.claimed_at,j.completed_at,j.pdf_expires_at,j.printed_copies,j.printer_name,
+        j.operator_notes,u.display_name AS confirmed_by_display_name,j.confirmed_at FROM changed j JOIN employees e ON e.id=j.employee_id
+        LEFT JOIN users u ON u.id=j.confirmed_by`,[id,reason,user.id]);
+      if (!updated.rowCount) throw new ConflictException('Отклонить можно только готовый PDF до окончания срока хранения');
+      await client.query(`INSERT INTO credential_audit_events (card_id,job_id,actor_user_id,event_type,reason)
+        VALUES ($1,$2,$3,'job_operator_rejected',$4)`,[current.cardId,id,user.id,reason]);
+      await client.query('COMMIT');return this.mapJob(updated.rows[0]!);
+    } catch(error) {await client.query('ROLLBACK');throw error;} finally {client.release();}
   }
 }
