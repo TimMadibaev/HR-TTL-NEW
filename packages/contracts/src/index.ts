@@ -252,3 +252,24 @@ export const notificationSchema=z.object({
 export type Notification=z.infer<typeof notificationSchema>;
 export const notificationsSchema=z.object({items:z.array(notificationSchema)});
 export const notificationUnreadCountSchema=z.object({count:z.number().int().nonnegative()});
+
+export const dashboardActionKindSchema=z.enum([
+  'approval','document_expiring','contract_expiring','probation_expiring',
+]);
+export const dashboardActionItemSchema=z.object({
+  id:z.string().min(1),kind:dashboardActionKindSchema,title:z.string().min(1),detail:z.string().min(1),
+  href:z.string().regex(/^\/(approvals|employees)\/[0-9a-f-]{36}$/),dueOn:z.iso.date().nullable(),
+  urgency:z.enum(['normal','attention','critical']),
+});
+export const dashboardSummarySchema=z.object({
+  generatedAt:z.iso.datetime(),scope:z.enum(['company','managed_branch']),
+  metrics:z.object({
+    headcount:z.number().int().nonnegative(),totalFte:z.number().nonnegative(),
+    activeSecondaryAppointments:z.number().int().nonnegative(),pendingApprovals:z.number().int().nonnegative(),
+    expiringDocuments:z.number().int().nonnegative(),expiringContracts:z.number().int().nonnegative(),
+    probationEnding:z.number().int().nonnegative(),openTasks:z.number().int().nonnegative(),
+  }),
+  actionItems:z.array(dashboardActionItemSchema),
+});
+export type DashboardSummary=z.infer<typeof dashboardSummarySchema>;
+export type DashboardActionItem=z.infer<typeof dashboardActionItemSchema>;

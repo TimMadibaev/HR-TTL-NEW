@@ -23,12 +23,15 @@ import { PrintAgentGuard } from './print-agent/print-agent.guard';
 import { PrintAgentService } from './print-agent/print-agent.service';
 import { NotificationsController } from './notifications/notifications.controller';
 import { NotificationsService } from './notifications/notifications.service';
+import { DashboardController } from './dashboard/dashboard.controller';
+import { DashboardService } from './dashboard/dashboard.service';
 
 @Module({
   controllers: [AuthController, HealthController, OrganizationController, PeopleController, AccessController, ApprovalController,
     DocumentsController, DocumentAlertsController, ContractsController, CredentialsController, PublicCredentialsController,
-    PrintAgentController, NotificationsController],
+    PrintAgentController, NotificationsController, DashboardController],
   providers: [DatabaseService, AuthService, SessionGuard, PeopleService, AccessService, ApprovalService, DocumentsService,
-    ContractsService, CredentialsService, PrintArtifactCleanupService, PrintAgentGuard, PrintAgentService, NotificationsService],
+    ContractsService, CredentialsService, PrintArtifactCleanupService, PrintAgentGuard, PrintAgentService, NotificationsService,
+    DashboardService],
 })
 export class AppModule {}

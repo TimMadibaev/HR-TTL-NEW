@@ -4,10 +4,11 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBell, faClipboardCheck, faDiagramProject, faIdCard, faShieldHalved, faUsers } from '@fortawesome/free-solid-svg-icons';
+import { faBell, faChartLine, faClipboardCheck, faDiagramProject, faIdCard, faShieldHalved, faUsers } from '@fortawesome/free-solid-svg-icons';
 import { getUnreadNotificationCount } from '@/lib/notifications';
 
 const items = [
+  { href: '/dashboard', label: 'Дашборд', icon: faChartLine, roles: null },
   { href: '/structure', label: 'Структура компании', icon: faDiagramProject, roles: null },
   { href: '/employees', label: 'Сотрудники', icon: faUsers, roles: null },
   { href: '/notifications', label: 'Уведомления', icon: faBell, roles: null },
