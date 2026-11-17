@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { CountingNumber } from '@animate-ui/react/primitives/texts/counting-number';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowRight, faBriefcase, faClipboardCheck, faFileContract, faFileShield,
-  faLayerGroup, faListCheck, faRotate, faUserClock, faUsers } from '@fortawesome/free-solid-svg-icons';
+  faLayerGroup, faListCheck, faRotate, faUserClock, faUserPlus, faUsers } from '@fortawesome/free-solid-svg-icons';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import type { DashboardActionItem, DashboardSummary } from '@ttl-hr/contracts';
 import { EmployeeShell } from './employee-shell';
@@ -19,6 +19,7 @@ const metricDefinitions:Array<{key:keyof DashboardSummary['metrics'];label:strin
   {key:'expiringDocuments',label:'Документы',hint:'Истекают в течение 90 дней',icon:faFileShield},
   {key:'expiringContracts',label:'Договоры',hint:'Заканчиваются в течение 30 дней',icon:faFileContract},
   {key:'probationEnding',label:'Испытательный срок',hint:'Завершается в течение 14 дней',icon:faUserClock},
+  {key:'vacantFte',label:'Вакантные ставки',hint:'По утверждённым штатным единицам',icon:faUserPlus,decimals:true},
   {key:'openTasks',label:'Открытые задачи',hint:'Сроки и кадровые проекты',icon:faListCheck},
 ];
 
@@ -34,7 +35,7 @@ function formatDate(value:string|null):string{
 }
 
 function DashboardSkeleton(){return <div className="dashboard-skeleton" aria-label="Загружаем показатели" aria-busy="true">
-  <div className="dashboard-skeleton-heading"/><div className="dashboard-skeleton-grid">{Array.from({length:8},(_,index)=><div className="dashboard-skeleton-card" key={index}/>)}</div>
+  <div className="dashboard-skeleton-heading"/><div className="dashboard-skeleton-grid">{Array.from({length:9},(_,index)=><div className="dashboard-skeleton-card" key={index}/>)}</div>
   <div className="dashboard-skeleton-panel"/>
 </div>;}
 
@@ -73,7 +74,7 @@ function DashboardContent(){
         {summary.actionItems.length?<ul className="dashboard-action-list">{summary.actionItems.map((item)=><li key={item.id}><Link href={item.href} className="dashboard-action-link"><span className={`dashboard-action-icon urgency-${item.urgency}`}><FontAwesomeIcon icon={actionIcons[item.kind]} aria-hidden="true"/></span><span className="dashboard-action-copy"><strong>{item.title}</strong><small>{item.detail}</small></span><time dateTime={item.dueOn??undefined}>{formatDate(item.dueOn)}</time><FontAwesomeIcon className="dashboard-action-arrow" icon={faArrowRight} aria-hidden="true"/></Link></li>)}</ul>
           :<div className="dashboard-empty"><FontAwesomeIcon icon={faListCheck} aria-hidden="true"/><strong>Срочных событий нет</strong><p>Новые кадровые согласования и ближайшие сроки появятся здесь автоматически.</p></div>}
       </section>
-      <aside className="dashboard-readiness" aria-labelledby="dashboard-readiness-title"><span className="panel-overline">ПОКРЫТИЕ ДАННЫХ</span><h2 id="dashboard-readiness-title">Что учитывает сводка</h2><ul><li><FontAwesomeIcon icon={faUsers} aria-hidden="true"/><span><strong>Сотрудники и FTE</strong><small>Только действующие назначения в пределах ваших прав.</small></span></li><li><FontAwesomeIcon icon={faFileShield} aria-hidden="true"/><span><strong>Сроки и документы</strong><small>Документы учитываются только при доступе к чувствительным данным.</small></span></li><li><FontAwesomeIcon icon={faLayerGroup} aria-hidden="true"/><span><strong>Штатные вакансии</strong><small>Показатель будет добавлен после ввода справочника штатных единиц.</small></span></li></ul></aside>
+      <aside className="dashboard-readiness" aria-labelledby="dashboard-readiness-title"><span className="panel-overline">ПОКРЫТИЕ ДАННЫХ</span><h2 id="dashboard-readiness-title">Что учитывает сводка</h2><ul><li><FontAwesomeIcon icon={faUsers} aria-hidden="true"/><span><strong>Сотрудники и FTE</strong><small>Только действующие назначения в пределах ваших прав.</small></span></li><li><FontAwesomeIcon icon={faFileShield} aria-hidden="true"/><span><strong>Сроки и документы</strong><small>Документы учитываются только при доступе к чувствительным данным.</small></span></li><li><FontAwesomeIcon icon={faLayerGroup} aria-hidden="true"/><span><strong>Штатные вакансии</strong><small>Считаются только по внесённым и действующим штатным единицам.</small></span></li></ul></aside>
     </div>
   </>;
 }

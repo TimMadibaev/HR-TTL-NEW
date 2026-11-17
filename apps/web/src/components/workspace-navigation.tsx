@@ -4,12 +4,13 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBell, faChartLine, faClipboardCheck, faDiagramProject, faIdCard, faShieldHalved, faUsers } from '@fortawesome/free-solid-svg-icons';
+import { faBell, faBriefcase, faChartLine, faClipboardCheck, faDiagramProject, faIdCard, faShieldHalved, faUsers } from '@fortawesome/free-solid-svg-icons';
 import { getUnreadNotificationCount } from '@/lib/notifications';
 
 const items = [
   { href: '/dashboard', label: 'Дашборд', icon: faChartLine, roles: null },
   { href: '/structure', label: 'Структура компании', icon: faDiagramProject, roles: null },
+  { href: '/staffing', label: 'Штат и вакансии', icon: faBriefcase, roles: null },
   { href: '/employees', label: 'Сотрудники', icon: faUsers, roles: null },
   { href: '/notifications', label: 'Уведомления', icon: faBell, roles: null },
   { href: '/approvals', label: 'Согласования', icon: faClipboardCheck, roles: ['platform_admin', 'hr_admin', 'hr_specialist', 'department_manager', 'general_director'] },

@@ -267,9 +267,29 @@ export const dashboardSummarySchema=z.object({
     headcount:z.number().int().nonnegative(),totalFte:z.number().nonnegative(),
     activeSecondaryAppointments:z.number().int().nonnegative(),pendingApprovals:z.number().int().nonnegative(),
     expiringDocuments:z.number().int().nonnegative(),expiringContracts:z.number().int().nonnegative(),
-    probationEnding:z.number().int().nonnegative(),openTasks:z.number().int().nonnegative(),
+    probationEnding:z.number().int().nonnegative(),vacantFte:z.number().nonnegative(),openTasks:z.number().int().nonnegative(),
   }),
   actionItems:z.array(dashboardActionItemSchema),
 });
 export type DashboardSummary=z.infer<typeof dashboardSummarySchema>;
 export type DashboardActionItem=z.infer<typeof dashboardActionItemSchema>;
+
+export const staffingSlotStatusSchema=z.enum(['active','frozen','closed']);
+export const staffingSlotSchema=z.object({
+  id:z.uuid(),code:z.string().min(1),positionId:z.string().min(1),positionName:z.string().min(1),
+  plannedFte:z.number().positive().max(1),occupiedFte:z.number().nonnegative(),vacantFte:z.number().nonnegative(),
+  effectiveFrom:z.iso.date(),effectiveTo:z.iso.date().nullable(),status:staffingSlotStatusSchema,isCurrent:z.boolean(),
+  notes:z.string().nullable(),createdAt:z.iso.datetime(),
+});
+export const staffingSummarySchema=z.object({items:z.array(staffingSlotSchema),totals:z.object({
+  plannedFte:z.number().nonnegative(),occupiedFte:z.number().nonnegative(),vacantFte:z.number().nonnegative(),
+  overstaffedFte:z.number().nonnegative(),
+})});
+export const createStaffingSlotSchema=z.strictObject({
+  code:z.string().trim().min(2).max(50).regex(/^[A-Za-z0-9._-]+$/),positionId:z.string().min(1),
+  plannedFte:z.number().positive().max(1),effectiveFrom:z.iso.date(),notes:z.string().trim().max(1000).optional(),
+  reason:z.string().trim().min(3).max(1000),
+});
+export type StaffingSlot=z.infer<typeof staffingSlotSchema>;
+export type StaffingSummary=z.infer<typeof staffingSummarySchema>;
+export type CreateStaffingSlot=z.infer<typeof createStaffingSlotSchema>;

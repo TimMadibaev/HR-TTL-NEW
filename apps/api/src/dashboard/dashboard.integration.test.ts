@@ -67,11 +67,11 @@ test('dashboard metrics respect organizational and sensitive-data access',async(
     const get=(key:keyof typeof users)=>fetch(base,{headers:{Cookie:`ttl_hr_session=${tokens[key]}`}});
     const hr=dashboardSummarySchema.parse(await (await get('hr')).json());
     assert.deepEqual(hr.metrics,{headcount:2,totalFte:2.5,activeSecondaryAppointments:1,pendingApprovals:2,
-      expiringDocuments:2,expiringContracts:2,probationEnding:2,openTasks:8});
+      expiringDocuments:2,expiringContracts:2,probationEnding:2,vacantFte:0,openTasks:8});
     assert.equal(hr.scope,'company');assert.equal(hr.actionItems.length,8);
     const manager=dashboardSummarySchema.parse(await (await get('manager')).json());
     assert.deepEqual(manager.metrics,{headcount:1,totalFte:1.5,activeSecondaryAppointments:1,pendingApprovals:1,
-      expiringDocuments:0,expiringContracts:1,probationEnding:1,openTasks:3});
+      expiringDocuments:0,expiringContracts:1,probationEnding:1,vacantFte:0,openTasks:3});
     assert.equal(manager.scope,'managed_branch');assert.equal(manager.actionItems.length,3);
     assert.equal(manager.actionItems.some((item)=>item.kind==='document_expiring'),false);
     await pool.query("DELETE FROM approval_managers WHERE node_id='first-deputy' AND user_id=$1",[users.manager]);

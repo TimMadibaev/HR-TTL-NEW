@@ -3,6 +3,7 @@ import type { AuthUser, DashboardActionItem, DashboardSummary, PersonnelDraftSum
 import { AccessService } from '../access/access.service';
 import { ApprovalService } from '../approvals/approval.service';
 import { DatabaseService } from '../database.service';
+import { StaffingService } from '../staffing/staffing.service';
 
 type EmployeeRow={id:string;status:string;total_fte:string;secondary_count:string;position_ids:string[]};
 type DueRow={id:string;employee_id:string;employee_name:string;due_on:string;days:number};
@@ -24,7 +25,7 @@ function urgency(days:number|null):DashboardActionItem['urgency'] {
 @Injectable()
 export class DashboardService {
   constructor(private readonly db:DatabaseService,private readonly access:AccessService,
-    private readonly approvals:ApprovalService) {}
+    private readonly approvals:ApprovalService,private readonly staffing:StaffingService) {}
 
   async summary(user:AuthUser):Promise<DashboardSummary> {
     const context=await this.access.context(user);
@@ -68,7 +69,8 @@ export class DashboardService {
       : {rows:[] as ContractDueRow[]};
     const contractDue=contracts.rows.filter((row)=>row.effective_to&&row.contract_days!==null);
     const probationDue=contracts.rows.filter((row)=>row.probation_until&&row.probation_days!==null);
-    const drafts=(await this.approvals.list(user)).items;
+    const [draftResult,staffing]=await Promise.all([this.approvals.list(user),this.staffing.summary(user)]);
+    const drafts=draftResult.items;
     const pending=drafts.filter((draft)=>draft.status==='pending_approval');
     const open=drafts.filter((draft)=>['draft','pending_approval','approved'].includes(draft.status));
 
@@ -92,7 +94,8 @@ export class DashboardService {
       metrics:{headcount:employed.length,totalFte:employed.reduce((sum,row)=>sum+Number(row.total_fte),0),
         activeSecondaryAppointments:employed.reduce((sum,row)=>sum+Number(row.secondary_count),0),
         pendingApprovals:pending.length,expiringDocuments:visibleDocuments.length,expiringContracts:contractDue.length,
-        probationEnding:probationDue.length,openTasks:open.length+visibleDocuments.length+contractDue.length+probationDue.length},
+        probationEnding:probationDue.length,vacantFte:staffing.totals.vacantFte,
+        openTasks:open.length+visibleDocuments.length+contractDue.length+probationDue.length},
       actionItems,
     };
   }
