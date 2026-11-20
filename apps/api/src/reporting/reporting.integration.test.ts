@@ -4,6 +4,7 @@ import { createHash,createHmac,randomBytes,randomUUID } from 'node:crypto';
 import { readFile,rm } from 'node:fs/promises';
 import { test } from 'node:test';
 import { NestFactory } from '@nestjs/core';
+import { EmployeeExportProcessor } from '@ttl-hr/background';
 import { employeeExportJobSchema,employeeExportJobsSchema } from '@ttl-hr/contracts';
 import { Pool } from 'pg';
 import { AppModule } from '../app.module';
@@ -38,6 +39,7 @@ test('employee export requires reauth, stays encrypted, expires access and audit
     const created=await create();assert.equal(created.status,201,await created.clone().text());
     const job=employeeExportJobSchema.parse(await created.json());jobId=job.id;
     const duplicate=await create();assert.equal(duplicate.status,201);assert.equal(employeeExportJobSchema.parse(await duplicate.json()).id,job.id);
+    await new EmployeeExportProcessor(pool,config.privateDocumentRoot,config.piiKey).process(job.id);
     let ready=job;for(let attempt=0;attempt<30&&ready.status!=='ready';attempt++){
       await new Promise((resolve)=>setTimeout(resolve,200));const response=await fetch(base,{headers:{Cookie:`ttl_hr_session=${token}`}});
       ready=employeeExportJobsSchema.parse(await response.json()).items.find((item)=>item.id===job.id)!;

@@ -348,3 +348,9 @@ export const employeeExportJobsSchema=z.object({items:z.array(employeeExportJobS
 export type EmployeeExportStatus=z.infer<typeof employeeExportStatusSchema>;
 export type CreateEmployeeExport=z.infer<typeof createEmployeeExportSchema>;
 export type EmployeeExportJob=z.infer<typeof employeeExportJobSchema>;
+
+export const employeeExportQueueName='ttl-hr-background';
+export const employeeExportQueueJobName='employee-export';
+export const employeeExportQueuePayloadSchema=z.strictObject({jobId:z.uuid()});
+export type EmployeeExportQueuePayload=z.infer<typeof employeeExportQueuePayloadSchema>;
+export { approvedStructure } from './approved-structure';

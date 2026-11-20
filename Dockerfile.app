@@ -5,7 +5,9 @@ WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/package.json
+COPY apps/worker/package.json apps/worker/package.json
 COPY apps/web/package.json apps/web/package.json
+COPY packages/background/package.json packages/background/package.json
 COPY packages/contracts/package.json packages/contracts/package.json
 RUN --mount=type=cache,id=ttl-hr-pnpm,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile \
@@ -28,6 +30,7 @@ RUN apt-get update \
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /app /app
+RUN mkdir -p /data/documents/exports && chown -R node:node /data/documents
 
 USER node
 
