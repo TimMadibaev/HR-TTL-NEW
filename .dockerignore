@@ -4,8 +4,12 @@
 .env.*
 node_modules
 **/node_modules
+**/.next
+**/dist
+**/.turbo
+coverage
+**/coverage
 *.log
 *.pdf
 docs
-apps
 README.md

@@ -6,6 +6,7 @@ import { AccessService } from '../access/access.service';
 import { getConfig } from '../config';
 import { DatabaseService } from '../database.service';
 import { approvedStructure } from '../organization/approved-structure';
+import { availableStaffingSlot,reconcileUnassignedAppointments } from '../staffing/staffing-capacity';
 
 type DraftRow = { id:string;employee_id:string;employee_full_name:string;change_type:PersonnelDraftSummary['changeType'];
   status:PersonnelDraftSummary['status'];basis:string;effective_date:string;target_appointment_id:string|null;
@@ -215,6 +216,13 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
     return this.detail(id,user);
   }
 
+  private async staffingSlot(client:PoolClient,positionId:string,effectiveDate:string,fte:number):Promise<string|null>{
+    const allocation=await availableStaffingSlot(client,positionId,effectiveDate,fte);
+    // A position with no imported staffing slots remains in legacy mode until the initial schedule is entered.
+    if(allocation.managed&&!allocation.slotId)throw new ConflictException('Назначение превышает утверждённое количество ставок по должности');
+    return allocation.slotId;
+  }
+
   async applyDue(nowOverride?:string):Promise<void> {
     if (getConfig().appEnv!=='local') return;
     const client=await this.db.pool.connect();
@@ -230,6 +238,7 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
           : await client.query<{instant:Date;local_date:string}>(
             "SELECT now() AS instant,(now() AT TIME ZONE 'Asia/Dushanbe')::date::text AS local_date");
       const {instant,local_date:date}=clock.rows[0]!;
+      await reconcileUnassignedAppointments(client,date);
       const drafts=await client.query<{id:string;employee_id:string;status:string;
         change_type:PersonnelDraftSummary['changeType'];
         effective_date:string;target_appointment_id:string|null;decided_by:string;effective_at:Date}>(`SELECT id,employee_id,status,
@@ -321,8 +330,8 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
             `SELECT status,effective_to::text FROM appointments
              WHERE id=$1 AND employee_id=$2 AND kind='primary' FOR UPDATE`,
             [draft.target_appointment_id,draft.employee_id]);
-          const proposed=await client.query<{id:string;status:string;effective_from:string}>(
-            `SELECT id,status,effective_from::text FROM appointments
+          const proposed=await client.query<{id:string;status:string;effective_from:string;position_id:string;fte:string}>(
+            `SELECT id,status,effective_from::text,position_id,fte::text FROM appointments
              WHERE draft_id=$1 AND employee_id=$2 AND kind='primary' FOR UPDATE`,[draft.id,draft.employee_id]);
           const current=target.rows[0];const next=proposed.rows[0];
           if (!current || !next || next.effective_from!==draft.effective_date) {
@@ -337,7 +346,10 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
           if (current.status!=='ended') await client.query(
             "UPDATE appointments SET effective_to=$2,status='ended' WHERE id=$1",
             [draft.target_appointment_id,draft.effective_date]);
-          if (next.status!=='active') await client.query("UPDATE appointments SET status='active' WHERE id=$1",[next.id]);
+          if (next.status!=='active') {
+            const slotId=await this.staffingSlot(client,next.position_id,draft.effective_date,Number(next.fte));
+            await client.query("UPDATE appointments SET status='active',staffing_slot_id=$2 WHERE id=$1",[next.id,slotId]);
+          }
           await client.query("UPDATE employees SET status='active' WHERE id=$1",[draft.employee_id]);
           await client.query("UPDATE personnel_change_drafts SET status='applied',applied_at=now() WHERE id=$1",[draft.id]);
           await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
@@ -378,7 +390,10 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
           if (assignment.status==='cancelled') continue;
           const next=assignment.effective_from>date?'planned':assignment.effective_to && assignment.effective_to<=date?'ended':'active';
           if (assignment.status===next) continue;
-          await client.query('UPDATE appointments SET status=$2 WHERE id=$1',[assignment.id,next]);
+          const slotId=next==='active'
+            ?await this.staffingSlot(client,assignment.position_id,assignment.effective_from,Number(assignment.fte)):null;
+          await client.query('UPDATE appointments SET status=$2,staffing_slot_id=coalesce($3,staffing_slot_id) WHERE id=$1',
+            [assignment.id,next,slotId]);
           if (next!=='planned') {
             await client.query('INSERT INTO personnel_audit_events (draft_id,actor_id,event_type) VALUES ($1,$2,$3)',
               [draft.id,draft.decided_by,next==='active'?'appointment_activated':'appointment_ended']);

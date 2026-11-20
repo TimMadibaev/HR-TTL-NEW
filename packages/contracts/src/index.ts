@@ -293,3 +293,41 @@ export const createStaffingSlotSchema=z.strictObject({
 export type StaffingSlot=z.infer<typeof staffingSlotSchema>;
 export type StaffingSummary=z.infer<typeof staffingSummarySchema>;
 export type CreateStaffingSlot=z.infer<typeof createStaffingSlotSchema>;
+
+export const staffingChangeActionSchema=z.enum(['create','update','close']);
+export const staffingChangeStatusSchema=z.enum(['pending_approval','approved','applied','rejected','conflicted']);
+export const staffingChangeRequestSchema=z.object({
+  id:z.uuid(),action:staffingChangeActionSchema,targetSlotId:z.uuid().nullable(),status:staffingChangeStatusSchema,
+  code:z.string(),positionId:z.string(),positionName:z.string(),plannedFte:z.number().positive().max(1),
+  effectiveDate:z.iso.date(),notes:z.string().nullable(),basis:z.string(),createdByName:z.string(),
+  createdAt:z.iso.datetime(),decidedByName:z.string().nullable(),decidedAt:z.iso.datetime().nullable(),
+  rejectionReason:z.string().nullable(),conflictReason:z.string().nullable(),
+  orderNumber:z.string().nullable(),orderDate:z.iso.date().nullable(),
+});
+export const staffingChangeRequestsSchema=z.object({items:z.array(staffingChangeRequestSchema)});
+export const createStaffingChangeRequestSchema=z.strictObject({
+  action:staffingChangeActionSchema,targetSlotId:z.uuid().optional(),code:z.string().trim().min(2).max(50)
+    .regex(/^[A-Za-z0-9._-]+$/).optional(),positionId:z.string().min(1).optional(),
+  plannedFte:z.number().positive().max(1).optional(),effectiveDate:z.iso.date(),
+  notes:z.string().trim().max(1000).optional(),basis:z.string().trim().min(3).max(2000),
+  idempotencyKey:z.string().trim().min(8).max(128).regex(/^[A-Za-z0-9._-]+$/),
+}).superRefine((value,ctx)=>{
+  if(value.action==='create'&&(!value.code||!value.positionId||value.plannedFte===undefined))
+    ctx.addIssue({code:'custom',message:'Для новой единицы укажите код, должность и ставку'});
+  if(value.action!=='create'&&!value.targetSlotId)
+    ctx.addIssue({code:'custom',path:['targetSlotId'],message:'Выберите штатную единицу'});
+  if(value.action==='update'&&(value.plannedFte===undefined||!value.positionId))
+    ctx.addIssue({code:'custom',message:'Для изменения укажите должность и ставку'});
+});
+export const staffingChangeDecisionSchema=z.strictObject({
+  decision:z.enum(['approve','reject']),reason:z.string().trim().max(1000).optional(),
+  orderNumber:z.string().trim().max(100).optional(),orderDate:z.iso.date().optional(),
+}).superRefine((value,ctx)=>{
+  if(value.decision==='approve'&&(!value.orderNumber||!value.orderDate))
+    ctx.addIssue({code:'custom',message:'Для утверждения укажите номер и дату приказа'});
+  if(value.decision==='reject'&&(!value.reason||value.reason.length<3))
+    ctx.addIssue({code:'custom',path:['reason'],message:'Для отклонения укажите причину'});
+});
+export type StaffingChangeRequest=z.infer<typeof staffingChangeRequestSchema>;
+export type CreateStaffingChangeRequest=z.infer<typeof createStaffingChangeRequestSchema>;
+export type StaffingChangeDecision=z.infer<typeof staffingChangeDecisionSchema>;

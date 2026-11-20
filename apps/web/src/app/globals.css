@@ -648,4 +648,35 @@ button:disabled { cursor: not-allowed; }
 .staffing-form-grid input,.staffing-form-grid select,.staffing-form-grid textarea { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; color: #0f172a; font: inherit; }
 .staffing-form-grid textarea { min-height: 82px; resize: vertical; }
 .staffing-wide { grid-column: 1/-1; }
+.staffing-heading-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.staffing-dialog { position: fixed; z-index: 50; inset: 0; width: min(680px,calc(100vw - 32px)); height: max-content; max-height: calc(100vh - 32px); margin: auto; overflow-y: auto; padding: 24px; border: 1px solid var(--color-border); border-radius: 18px; background: #fff; box-shadow: 0 24px 70px rgba(15,23,42,.24); }
+.staffing-dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.staffing-dialog-heading h2 { margin: 4px 0 0; font-size: 21px; }
+.staffing-dialog > p { margin: 8px 0 20px; color: #64748b; font-size: 13px; }
+.staffing-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.optional-label { color: #94a3b8; font-weight: 500; }
+.staffing-request-list { display: grid; }
+.staffing-request { display: grid; grid-template-columns: minmax(0,1fr) minmax(280px,360px); gap: 24px; padding: 20px 24px; border-top: 1px solid #edf1f6; }
+.staffing-request:first-child { border-top: 0; }
+.staffing-request-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.staffing-request-main > p { margin: 10px 0 6px; color: #475569; font-size: 13px; }
+.staffing-request-main > small { color: #64748b; }
+.staffing-change-line { display: flex; align-items: center; gap: 9px; margin-top: 12px; color: #64748b; font-size: 13px; }
+.staffing-change-line svg { width: 12px; color: #94a3b8; }
+.staffing-change-line strong { color: #0f172a; }
+.staffing-status { display: inline-flex; align-items: center; min-height: 26px; padding: 4px 9px; border-radius: 999px; color: #1e40af; background: #dbeafe; font-size: 10px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
+.staffing-status.status-applied { color: #166534; background: #dcfce7; }
+.staffing-status.status-approved { color: #854d0e; background: #fef9c3; }
+.staffing-status.status-rejected,.staffing-status.status-conflicted { color: #991b1b; background: #fee2e2; }
+.staffing-request-note { margin-top: 10px; padding: 10px 12px; border-radius: 10px; color: #7f1d1d; background: #fef2f2; font-size: 12px; }
+.staffing-request-note.warning { color: #854d0e; background: #fffbeb; }
+.staffing-decision { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; align-self: start; padding: 14px; border: 1px solid #dbe3ee; border-radius: 14px; background: #f8fafc; }
+.staffing-decision label { display: flex; flex-direction: column; gap: 5px; color: #475569; font-size: 11px; font-weight: 700; }
+.staffing-decision input,.staffing-decision textarea { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; font: inherit; }
+.staffing-decision textarea { resize: vertical; }
+.staffing-decision > label:nth-child(n+3),.staffing-decision > div { grid-column: 1/-1; }
+.staffing-decision > div { display: flex; justify-content: flex-end; gap: 8px; }
+.danger-button { color: #b91c1c; }
 @media (max-width: 900px) { .staffing-totals { grid-template-columns: 1fr; } .staffing-totals article { min-height: 88px; } .staffing-form-grid { grid-template-columns: 1fr; } .staffing-wide { grid-column: auto; } }
+@media (max-width: 900px) { .staffing-request { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .staffing-heading-actions,.staffing-heading-actions > button { width: 100%; } .staffing-heading-actions button { justify-content: center; } .staffing-dialog { width: calc(100vw - 20px); max-height: calc(100vh - 20px); padding: 18px; } .staffing-dialog-actions { flex-direction: column-reverse; } .staffing-dialog-actions button { width: 100%; justify-content: center; } .staffing-request { padding: 18px; } .staffing-decision { grid-template-columns: 1fr; } .staffing-decision > label,.staffing-decision > div { grid-column: auto; } .staffing-decision > div { flex-direction: column-reverse; } .staffing-decision button { width: 100%; justify-content: center; } }

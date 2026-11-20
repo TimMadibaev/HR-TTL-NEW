@@ -1,0 +1,55 @@
+services:
+  api:
+    image: ttl-hr-app:local
+    build:
+      context: ../..
+      dockerfile: Dockerfile.app
+    env_file:
+      - ../../.env
+    environment:
+      APP_ENV: local
+      APP_ORIGIN: http://localhost:3000
+      API_HOST: 0.0.0.0
+      API_PORT: 3001
+      DATABASE_URL: postgresql://ttl_hr:${TTL_HR_DB_PASSWORD}@postgres:5432/ttl_hr
+      PRIVATE_DOCUMENT_ROOT: /data/documents
+      CLAMD_HOST: clamav
+      CLAMD_PORT: 3310
+    command: ["sh", "-c", "pnpm --filter @ttl-hr/api migrate && pnpm --filter @ttl-hr/api start"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - private_documents:/data/documents
+    expose:
+      - "3001"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3001/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  web:
+    image: ttl-hr-app:local
+    env_file:
+      - ../../.env
+    environment:
+      API_INTERNAL_ORIGIN: http://api:3001
+    command: ["pnpm", "--filter", "@ttl-hr/web", "start"]
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - 127.0.0.1:3000:3000
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/login"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  private_documents:

@@ -7,6 +7,7 @@ loadDotEnv({ path: resolve(__dirname, '../../../.env'), quiet: true });
 export interface AppConfig {
   appEnv: 'local' | 'production';
   appOrigin: string;
+  apiHost: '127.0.0.1' | '0.0.0.0';
   port: number;
   databaseUrl: string;
   mfaKey: Buffer;
@@ -45,6 +46,10 @@ export function getConfig(): AppConfig {
   }
   const port = Number(process.env.API_PORT ?? process.env.PORT ?? '3001');
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be valid');
+  const apiHost = process.env.API_HOST ?? (appEnv === 'local' ? '127.0.0.1' : '0.0.0.0');
+  if (apiHost !== '127.0.0.1' && apiHost !== '0.0.0.0') {
+    throw new Error('API_HOST must be 127.0.0.1 or 0.0.0.0');
+  }
   const trustedProxyIps = (process.env.TRUSTED_PROXY_IPS ?? '').split(',').map((value) => value.trim()).filter(Boolean);
   if (trustedProxyIps.some((value) => !isIP(value))) throw new Error('TRUSTED_PROXY_IPS must contain literal IP addresses');
   if (appEnv === 'production' && trustedProxyIps.length === 0) {
@@ -65,6 +70,7 @@ export function getConfig(): AppConfig {
   return {
     appEnv,
     appOrigin,
+    apiHost,
     port,
     databaseUrl: required('DATABASE_URL'),
     mfaKey: key('MFA_ENCRYPTION_KEY'),

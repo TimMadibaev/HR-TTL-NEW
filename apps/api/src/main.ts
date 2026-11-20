@@ -14,7 +14,7 @@ async function main(): Promise<void> {
     next();
   });
   app.enableShutdownHooks();
-  await app.listen(config.port, config.appEnv === 'local' ? '127.0.0.1' : '0.0.0.0');
+  await app.listen(config.port, config.apiHost);
 }
 
 void main().catch((error: unknown) => {
