@@ -331,3 +331,20 @@ export const staffingChangeDecisionSchema=z.strictObject({
 export type StaffingChangeRequest=z.infer<typeof staffingChangeRequestSchema>;
 export type CreateStaffingChangeRequest=z.infer<typeof createStaffingChangeRequestSchema>;
 export type StaffingChangeDecision=z.infer<typeof staffingChangeDecisionSchema>;
+
+export const employeeExportStatusSchema=z.enum(['queued','processing','ready','failed','expired']);
+export const employeeExportFilterSchema=z.enum(['all','candidate','active','on_leave','suspended','terminated']);
+export const createEmployeeExportSchema=z.strictObject({
+  employeeStatus:employeeExportFilterSchema.default('all'),
+  idempotencyKey:z.string().trim().min(8).max(128).regex(/^[A-Za-z0-9._-]+$/),
+});
+export const employeeExportJobSchema=z.object({
+  id:z.uuid(),status:employeeExportStatusSchema,employeeStatus:employeeExportFilterSchema,
+  createdByName:z.string().min(1),createdAt:z.iso.datetime(),startedAt:z.iso.datetime().nullable(),
+  completedAt:z.iso.datetime().nullable(),expiresAt:z.iso.datetime().nullable(),rowCount:z.number().int().nonnegative(),
+  byteSize:z.number().int().nonnegative(),errorMessage:z.string().nullable(),
+});
+export const employeeExportJobsSchema=z.object({items:z.array(employeeExportJobSchema)});
+export type EmployeeExportStatus=z.infer<typeof employeeExportStatusSchema>;
+export type CreateEmployeeExport=z.infer<typeof createEmployeeExportSchema>;
+export type EmployeeExportJob=z.infer<typeof employeeExportJobSchema>;

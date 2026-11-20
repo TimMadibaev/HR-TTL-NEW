@@ -209,3 +209,26 @@ interruption. After three failed attempts, an administrator alert stays open
 until the document is archived; the file cannot be downloaded. DOCX/XLSX,
 photo normalization, retention enforcement, monitoring and encrypted off-host
 backups are separate production gates.
+
+## Controlled employee export slice
+
+The local reporting slice exposes a CSV export with work-category fields only.
+It never includes birth dates, INN, passport data, document metadata, or file
+paths. Creating a job requires an HR/platform-admin role, exact Origin, CSRF,
+and a fresh password reauthentication. The job and its outbox message are
+created in one transaction.
+
+| Method | Route | Result |
+|---|---|---|
+| POST | `/exports` | Queue an idempotent `{employeeStatus,idempotencyKey}` job |
+| GET | `/exports` | Owner-visible queue; platform admin can review all jobs |
+| GET | `/exports/:id/content` | Authorized encrypted artifact download before expiry |
+
+The local DB worker rechecks access before rendering, writes an AES-256-GCM
+envelope under `PRIVATE_DOCUMENT_ROOT/exports`, records SHA-256 and byte size,
+and expires the artifact after 24 hours. Download rechecks current access for
+every captured employee and invalidates the artifact if access changed. CSV
+cells are quoted and formula-like prefixes are neutralized. All lifecycle and
+download events are audited. A separate outbox relay and BullMQ worker process
+are still required before the production exit gate; the API timer is only the
+local development adapter.
