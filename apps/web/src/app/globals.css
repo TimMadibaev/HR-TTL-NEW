@@ -464,7 +464,7 @@ button:disabled { cursor: not-allowed; }
 .reauth-box { padding: 17px; border: 1px solid #cbd5e1; border-radius: 12px; background: #f8fafc; }
 .reauth-head { display: flex; align-items: center; gap: 9px; color: #1e3a8a; font-size: 13px; }
 .reauth-box p { margin: 0; }
-.access-subject-panel, .access-preview-panel, .access-manager-panel { margin-bottom: 19px; }
+.access-subject-panel, .access-preview-panel, .access-manager-panel, .access-action-panel { margin-bottom: 19px; }
 .access-subject-fields, .access-preview-form, .access-manager-form { display: flex; align-items: end; gap: 13px; margin-bottom: 14px; }
 .access-subject-fields label, .access-preview-form label, .access-manager-form label { flex: 1; min-width: 0; }
 .access-subject-panel .detail-muted, .access-preview-panel .detail-muted { line-height: 1.6; }
@@ -482,6 +482,10 @@ button:disabled { cursor: not-allowed; }
 .access-effective small { font-size: 11px; font-weight: 700; }
 .access-allowed { color: #047857; }
 .access-denied { color: #b91c1c; }
+.access-action-panel { border-color: #bfdbfe; background: linear-gradient(145deg,#ffffff 0%,#f8fbff 100%); }
+.access-action-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 18px; }
+.access-action-heading > svg { flex: none; width: 18px; height: 18px; padding: 11px; border-radius: 12px; background: #dbeafe; color: #1d4ed8; }
+.access-action-panel h3 { margin: 0 0 12px; color: #334155; font-size: 14px; }
 @media (max-width: 1000px) { .approval-detail-grid, .access-grid { grid-template-columns: 1fr; } }
 @media (max-width: 650px) { .approval-row { gap: 8px; padding-inline: 14px; } .approval-row > svg { display: none; } .approval-status { white-space: normal; text-align: center; } .approval-action-panel { align-items: stretch; flex-direction: column; } .approval-decision-form, .reauth-box { width: 100%; } .approval-order-fields, .access-subject-fields, .access-preview-form, .access-manager-form { display: grid; grid-template-columns: 1fr; } .approval-assignment-list li { display: grid; } .approval-assignment-list li > div:last-child { text-align: left; } }
 

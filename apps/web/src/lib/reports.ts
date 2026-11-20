@@ -1,5 +1,5 @@
-import { createEmployeeExportSchema,employeeExportJobSchema,employeeExportJobsSchema,
-  type CreateEmployeeExport,type EmployeeExportJob } from '@ttl-hr/contracts';
+import { createEmployeeExportSchema,employeeExportCapabilitiesSchema,employeeExportJobSchema,employeeExportJobsSchema,
+  type CreateEmployeeExport,type EmployeeExportCapabilities,type EmployeeExportJob } from '@ttl-hr/contracts';
 import { ApiError } from './api';
 
 async function request(path:string,init:RequestInit={},csrf?:string):Promise<unknown>{
@@ -15,3 +15,5 @@ export const getEmployeeExports=async():Promise<EmployeeExportJob[]>=>employeeEx
   await request('/exports')).items;
 export const createEmployeeExport=async(input:CreateEmployeeExport,csrf:string):Promise<EmployeeExportJob>=>employeeExportJobSchema.parse(
   await request('/exports',{method:'POST',body:JSON.stringify(createEmployeeExportSchema.parse(input))},csrf));
+export const getEmployeeExportCapabilities=async():Promise<EmployeeExportCapabilities>=>employeeExportCapabilitiesSchema.parse(
+  await request('/exports/capabilities'));

@@ -4,7 +4,7 @@ import { join,resolve } from 'node:path';
 import { ConflictException,ForbiddenException,Injectable,NotFoundException,ServiceUnavailableException } from '@nestjs/common';
 import { decryptEmployeeExport } from '@ttl-hr/background';
 import { employeeExportJobSchema,employeeExportJobsSchema,type AuthUser,type CreateEmployeeExport,
-  type EmployeeExportJob } from '@ttl-hr/contracts';
+  type EmployeeExportCapabilities,type EmployeeExportJob } from '@ttl-hr/contracts';
 import { AccessService } from '../access/access.service';
 import { getConfig } from '../config';
 import { DatabaseService } from '../database.service';
@@ -18,22 +18,25 @@ type EmployeeScopeRow={id:string;status:string;position_ids:string[]};
 const jobSelect=`SELECT j.id,j.created_by,u.display_name created_by_name,j.idempotency_key,j.request_fingerprint,
   j.status,j.filters,j.artifact_path,j.artifact_sha256,j.byte_size::text,j.row_count,j.attempts,j.started_at,
   j.completed_at,j.expires_at,j.last_error,j.created_at FROM employee_export_jobs j JOIN users u ON u.id=j.created_by`;
-const allowedRoles:AuthUser['role'][]=['platform_admin','hr_admin','hr_specialist'];
 const MAX_ARTIFACT_BYTES=50*1024*1024;
 
-function publicJob(row:JobRow):EmployeeExportJob {
+function publicJob(row:JobRow,canDownload:boolean):EmployeeExportJob {
   return employeeExportJobSchema.parse({id:row.id,status:row.status,employeeStatus:row.filters.employeeStatus,
     createdByName:row.created_by_name,createdAt:row.created_at.toISOString(),startedAt:row.started_at?.toISOString()??null,
     completedAt:row.completed_at?.toISOString()??null,expiresAt:row.expires_at?.toISOString()??null,
-    rowCount:row.row_count,byteSize:Number(row.byte_size),errorMessage:row.last_error});
+    rowCount:row.row_count,byteSize:Number(row.byte_size),errorMessage:row.last_error,canDownload});
 }
 
 @Injectable()
 export class ReportingService {
   constructor(private readonly db:DatabaseService,private readonly access:AccessService) {}
 
-  private assertRole(user:AuthUser):void {
-    if(!allowedRoles.includes(user.role))throw new ForbiddenException('Экспорт доступен кадровику и администратору');
+  async capabilities(user:AuthUser):Promise<EmployeeExportCapabilities> {
+    const [create,listOwn,listAll,downloadOwn,downloadAll]=await Promise.all([
+      this.access.canPerform(user,'employee_export.create'),this.access.canPerform(user,'employee_export.list_own'),
+      this.access.canPerform(user,'employee_export.list_all'),this.access.canPerform(user,'employee_export.download_own'),
+      this.access.canPerform(user,'employee_export.download_all'),
+    ]);return {create,listOwn,listAll,downloadOwn,downloadAll};
   }
 
   private async scopes(user:AuthUser,status:CreateEmployeeExport['employeeStatus']):Promise<EmployeeScopeRow[]> {
@@ -50,9 +53,10 @@ export class ReportingService {
   }
 
   async create(input:CreateEmployeeExport,user:AuthUser,ip:string,userAgent:string|null):Promise<EmployeeExportJob> {
-    this.assertRole(user);const fingerprint=createHash('sha256').update(JSON.stringify({employeeStatus:input.employeeStatus})).digest('hex');
+    const capabilities=await this.capabilities(user);if(!capabilities.create)throw new ForbiddenException('Нет права создавать экспорт');
+    const fingerprint=createHash('sha256').update(JSON.stringify({employeeStatus:input.employeeStatus})).digest('hex');
     const existing=await this.db.pool.query<JobRow>(`${jobSelect} WHERE j.created_by=$1 AND j.idempotency_key=$2`,[user.id,input.idempotencyKey]);
-    if(existing.rowCount){if(existing.rows[0]!.request_fingerprint!==fingerprint)throw new ConflictException('Ключ уже использован для другого экспорта');return publicJob(existing.rows[0]!);}
+    if(existing.rowCount){if(existing.rows[0]!.request_fingerprint!==fingerprint)throw new ConflictException('Ключ уже использован для другого экспорта');return publicJob(existing.rows[0]!,capabilities.downloadOwn||capabilities.downloadAll);}
     const scopes=await this.scopes(user,input.employeeStatus);const id=randomUUID();const client=await this.db.pool.connect();
     try{await client.query('BEGIN');
       await client.query(`INSERT INTO employee_export_jobs(id,created_by,idempotency_key,request_fingerprint,filters)
@@ -67,17 +71,20 @@ export class ReportingService {
     }catch(error){await client.query('ROLLBACK');
       if((error as {code?:string}).code==='23505'){
         const concurrent=await this.db.pool.query<JobRow>(`${jobSelect} WHERE j.created_by=$1 AND j.idempotency_key=$2`,[user.id,input.idempotencyKey]);
-        if(concurrent.rows[0]?.request_fingerprint===fingerprint)return publicJob(concurrent.rows[0]);
+        if(concurrent.rows[0]?.request_fingerprint===fingerprint)return publicJob(concurrent.rows[0],capabilities.downloadOwn||capabilities.downloadAll);
         throw new ConflictException('Ключ уже использован для другого экспорта');
       }throw error;
     }finally{client.release();}
-    return publicJob((await this.db.pool.query<JobRow>(`${jobSelect} WHERE j.id=$1`,[id])).rows[0]!);
+    return publicJob((await this.db.pool.query<JobRow>(`${jobSelect} WHERE j.id=$1`,[id])).rows[0]!,capabilities.downloadOwn||capabilities.downloadAll);
   }
 
   async list(user:AuthUser):Promise<{items:EmployeeExportJob[]}> {
-    this.assertRole(user);const result=await this.db.pool.query<JobRow>(`${jobSelect} WHERE ($1='platform_admin' OR j.created_by=$2)
-      ORDER BY j.created_at DESC LIMIT 100`,[user.role,user.id]);
-    return employeeExportJobsSchema.parse({items:result.rows.map(publicJob)});
+    const capabilities=await this.capabilities(user);
+    if(!capabilities.listOwn&&!capabilities.listAll)throw new ForbiddenException('Нет права просматривать задания экспорта');
+    const result=await this.db.pool.query<JobRow>(`${jobSelect} WHERE ($1::boolean OR j.created_by=$2)
+      ORDER BY j.created_at DESC LIMIT 100`,[capabilities.listAll,user.id]);
+    return employeeExportJobsSchema.parse({items:result.rows.map((row)=>publicJob(row,
+      row.created_by===user.id?capabilities.downloadOwn||capabilities.downloadAll:capabilities.downloadAll))});
   }
 
   private async denyChangedAccess(job:JobRow,user:AuthUser):Promise<void> {
@@ -100,8 +107,10 @@ export class ReportingService {
   }
 
   async download(id:string,user:AuthUser,ip:string,userAgent:string|null):Promise<{name:string;content:Buffer}> {
-    this.assertRole(user);const found=await this.db.pool.query<JobRow>(`${jobSelect} WHERE j.id=$1`,[id]);const job=found.rows[0];
-    if(!job||(job.created_by!==user.id&&user.role!=='platform_admin'))throw new NotFoundException('Экспорт не найден');
+    const found=await this.db.pool.query<JobRow>(`${jobSelect} WHERE j.id=$1`,[id]);const job=found.rows[0];
+    if(!job)throw new NotFoundException('Экспорт не найден');const capabilities=await this.capabilities(user);const own=job.created_by===user.id;
+    if(!own&&!capabilities.downloadAll)throw new NotFoundException('Экспорт не найден');
+    if(own&&!capabilities.downloadOwn&&!capabilities.downloadAll)throw new ForbiddenException('Нет права скачивать свои экспорты');
     if(job.status!=='ready'||!job.artifact_path||!job.expires_at||job.expires_at<=new Date())throw new ConflictException('Файл ещё не готов или срок хранения истёк');
     await this.denyChangedAccess(job,user);const config=getConfig();
     const expected=resolve(join(config.privateDocumentRoot,'exports',`${job.id}.bin`));

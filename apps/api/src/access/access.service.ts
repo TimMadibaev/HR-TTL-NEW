@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { accessPolicySchema, accessPoliciesSchema, accessUsersSchema, managerMappingsSchema,
-  userRoleSchema, type AccessPolicy, type AuthUser } from '@ttl-hr/contracts';
+import { accessPolicySchema, accessPoliciesSchema, accessUsersSchema, actionPermissionSchema,actionPermissionsSchema,
+  managerMappingsSchema,userRoleSchema,type AccessPolicy,type ActionCapability,type ActionPermission,type AuthUser } from '@ttl-hr/contracts';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
 import { approvedStructure } from '../organization/approved-structure';
@@ -9,6 +9,7 @@ import { approvedStructure } from '../organization/approved-structure';
 type Category = 'work' | 'personal' | 'sensitive';
 type PolicyRow = { id: string; subject_type: 'role' | 'user'; subject_id: string; category: Category;
   effect: 'allow' | 'deny'; scope: 'company' | 'unit'; unit_id: string };
+type ActionPermissionRow={id:string;subject_type:'role'|'user';subject_id:string;capability:ActionCapability;effect:'allow'|'deny'};
 export type AccessContext = { user: AuthUser; policies: PolicyRow[]; managerNodes: string[] };
 
 function findNode(id: string, nodes = approvedStructure.roots): (typeof approvedStructure.roots)[number] | null {
@@ -33,12 +34,72 @@ function publicPolicy(row: PolicyRow): AccessPolicy {
     category: row.category, effect: row.effect, scope: row.scope, unitId: row.unit_id || null });
 }
 
+function publicActionPermission(row:ActionPermissionRow):ActionPermission {
+  return actionPermissionSchema.parse({id:row.id,subjectType:row.subject_type,subjectId:row.subject_id,
+    capability:row.capability,effect:row.effect});
+}
+
+const roleActionDefaults:Record<AuthUser['role'],ReadonlySet<ActionCapability>>={
+  platform_admin:new Set(['employee_export.create','employee_export.list_own','employee_export.list_all',
+    'employee_export.download_own','employee_export.download_all']),
+  hr_admin:new Set(['employee_export.create','employee_export.list_own','employee_export.download_own']),
+  hr_specialist:new Set(['employee_export.create','employee_export.list_own','employee_export.download_own']),
+  general_director:new Set(),department_manager:new Set(),
+};
+
 @Injectable()
 export class AccessService {
   constructor(private readonly db: DatabaseService) {}
 
   assertAdmin(user: AuthUser): void {
     if (user.role !== 'platform_admin') throw new ForbiddenException('Настройка доступа доступна администратору');
+  }
+
+  async canPerform(user:AuthUser,capability:ActionCapability):Promise<boolean> {
+    if(user.role==='platform_admin')return true;
+    const result=await this.db.pool.query<{subject_type:'role'|'user';effect:'allow'|'deny'}>(`SELECT subject_type,effect
+      FROM action_permissions WHERE capability=$1 AND ((subject_type='user' AND subject_id=$2)
+        OR (subject_type='role' AND subject_id=$3))
+      ORDER BY CASE subject_type WHEN 'user' THEN 0 ELSE 1 END LIMIT 1`,[capability,user.id,user.role]);
+    const override=result.rows[0];if(override)return override.effect==='allow';
+    return roleActionDefaults[user.role].has(capability);
+  }
+
+  async assertCanPerform(user:AuthUser,capability:ActionCapability,message='Нет прав для выполнения действия'):Promise<void> {
+    if(!await this.canPerform(user,capability))throw new ForbiddenException(message);
+  }
+
+  async actionPermissions():Promise<{items:ActionPermission[]}> {
+    const result=await this.db.pool.query<ActionPermissionRow>(`SELECT id,subject_type,subject_id,capability,effect
+      FROM action_permissions ORDER BY subject_type,subject_id,capability`);
+    return actionPermissionsSchema.parse({items:result.rows.map(publicActionPermission)});
+  }
+
+  async putActionPermission(input:{subjectType:'role'|'user';subjectId:string;capability:ActionCapability;
+    effect:'allow'|'deny';reason:string},actorId:string):Promise<ActionPermission> {
+    const client=await this.db.pool.connect();
+    try{await client.query('BEGIN');await this.validateSubject(client,input.subjectType,input.subjectId);
+      const result=await client.query<ActionPermissionRow>(`INSERT INTO action_permissions
+        (id,subject_type,subject_id,capability,effect) VALUES ($1,$2,$3,$4,$5)
+        ON CONFLICT (subject_type,subject_id,capability) DO UPDATE SET effect=EXCLUDED.effect,updated_at=now()
+        RETURNING id,subject_type,subject_id,capability,effect`,
+      [randomUUID(),input.subjectType,input.subjectId,input.capability,input.effect]);
+      await client.query(`INSERT INTO access_audit_events(actor_id,event_type,subject_id,reason)
+        VALUES ($1,'action_permission_set',$2,$3)`,[actorId,`${input.subjectType}:${input.subjectId}:${input.capability}:${input.effect}`,input.reason]);
+      await client.query('COMMIT');return publicActionPermission(result.rows[0]!);
+    }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+  }
+
+  async deleteActionPermission(id:string,reason:string,actorId:string):Promise<void> {
+    const client=await this.db.pool.connect();
+    try{await client.query('BEGIN');const removed=await client.query<ActionPermissionRow>(
+      `DELETE FROM action_permissions WHERE id=$1 RETURNING id,subject_type,subject_id,capability,effect`,[id]);
+      if(!removed.rowCount)throw new NotFoundException('Правило действия не найдено');const permission=removed.rows[0]!;
+      await client.query(`INSERT INTO access_audit_events(actor_id,event_type,subject_id,reason)
+        VALUES ($1,'action_permission_deleted',$2,$3)`,[actorId,
+        `${permission.subject_type}:${permission.subject_id}:${permission.capability}:${permission.effect}`,reason]);
+      await client.query('COMMIT');
+    }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
   }
 
   async context(user: AuthUser): Promise<AccessContext> {

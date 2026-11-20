@@ -5,7 +5,7 @@ import { readFile,rm } from 'node:fs/promises';
 import { test } from 'node:test';
 import { NestFactory } from '@nestjs/core';
 import { EmployeeExportProcessor } from '@ttl-hr/background';
-import { employeeExportJobSchema,employeeExportJobsSchema } from '@ttl-hr/contracts';
+import { employeeExportCapabilitiesSchema,employeeExportJobSchema,employeeExportJobsSchema } from '@ttl-hr/contracts';
 import { Pool } from 'pg';
 import { AppModule } from '../app.module';
 import { getConfig } from '../config';
@@ -15,7 +15,8 @@ test('employee export requires reauth, stays encrypted, expires access and audit
     context.skip('Local PostgreSQL only');return;
   }
   const pool=new Pool({connectionString:config.databaseUrl});const user=randomUUID(),employee=randomUUID(),draft=randomUUID(),appointment=randomUUID();
-  const token=randomBytes(32).toString('hex'),key=`export-${randomUUID()}`,policy=randomUUID();let jobId:string|undefined,artifact:string|undefined;
+  const token=randomBytes(32).toString('hex'),key=`export-${randomUUID()}`,policy=randomUUID();
+  const roleCreateDeny=randomUUID(),userCreateAllow=randomUUID(),userDownloadDeny=randomUUID();let jobId:string|undefined,artifact:string|undefined;
   let app:Awaited<ReturnType<typeof NestFactory.create>>|undefined;
   try{
     await pool.query(`INSERT INTO users(id,email,display_name,role,password_hash,totp_secret_ciphertext)
@@ -38,6 +39,7 @@ test('employee export requires reauth, stays encrypted, expires access and audit
     await pool.query('UPDATE sessions SET reauthenticated_at=now() WHERE user_id=$1',[user]);
     const created=await create();assert.equal(created.status,201,await created.clone().text());
     const job=employeeExportJobSchema.parse(await created.json());jobId=job.id;
+    assert.equal(job.canDownload,true);
     const duplicate=await create();assert.equal(duplicate.status,201);assert.equal(employeeExportJobSchema.parse(await duplicate.json()).id,job.id);
     await new EmployeeExportProcessor(pool,config.privateDocumentRoot,config.piiKey).process(job.id);
     let ready=job;for(let attempt=0;attempt<30&&ready.status!=='ready';attempt++){
@@ -50,6 +52,21 @@ test('employee export requires reauth, stays encrypted, expires access and audit
     assert.equal(createHash('sha256').update(encrypted).digest('hex'),stored.rows[0]!.artifact_sha256);
     const download=await fetch(`${base}/${job.id}/content`,{headers:{Cookie:`ttl_hr_session=${token}`}});assert.equal(download.status,200);
     const csv=await download.text();assert.match(csv,/Экспортов Тест/);assert.match(csv,/Инженер по качеству/);assert.match(csv,new RegExp(job.id));
+    await pool.query(`INSERT INTO action_permissions(id,subject_type,subject_id,capability,effect)
+      VALUES ($1,'user',$2,'employee_export.download_own','deny')`,[userDownloadDeny,user]);
+    assert.equal((await fetch(`${base}/${job.id}/content`,{headers:{Cookie:`ttl_hr_session=${token}`}})).status,403);
+    await pool.query('DELETE FROM action_permissions WHERE id=$1',[userDownloadDeny]);
+    await pool.query(`INSERT INTO action_permissions(id,subject_type,subject_id,capability,effect)
+      VALUES ($1,'role','hr_specialist','employee_export.create','deny')`,[roleCreateDeny]);
+    const deniedCreate=await fetch(base,{method:'POST',headers,body:JSON.stringify({employeeStatus:'active',idempotencyKey:`deny-${randomUUID()}`})});
+    assert.equal(deniedCreate.status,403);
+    await pool.query(`INSERT INTO action_permissions(id,subject_type,subject_id,capability,effect)
+      VALUES ($1,'user',$2,'employee_export.create','allow')`,[userCreateAllow,user]);
+    const capabilities=employeeExportCapabilitiesSchema.parse(await (await fetch(`${base}/capabilities`,
+      {headers:{Cookie:`ttl_hr_session=${token}`}})).json());assert.equal(capabilities.create,true);
+    await pool.query('DELETE FROM action_permissions WHERE id=$1',[userCreateAllow]);
+    const inherited=employeeExportCapabilitiesSchema.parse(await (await fetch(`${base}/capabilities`,
+      {headers:{Cookie:`ttl_hr_session=${token}`}})).json());assert.equal(inherited.create,false);
     await pool.query(`INSERT INTO access_policies(id,subject_type,subject_id,category,effect,scope,unit_id)
       VALUES ($1,'user',$2,'work','deny','company','')`,[policy,user]);
     assert.equal((await fetch(`${base}/${job.id}/content`,{headers:{Cookie:`ttl_hr_session=${token}`}})).status,403);
@@ -58,6 +75,7 @@ test('employee export requires reauth, stays encrypted, expires access and audit
     assert.ok(['created','started','ready','downloaded','access_denied'].every((type)=>audit.rows.some((row)=>row.event_type===type)));
   }finally{
     await app?.close();if(artifact)await rm(artifact,{force:true});await pool.query('DELETE FROM access_policies WHERE id=$1',[policy]);
+    await pool.query('DELETE FROM action_permissions WHERE id=ANY($1::uuid[])',[[roleCreateDeny,userCreateAllow,userDownloadDeny]]);
     if(jobId){await pool.query('DELETE FROM export_audit_events WHERE job_id=$1',[jobId]);await pool.query('DELETE FROM outbox_messages WHERE aggregate_id=$1',[jobId]);
       await pool.query('DELETE FROM employee_export_jobs WHERE id=$1',[jobId]);}
     await pool.query('DELETE FROM appointments WHERE id=$1',[appointment]);await pool.query('DELETE FROM personnel_change_drafts WHERE id=$1',[draft]);

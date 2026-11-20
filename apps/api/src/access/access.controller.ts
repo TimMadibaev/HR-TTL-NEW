@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, Put, Query, Req,
-  ServiceUnavailableException, UseGuards, ForbiddenException } from '@nestjs/common';
-import { accessPolicySchema, deleteAccessPolicySchema, managerMappingSchema, putAccessPolicySchema,
-  putManagerMappingSchema } from '@ttl-hr/contracts';
+  UseGuards, ForbiddenException } from '@nestjs/common';
+import { accessPolicySchema,actionPermissionSchema,deleteAccessPolicySchema,managerMappingSchema,
+  putAccessPolicySchema,putActionPermissionSchema,putManagerMappingSchema } from '@ttl-hr/contracts';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service';
 import type { AuthenticatedRequest } from '../auth/session.guard';
@@ -9,17 +9,13 @@ import { SessionGuard } from '../auth/session.guard';
 import { getConfig } from '../config';
 import { AccessService } from './access.service';
 
-function localOnly(): void {
-  if (getConfig().appEnv !== 'local') throw new ServiceUnavailableException('Настройка доступа пока доступна только локально');
-}
-
 @Controller('access')
 @UseGuards(SessionGuard)
 export class AccessController {
   constructor(private readonly access: AccessService, private readonly auth: AuthService) {}
 
   private async requireAdmin(req: AuthenticatedRequest, mutation = false): Promise<void> {
-    localOnly(); this.access.assertAdmin(req.auth.user);
+    this.access.assertAdmin(req.auth.user);
     if (!mutation) return;
     if (req.headers.origin !== getConfig().appOrigin || !this.auth.verifyCsrf(req.auth.rawToken, req.headers['x-csrf-token'])) {
       throw new ForbiddenException('Недопустимый источник запроса');
@@ -35,6 +31,9 @@ export class AccessController {
 
   @Get('managers')
   async managers(@Req() req: AuthenticatedRequest) { await this.requireAdmin(req); return this.access.managers(); }
+
+  @Get('action-permissions')
+  async actionPermissions(@Req() req:AuthenticatedRequest){await this.requireAdmin(req);return this.access.actionPermissions();}
 
   @Get('effective')
   async effective(@Req() req: AuthenticatedRequest, @Query('userId') userId: string, @Query('employeeId') employeeId: string) {
@@ -59,6 +58,22 @@ export class AccessController {
     const parsed = deleteAccessPolicySchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException('Укажите причину удаления правила');
     await this.access.deletePolicy(id,parsed.data.reason,req.auth.user.id);
+  }
+
+  @Put('action-permissions')
+  async putActionPermission(@Req() req:AuthenticatedRequest,@Body() body:unknown){await this.requireAdmin(req,true);
+    const parsed=putActionPermissionSchema.safeParse(body);
+    if(!parsed.success)throw new BadRequestException('Проверьте право действия и причину');
+    return actionPermissionSchema.parse(await this.access.putActionPermission(parsed.data,req.auth.user.id));
+  }
+
+  @Delete('action-permissions/:id')
+  @HttpCode(204)
+  async deleteActionPermission(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:unknown):Promise<void>{
+    await this.requireAdmin(req,true);if(!z.uuid().safeParse(id).success)throw new BadRequestException('Неверное правило действия');
+    const parsed=deleteAccessPolicySchema.safeParse(body);
+    if(!parsed.success)throw new BadRequestException('Укажите причину удаления правила');
+    await this.access.deleteActionPermission(id,parsed.data.reason,req.auth.user.id);
   }
 
   @Put('managers/:nodeId')

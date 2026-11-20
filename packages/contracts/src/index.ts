@@ -208,6 +208,25 @@ export const managerMappingsSchema = z.object({ items: z.array(managerMappingSch
 export const putManagerMappingSchema = z.strictObject({ userId: z.uuid(), reason: z.string().trim().min(3).max(500) });
 export type AccessPolicy = z.infer<typeof accessPolicySchema>;
 
+export const actionCapabilitySchema=z.enum([
+  'employee_export.create','employee_export.list_own','employee_export.list_all',
+  'employee_export.download_own','employee_export.download_all',
+]);
+export type ActionCapability=z.infer<typeof actionCapabilitySchema>;
+export const actionPermissionSchema=z.object({
+  id:z.uuid(),subjectType:accessSubjectSchema,subjectId:z.string(),capability:actionCapabilitySchema,effect:accessEffectSchema,
+});
+export type ActionPermission=z.infer<typeof actionPermissionSchema>;
+export const actionPermissionsSchema=z.object({items:z.array(actionPermissionSchema)});
+export const putActionPermissionSchema=z.strictObject({
+  subjectType:accessSubjectSchema,subjectId:z.string().min(1),capability:actionCapabilitySchema,effect:accessEffectSchema,
+  reason:z.string().trim().min(3).max(500),
+});
+export const employeeExportCapabilitiesSchema=z.object({
+  create:z.boolean(),listOwn:z.boolean(),listAll:z.boolean(),downloadOwn:z.boolean(),downloadAll:z.boolean(),
+});
+export type EmployeeExportCapabilities=z.infer<typeof employeeExportCapabilitiesSchema>;
+
 export const draftStatusSchema = z.enum(['draft', 'pending_approval', 'approved', 'applied', 'rejected']);
 export const managerApprovalSchema = z.object({ userId: z.uuid(), displayName: z.string(),
   status: z.enum(['pending', 'approved', 'rejected']), reason: z.string().nullable() });
@@ -342,7 +361,7 @@ export const employeeExportJobSchema=z.object({
   id:z.uuid(),status:employeeExportStatusSchema,employeeStatus:employeeExportFilterSchema,
   createdByName:z.string().min(1),createdAt:z.iso.datetime(),startedAt:z.iso.datetime().nullable(),
   completedAt:z.iso.datetime().nullable(),expiresAt:z.iso.datetime().nullable(),rowCount:z.number().int().nonnegative(),
-  byteSize:z.number().int().nonnegative(),errorMessage:z.string().nullable(),
+  byteSize:z.number().int().nonnegative(),errorMessage:z.string().nullable(),canDownload:z.boolean(),
 });
 export const employeeExportJobsSchema=z.object({items:z.array(employeeExportJobSchema)});
 export type EmployeeExportStatus=z.infer<typeof employeeExportStatusSchema>;

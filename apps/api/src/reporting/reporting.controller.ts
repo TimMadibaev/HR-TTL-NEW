@@ -1,5 +1,6 @@
 import { BadRequestException,Body,Controller,ForbiddenException,Get,HttpCode,Param,Post,Req,Res,UseGuards } from '@nestjs/common';
-import { createEmployeeExportSchema,employeeExportJobSchema,employeeExportJobsSchema,type EmployeeExportJob } from '@ttl-hr/contracts';
+import { createEmployeeExportSchema,employeeExportCapabilitiesSchema,employeeExportJobSchema,employeeExportJobsSchema,
+  type EmployeeExportCapabilities,type EmployeeExportJob } from '@ttl-hr/contracts';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service';
@@ -26,6 +27,10 @@ export class ReportingController {
   @Get()
   async list(@Req() req:AuthenticatedRequest):Promise<{items:EmployeeExportJob[]}>{
     return employeeExportJobsSchema.parse(await this.reporting.list(req.auth.user));
+  }
+  @Get('capabilities')
+  async capabilities(@Req() req:AuthenticatedRequest):Promise<EmployeeExportCapabilities>{
+    return employeeExportCapabilitiesSchema.parse(await this.reporting.capabilities(req.auth.user));
   }
   @Get(':id/content')
   async download(@Param('id') id:string,@Req() req:AuthenticatedRequest,@Res() res:Response):Promise<void>{

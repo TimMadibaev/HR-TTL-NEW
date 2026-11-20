@@ -1,4 +1,5 @@
 import { ApiError } from './api';
+import type { ActionCapability,ActionPermission } from '@ttl-hr/contracts';
 
 export type DraftStatus = 'draft' | 'pending_approval' | 'approved' | 'applied' | 'rejected';
 export type ManagerApproval = { userId: string; displayName: string; status: 'pending' | 'approved' | 'rejected'; reason: string | null };
@@ -33,6 +34,7 @@ export type AccessPolicy = {
   unitId?: string | null;
 };
 export type ManagerMapping = { nodeId: string; userId: string; displayName: string };
+export type { ActionCapability,ActionPermission };
 
 export class WorkflowApiError extends ApiError {
   constructor(status: number, message: string, public readonly code?: string) { super(status, message); }
@@ -77,3 +79,8 @@ export const deleteAccessPolicy = (id: string, reason: string, csrf: string) => 
 export async function getManagerMappings(): Promise<ManagerMapping[]> { return (await call<{ items: ManagerMapping[] }>('/access/managers')).items; }
 export const putManagerMapping = (nodeId: string, userId: string, reason: string, csrf: string) => call<ManagerMapping>(`/access/managers/${encodeURIComponent(nodeId)}`, { method: 'PUT', body: JSON.stringify({ userId, reason }) }, csrf);
 export const getEffectiveAccess = (userId: string, employeeId: string) => call<{ work: boolean; personal: boolean; sensitive: boolean }>(`/access/effective?userId=${encodeURIComponent(userId)}&employeeId=${encodeURIComponent(employeeId)}`);
+export async function getActionPermissions():Promise<ActionPermission[]>{return (await call<{items:ActionPermission[]}>('/access/action-permissions')).items;}
+export const putActionPermission=(body:Omit<ActionPermission,'id'>&{reason:string},csrf:string)=>call<ActionPermission>(
+  '/access/action-permissions',{method:'PUT',body:JSON.stringify(body)},csrf);
+export const deleteActionPermission=(id:string,reason:string,csrf:string)=>call<void>(
+  `/access/action-permissions/${encodeURIComponent(id)}`,{method:'DELETE',body:JSON.stringify({reason})},csrf);
