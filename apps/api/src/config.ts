@@ -17,6 +17,8 @@ export interface AppConfig {
   privateDocumentRoot: string;
   clamdHost: string;
   clamdPort: number;
+  apiRateLimitRequests: number;
+  apiRateLimitWindowSeconds: number;
 }
 
 function required(name: string): string {
@@ -67,6 +69,14 @@ export function getConfig(): AppConfig {
   if (!/^[a-zA-Z0-9.-]+$/.test(clamdHost)) throw new Error('CLAMD_HOST must be a hostname or IP');
   const clamdPort=Number(process.env.CLAMD_PORT ?? '3310');
   if (!Number.isInteger(clamdPort) || clamdPort<1 || clamdPort>65535) throw new Error('CLAMD_PORT must be valid');
+  const apiRateLimitRequests=Number(process.env.API_RATE_LIMIT_REQUESTS ?? '600');
+  if (!Number.isInteger(apiRateLimitRequests) || apiRateLimitRequests<1 || apiRateLimitRequests>100000) {
+    throw new Error('API_RATE_LIMIT_REQUESTS must be between 1 and 100000');
+  }
+  const apiRateLimitWindowSeconds=Number(process.env.API_RATE_LIMIT_WINDOW_SECONDS ?? '60');
+  if (!Number.isInteger(apiRateLimitWindowSeconds) || apiRateLimitWindowSeconds<1 || apiRateLimitWindowSeconds>3600) {
+    throw new Error('API_RATE_LIMIT_WINDOW_SECONDS must be between 1 and 3600');
+  }
   return {
     appEnv,
     appOrigin,
@@ -80,5 +90,7 @@ export function getConfig(): AppConfig {
     privateDocumentRoot,
     clamdHost,
     clamdPort,
+    apiRateLimitRequests,
+    apiRateLimitWindowSeconds,
   };
 }

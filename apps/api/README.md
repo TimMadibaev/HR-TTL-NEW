@@ -59,6 +59,15 @@ Session inactivity timeout is 30 minutes and absolute lifetime is 12 hours.
 TOTP values are consumed once. Passwords use Argon2id; TOTP secrets are encrypted
 with AES-256-GCM. Only session token hashes are saved in PostgreSQL.
 
+All API routes except `/health` and CORS preflight are additionally protected by
+a shared PostgreSQL rate limit. The default is 600 requests per 60 seconds for
+one trusted client IP, HTTP method and normalized route. Configure it with
+`API_RATE_LIMIT_REQUESTS` and `API_RATE_LIMIT_WINDOW_SECONDS`. A blocked request
+returns 429 with `Retry-After` and `X-RateLimit-*` headers. The first block in
+each window is recorded in `api_rate_limit_audit_events`; raw session tokens and
+request bodies are never stored. `TRUSTED_PROXY_IPS` must contain only the actual
+reverse proxy addresses so a client cannot forge its source IP.
+
 ## Scope boundary
 
 The local database supports administrator, HR, director and manager roles,

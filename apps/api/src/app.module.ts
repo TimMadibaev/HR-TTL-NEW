@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { AuthController } from './auth/auth.controller';
 import { AuthService } from './auth/auth.service';
 import { SessionGuard } from './auth/session.guard';
@@ -29,6 +30,7 @@ import { StaffingController } from './staffing/staffing.controller';
 import { StaffingService } from './staffing/staffing.service';
 import { ReportingController } from './reporting/reporting.controller';
 import { ReportingService } from './reporting/reporting.service';
+import { ApiRateLimitGuard } from './security/api-rate-limit.guard';
 
 @Module({
   controllers: [AuthController, HealthController, OrganizationController, PeopleController, AccessController, ApprovalController,
@@ -36,6 +38,6 @@ import { ReportingService } from './reporting/reporting.service';
     PrintAgentController, NotificationsController, DashboardController, StaffingController, ReportingController],
   providers: [DatabaseService, AuthService, SessionGuard, PeopleService, AccessService, ApprovalService, DocumentsService,
     ContractsService, CredentialsService, PrintArtifactCleanupService, PrintAgentGuard, PrintAgentService, NotificationsService,
-    DashboardService, StaffingService, ReportingService],
+    DashboardService, StaffingService, ReportingService,{provide:APP_GUARD,useClass:ApiRateLimitGuard}],
 })
 export class AppModule {}
