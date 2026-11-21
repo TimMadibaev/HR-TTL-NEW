@@ -388,6 +388,30 @@ button:disabled { cursor: not-allowed; }
 .assignment-end-form textarea { resize: vertical; }
 .assignment-end-form > div { display: flex; grid-column: 1/-1; justify-content: flex-end; gap: 9px; }
 .assignment-transfer-form { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.appointment-history-panel { margin-top: 20px; overflow: clip; }
+.appointment-history-heading { display: flex; align-items: flex-start; gap: 14px; }
+.appointment-history-heading h2 { margin: 4px 0 7px; }
+.appointment-history-heading p { max-width: 720px; margin: 0; color: #475569; font-size: 13px; line-height: 1.55; }
+.appointment-history-title-icon { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 12px; background: #eff6ff; color: #1d4ed8; }
+.appointment-history-form { display: grid; grid-template-columns: minmax(200px,320px) max-content; align-items: end; gap: 12px; margin-top: 20px; padding: 16px; border: 1px solid #dbe3ee; border-radius: 12px; background: #f8fafc; }
+.appointment-history-form label { display: grid; gap: 7px; color: #334155; font-size: 12px; font-weight: 700; }
+.appointment-history-form input { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #64748b; border-radius: 10px; background: #fff; color: #0f172a; font: inherit; }
+.appointment-history-auto-height { overflow: clip; }
+.appointment-history-live { min-height: 62px; margin-top: 16px; }
+.appointment-history-result { display: grid; gap: 14px; }
+.appointment-history-summary { display: flex; flex-wrap: wrap; gap: 8px; }
+.appointment-history-summary span { display: inline-flex; align-items: baseline; gap: 5px; min-height: 35px; padding: 7px 11px; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; color: #475569; font-size: 12px; }
+.appointment-history-summary strong { color: #0f172a; font-size: 14px; }
+.appointment-history-list { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+.appointment-history-list li { display: grid; grid-template-columns: 36px minmax(0,1fr); gap: 11px; padding: 14px; border: 1px solid #e2e8f0; border-radius: 11px; background: #fff; }
+.appointment-history-list li > div { display: grid; gap: 4px; min-width: 0; }
+.appointment-history-list strong { font-size: 13px; overflow-wrap: anywhere; }
+.appointment-history-list span, .appointment-history-list small { color: #475569; font-size: 12px; line-height: 1.45; }
+.appointment-history-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: #eef2ff; color: #4338ca; }
+.appointment-history-empty { display: flex; align-items: flex-start; gap: 12px; padding: 17px; border: 1px dashed #cbd5e1; border-radius: 11px; background: #f8fafc; color: #475569; }
+.appointment-history-empty > svg { margin-top: 2px; color: #64748b; }
+.appointment-history-empty strong { color: #334155; font-size: 13px; }
+.appointment-history-empty p { margin: 4px 0 0; font-size: 12px; line-height: 1.5; }
 .hire-form { display: grid; gap: 20px; }
 .hire-fields, .appointment-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
 .hire-fields label, .appointment-fields label, .basis-label { display: grid; gap: 7px; color: #334155; font-size: 13px; font-weight: 600; }
@@ -411,6 +435,7 @@ button:disabled { cursor: not-allowed; }
 @media (max-width: 650px) { .assignment-list-item { grid-template-columns: 1fr; } .assignment-end-button { justify-self: start; margin-left: 44px; } .assignment-end-form { grid-template-columns: 1fr; } .assignment-end-form > div { align-items: stretch; flex-direction: column; } }
 @media (max-width: 650px) { .employee-heading, .employee-list-toolbar { align-items: stretch; flex-direction: column; } .employee-create { width: 100%; } .employee-row { gap: 10px; padding-inline: 12px; } .employee-row-meta { justify-items: start; text-align: left; } .employee-row-arrow { display: none; } .employee-card-header { align-items: start; } .employee-card-summary { display: grid; justify-items: start; } .employee-card-summary > span:not(.employee-status) + span:not(.employee-status)::before { content: none; } .hire-fields, .appointment-fields { grid-template-columns: 1fr; } .hire-actions { flex-direction: column-reverse; } .hire-actions > * { width: 100%; } }
 @media (max-width: 650px) { .employee-card-actions, .employee-card-actions .secondary-button { width: 100%; } .termination-panel { padding: 17px; } .termination-panel-heading { flex-direction: column; } .termination-panel-heading > .secondary-button, .termination-form-actions, .termination-form-actions > * { width: 100%; } .termination-form-actions { flex-direction: column; } }
+@media (max-width: 650px) { .appointment-history-panel { padding: 17px; } .appointment-history-form { grid-template-columns: 1fr; } .appointment-history-form .primary-button { width: 100%; } .appointment-history-summary { display: grid; grid-template-columns: 1fr; } .appointment-history-summary span { justify-content: space-between; border-radius: 10px; } }
 
 /* Approval queue and access settings */
 .approval-summary { display: flex; align-items: flex-start; gap: 13px; margin-bottom: 21px; padding: 15px 17px; border: 1px solid #bfdbfe; border-radius: 12px; background: #eff6ff; color: #1e3a8a; font-size: 13px; line-height: 1.55; }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import type { AuthUser, EmployeeDetail, EmployeeList, EndSecondaryDraftRequest, HireDraftRequest, HireDraftResponse,
+import type { AppointmentHistory, AuthUser, EmployeeDetail, EmployeeList, EndSecondaryDraftRequest, HireDraftRequest, HireDraftResponse,
   OrganizationNode, TerminateEmployeeDraftRequest, TransferPrimaryDraftRequest } from '@ttl-hr/contracts';
 import { DatabaseService } from '../database.service';
 import { AccessService } from '../access/access.service';
@@ -131,6 +131,35 @@ export class PeopleService {
       assignments: appointments.rows.map((a) => ({ id:a.id, kind:a.kind, positionId:a.position_id,
         positionName:a.position_name, fte:Number(a.fte), effectiveFrom:a.effective_from,
         effectiveTo:a.effective_to, status:a.status })) };
+  }
+
+  async appointmentHistory(id:string,date:string,user:AuthUser):Promise<AppointmentHistory> {
+    const employee=await this.db.pool.query<{status:EmployeeDetail['employee']['status']}>(
+      'SELECT status FROM employees WHERE id=$1',[id]);
+    if (!employee.rowCount) throw new NotFoundException('Сотрудник не найден');
+    const accessPositions=await this.db.pool.query<{position_id:string}>(`SELECT a.position_id FROM appointments a
+      JOIN personnel_change_drafts d ON d.id=a.draft_id WHERE a.employee_id=$1
+        AND (a.status='active' OR (a.status='planned' AND d.type='hire' AND d.status<>'rejected')
+          OR ($2::boolean AND a.status='ended'))`,[id,employee.rows[0]!.status==='terminated']);
+    const access=await this.access.context(user);
+    const managerScope=!(user.role==='department_manager' && employee.rows[0]!.status==='terminated');
+    if (!this.access.canView(access,'work',accessPositions.rows.map((row)=>row.position_id),false,managerScope)) {
+      throw new ForbiddenException('Нет доступа к карточке');
+    }
+    const result=await this.db.pool.query<{id:string;kind:'primary'|'secondary';position_id:string;
+      position_name:string;fte:string;effective_from:string;effective_to:string|null}>(`SELECT id,kind,position_id,
+        position_name,fte::text,effective_from::text,effective_to::text FROM appointments
+      WHERE employee_id=$1 AND status IN ('active','ended') AND effective_from<=$2::date
+        AND (effective_to IS NULL OR effective_to>=$2::date)
+      ORDER BY CASE kind WHEN 'primary' THEN 0 ELSE 1 END,effective_from DESC,id`,[id,date]);
+    const latestPrimary=result.rows.find((row)=>row.kind==='primary');
+    const visible=result.rows.filter((row)=>row.kind==='secondary' || row.id===latestPrimary?.id);
+    const items=visible.map((row)=>({id:row.id,kind:row.kind,positionId:row.position_id,
+      positionName:row.position_name,fte:Number(row.fte),effectiveFrom:row.effective_from,effectiveTo:row.effective_to}));
+    const totalFte=Math.round(items.reduce((sum,item)=>sum+item.fte,0)*100)/100;
+    return {employeeId:id,asOf:date,items,totalFte,
+      primaryCount:items.filter((item)=>item.kind==='primary').length,
+      secondaryCount:items.filter((item)=>item.kind==='secondary').length};
   }
 
   async createHireDraft(input: HireDraftRequest, userId: string): Promise<HireDraftResponse> {

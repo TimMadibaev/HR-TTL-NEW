@@ -17,6 +17,7 @@ import {
 import { EmployeeShell } from './employee-shell';
 import { EmployeeDocuments } from './employee-documents';
 import { EmployeeEmployment } from './employee-employment';
+import { EmployeeAppointmentHistory } from './employee-appointment-history';
 
 function formatDate(value:string):string {
   const [year,month,day]=value.split('-').map(Number);
@@ -190,6 +191,7 @@ function Card({id,session}:{id:string;session:AuthSession}) {
             {transferringId===assignment.id && <form className="assignment-end-form assignment-transfer-form" onSubmit={(event)=>void transferPrimary(event,assignment.id)}><p>Текущая должность сохранится до утверждения генеральным директором и наступления даты перевода.</p><label>Новая должность<select required value={transferPosition} onChange={(event)=>setTransferPosition(event.target.value)}><option value="">Выберите должность</option>{positionsList.filter((item)=>item.id!==assignment.positionId).map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Ставка<input required type="number" min="0.01" max="1" step="0.01" value={transferFte} onChange={(event)=>setTransferFte(event.target.value)} /></label><label>Дата перевода<input required type="date" min={assignment.effectiveFrom} value={transferDate} onChange={(event)=>setTransferDate(event.target.value)} /></label><label>Основание<textarea required minLength={3} maxLength={2000} rows={3} value={transferBasis} onChange={(event)=>setTransferBasis(event.target.value)} /></label>{positionsError && <p className="form-error" role="alert">{positionsError}</p>}<div><button className="primary-button" type="submit" disabled={busy||Boolean(positionsError)||!positionsList.length}>{busy?'Сохраняем…':'Создать проект'}</button><button className="secondary-button" type="button" disabled={busy} onClick={()=>setTransferringId(null)}>Отмена</button></div></form>}
             {closingId===assignment.id && <form className="assignment-end-form" onSubmit={(event)=>void endSecondary(event,assignment.id)}><p>Совмещение останется действующим до окончательного решения генерального директора.</p><label>Дата завершения<input required type="date" min={assignment.effectiveFrom} value={closingDate} onChange={(event)=>setClosingDate(event.target.value)} /></label><label>Основание<textarea required minLength={3} maxLength={2000} rows={3} value={closingBasis} onChange={(event)=>setClosingBasis(event.target.value)} /></label><div><button className="primary-button" type="submit" disabled={busy}>{busy?'Сохраняем…':'Создать проект'}</button><button className="secondary-button" type="button" disabled={busy} onClick={()=>setClosingId(null)}>Отмена</button></div></form>}
           </li>)}</ul>}</section></div>
+        <EmployeeAppointmentHistory employeeId={id} />
         <EmployeeDocuments employeeId={id} session={session} visible={record.visibility?.sensitive??false} />
         <EmployeeEmployment employeeId={id} employeeStatus={record.employee.status} session={session}
           onDraft={(draft)=>setCreatedDraft(draft)} />

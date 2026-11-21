@@ -48,6 +48,12 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     const created=await mutate('hr','/personnel-change-drafts','POST',draftInput);
     assert.equal(created.status,201);
     const {draftId,employeeId}=await created.json() as {draftId:string;employeeId:string};
+    assert.equal((await get('hr',`/employees/${employeeId}/appointments/as-of?date=2030-02-30`)).status,400);
+    const beforeHireHistory=await get('hr',`/employees/${employeeId}/appointments/as-of?date=2029-12-31`);
+    assert.equal(beforeHireHistory.status,200);
+    assert.deepEqual(await beforeHireHistory.json(),{
+      employeeId,asOf:'2029-12-31',items:[],totalFte:0,primaryCount:0,secondaryCount:0,
+    });
 
     const unassigned=await mutate('hr',`/personnel-change-drafts/${draftId}/submit`,'POST',{});
     assert.equal(unassigned.status,409);
@@ -124,6 +130,14 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     assert.equal(appliedBody.assignments[0]?.status,'active');
     const afterDue=await get('hr',`/employees/${employeeId}`);
     assert.equal(((await afterDue.json()) as {employee:{status:string}}).employee.status,'active');
+    const activeHistory=await get('hr',`/employees/${employeeId}/appointments/as-of?date=2030-01-15`);
+    const activeHistoryBody=await activeHistory.json() as {items:Array<{kind:string;positionId:string;fte:number}>;
+      totalFte:number;primaryCount:number;secondaryCount:number};
+    assert.equal(activeHistory.status,200);
+    assert.deepEqual(activeHistoryBody.items.map((item)=>[item.kind,item.positionId,item.fte]),[
+      ['primary','quality-engineer',1],['secondary','technical-docs-engineer',.5],
+    ]);
+    assert.deepEqual([activeHistoryBody.totalFte,activeHistoryBody.primaryCount,activeHistoryBody.secondaryCount],[1.5,1,1]);
 
     // Ending one secondary appointment follows the same route and leaves the primary appointment active.
     assert.equal((await mutate('admin','/access/managers/first-deputy','PUT',{
@@ -164,6 +178,10 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     const endEvents=await pool.query<{count:string}>(`SELECT count(*)::text AS count FROM personnel_audit_events
       WHERE draft_id=$1 AND event_type='secondary_end_applied'`,[endDraftId]);
     assert.equal(Number(endEvents.rows[0]?.count),1);
+    const endedHistory=await get('hr',`/employees/${employeeId}/appointments/as-of?date=2030-02-02`);
+    const endedHistoryBody=await endedHistory.json() as {items:Array<{kind:string;positionId:string}>;totalFte:number};
+    assert.deepEqual(endedHistoryBody.items.map((item)=>[item.kind,item.positionId]),[['primary','quality-engineer']]);
+    assert.equal(endedHistoryBody.totalFte,1);
 
     // A primary transfer keeps the current appointment active until the approved date.
     assert.equal((await mutate('manager',`/employees/${employeeId}/appointments/${primaryId}/transfer-drafts`,'POST',{
@@ -212,10 +230,15 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     const transferEvents=await pool.query<{count:string}>(`SELECT count(*)::text AS count FROM personnel_audit_events
       WHERE draft_id=$1 AND event_type='primary_transfer_applied'`,[transferDraftId]);
     assert.equal(Number(transferEvents.rows[0]?.count),1);
+    const transferDayHistory=await get('hr',`/employees/${employeeId}/appointments/as-of?date=2030-03-01`);
+    const transferDayBody=await transferDayHistory.json() as {items:Array<{kind:string;positionId:string}>;totalFte:number};
+    assert.deepEqual(transferDayBody.items.map((item)=>[item.kind,item.positionId]),[['primary','technical-director']]);
+    assert.equal(transferDayBody.totalFte,1);
 
     // A proposed destination never grants employee-card access, and a final rejection cancels the proposal.
     const transferredPrimaryId=transferredPrimaries.rows[1]!.id;
     assert.equal((await get('manager',`/employees/${employeeId}`)).status,403);
+    assert.equal((await get('manager',`/employees/${employeeId}/appointments/as-of?date=2030-03-01`)).status,403);
     const rejectedTransfer=await mutate('hr',
       `/employees/${employeeId}/appointments/${transferredPrimaryId}/transfer-drafts`,'POST',{
         positionId:'government-relations',fte:1,effectiveDate:'2030-04-01',basis:'Проект перевода для проверки отказа'});

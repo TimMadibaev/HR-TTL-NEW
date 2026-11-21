@@ -72,6 +72,16 @@ export const employeeDetailSchema = z.object({
 });
 export type EmployeeDetail = z.infer<typeof employeeDetailSchema>;
 
+export const appointmentHistoryItemSchema = appointmentSchema.pick({
+  id:true,kind:true,positionId:true,positionName:true,fte:true,effectiveFrom:true,effectiveTo:true,
+});
+export const appointmentHistorySchema = z.object({
+  employeeId:z.uuid(),asOf:z.iso.date(),items:z.array(appointmentHistoryItemSchema),
+  totalFte:z.number().min(0).max(2),primaryCount:z.number().int().nonnegative(),
+  secondaryCount:z.number().int().nonnegative(),
+});
+export type AppointmentHistory = z.infer<typeof appointmentHistorySchema>;
+
 export const contractTypeSchema = z.enum(['permanent','fixed_term']);
 export const contractStatusSchema = z.enum(['draft','active','ended','terminated']);
 export const laborContractSchema = z.object({

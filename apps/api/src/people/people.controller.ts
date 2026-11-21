@@ -1,8 +1,8 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Query, Req, ServiceUnavailableException, UseGuards } from '@nestjs/common';
-import { employeeDetailSchema, employeeListSchema, endSecondaryDraftRequestSchema, hireDraftRequestSchema,
+import { appointmentHistorySchema, employeeDetailSchema, employeeListSchema, endSecondaryDraftRequestSchema, hireDraftRequestSchema,
   transferPrimaryDraftRequestSchema,
   terminateEmployeeDraftRequestSchema,
-  hireDraftResponseSchema, type EmployeeDetail, type EmployeeList, type HireDraftResponse } from '@ttl-hr/contracts';
+  hireDraftResponseSchema, type AppointmentHistory, type EmployeeDetail, type EmployeeList, type HireDraftResponse } from '@ttl-hr/contracts';
 import { z } from 'zod';
 import type { AuthenticatedRequest } from '../auth/session.guard';
 import { SessionGuard } from '../auth/session.guard';
@@ -43,6 +43,15 @@ export class PeopleController {
     localOnly();
     if (!z.uuid().safeParse(id).success) throw new BadRequestException('Неверный идентификатор');
     return employeeDetailSchema.parse(await this.people.detail(id,req.auth.user));
+  }
+
+  @Get('employees/:id/appointments/as-of')
+  async appointmentHistory(@Req() req:AuthenticatedRequest,@Param('id') id:string,
+    @Query('date') date?:string):Promise<AppointmentHistory> {
+    localOnly();
+    if (!z.uuid().safeParse(id).success) throw new BadRequestException('Неверный идентификатор');
+    if (!date || !z.iso.date().safeParse(date).success) throw new BadRequestException('Укажите корректную дату');
+    return appointmentHistorySchema.parse(await this.people.appointmentHistory(id,date,req.auth.user));
   }
 
   @Post('personnel-change-drafts')

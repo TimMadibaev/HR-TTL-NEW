@@ -1,9 +1,11 @@
 import { ApiError } from './api';
-import { employeeDetailSchema, employeeListSchema, hireDraftResponseSchema, type EmployeeDetail, type EmployeeList,
+import { appointmentHistorySchema, employeeDetailSchema, employeeListSchema, hireDraftResponseSchema,
+  type AppointmentHistory, type EmployeeDetail, type EmployeeList,
   type EndSecondaryDraftRequest, type HireDraftRequest, type TerminateEmployeeDraftRequest,
   type TransferPrimaryDraftRequest } from '@ttl-hr/contracts';
 
 export type { EmployeeDetail } from '@ttl-hr/contracts';
+export type { AppointmentHistory } from '@ttl-hr/contracts';
 export type HireDraftInput = HireDraftRequest;
 
 export function peakFte(assignments: Array<{ fte: number; effectiveFrom: string; effectiveTo?: string | null }>): number {
@@ -27,6 +29,10 @@ export async function getEmployees(limit = 50, offset = 0): Promise<EmployeeList
 }
 export async function getEmployee(id: string): Promise<EmployeeDetail> {
   return employeeDetailSchema.parse(await get<unknown>(`/employees/${encodeURIComponent(id)}`));
+}
+export async function getAppointmentHistory(id:string,date:string):Promise<AppointmentHistory> {
+  return appointmentHistorySchema.parse(await get<unknown>(
+    `/employees/${encodeURIComponent(id)}/appointments/as-of?date=${encodeURIComponent(date)}`));
 }
 
 export async function createHireDraft(input: HireDraftInput, csrfToken: string): Promise<{ draftId: string; employeeId: string; status: 'draft' }> {
