@@ -13,6 +13,13 @@ export class PrintAgentController {
   @Get('next')
   async next(@Req() req:PrintAgentRequest):Promise<unknown> { return this.service.next(req.printAgent.id); }
 
+  @Post(':id/rendering')
+  @HttpCode(200)
+  async rendering(@Param('id') id:string,@Req() req:PrintAgentRequest):Promise<unknown> {
+    if (!z.uuid().safeParse(id).success) throw new BadRequestException('Неверный идентификатор задания');
+    return this.service.beginRendering(id,req.printAgent.id);
+  }
+
   @Post(':id/result')
   @HttpCode(200)
   @UseInterceptors(FileFieldsInterceptor([{name:'metadata',maxCount:1},{name:'pdf',maxCount:1}],{

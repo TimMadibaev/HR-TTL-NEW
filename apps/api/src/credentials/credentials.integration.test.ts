@@ -82,6 +82,10 @@ test('contract approval, ID card, InDesign print result and termination cascade 
     const next=await fetch(`${base}/print-agent/jobs/next`,{headers:agentHeaders});assert.equal(next.status,200,await next.clone().text());
     const nextBody=await next.json() as {job:{id:string;fields:Record<string,string>}};assert.equal(nextBody.job.id,job.id);
     assert.equal(nextBody.job.fields['ttl.tg.full_name'],'Санҷиш Чопгар');
+    const rendering=await fetch(`${base}/print-agent/jobs/${job.id}/rendering`,{method:'POST',headers:agentHeaders});
+    assert.equal(rendering.status,200,await rendering.clone().text());
+    assert.equal(((await rendering.json()) as {status:string}).status,'rendering');
+    assert.equal((await pool.query<{status:string}>('SELECT status FROM credential_print_jobs WHERE id=$1',[job.id])).rows[0]!.status,'rendering');
     const pdf=Buffer.from('%PDF-1.7\nTTL TEST\n%%EOF','ascii');const resultForm=new FormData();
     resultForm.append('metadata',new Blob([JSON.stringify({job_id:job.id,status:'pdf_ready',agent_version:'test',
       completed_at:new Date().toISOString(),pdf_sha256:createHash('sha256').update(pdf).digest('hex'),pdf_bytes:pdf.length})],
@@ -102,6 +106,17 @@ test('contract approval, ID card, InDesign print result and termination cascade 
     assert.equal(await app.get(PrintArtifactCleanupService).cleanupExpired(),1);
     assert.equal((await get('hr',`/credential-print-jobs/${job.id}/pdf`)).status,404);
     assert.equal((await pool.query<{pdf_path:string|null}>('SELECT pdf_path FROM credential_print_jobs WHERE id=$1',[job.id])).rows[0]!.pdf_path,null);
+
+    const invalidatedResponse=await mutate('hr','/credential-print-jobs',{cardId:card.id,templateId,copies:1,
+      idempotencyKey:`job-${randomUUID()}`});const invalidatedJob=(await invalidatedResponse.json()) as {id:string};
+    const invalidatedNext=await fetch(`${base}/print-agent/jobs/next`,{headers:agentHeaders});
+    assert.equal(invalidatedNext.status,200,await invalidatedNext.clone().text());
+    assert.equal(((await invalidatedNext.json()) as {job:{id:string}}).job.id,invalidatedJob.id);
+    await pool.query("UPDATE employee_id_cards SET status='revoked',revoked_at=now(),revoke_reason='Проверка handshake' WHERE id=$1",[card.id]);
+    const blockedRendering=await fetch(`${base}/print-agent/jobs/${invalidatedJob.id}/rendering`,{method:'POST',headers:agentHeaders});
+    assert.equal(blockedRendering.status,409,await blockedRendering.clone().text());
+    assert.equal((await pool.query<{status:string}>('SELECT status FROM credential_print_jobs WHERE id=$1',[invalidatedJob.id])).rows[0]!.status,'cancelled');
+    await pool.query("UPDATE employee_id_cards SET status='published',revoked_at=NULL,revoke_reason=NULL WHERE id=$1",[card.id]);
 
     const rejectedResponse=await mutate('hr','/credential-print-jobs',{cardId:card.id,templateId,copies:2,
       idempotencyKey:`job-${randomUUID()}`});const rejectedJob=(await rejectedResponse.json()) as {id:string};

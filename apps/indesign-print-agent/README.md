@@ -26,15 +26,19 @@
    `certutil -hashfile template.indd SHA256` и заполнить manifest.
 4. Создать отдельный слой `TTL HR Dynamic` поверх исходного дизайна. Для
    удостоверения из `ID.indd` используются разные labels русской и таджикской
-   панели: `ttl.ru.employee_code`, `ttl.ru.full_name`, `ttl.ru.position`,
-   `ttl.ru.issue_date`, `ttl.ru.valid_until`, `ttl.ru.qr_url` и такие же
-   поля с префиксом `ttl.tg`. Для фотографии используются
-   `ttl.ru.photo` и `ttl.tg.photo`.
+   панели: `ttl.ru.employee_code`, `ttl.ru.full_name`, `ttl.ru.department`,
+   `ttl.ru.position`, `ttl.ru.issue_date`, `ttl.ru.valid_until` и такие же
+   поля с префиксом `ttl.tg`. Для фотографии используются `ttl.ru.photo` и
+   `ttl.tg.photo`. Метки `ttl.ru.qr_url` и `ttl.tg.qr_url` ставятся на
+   graphic frames: агент сам создаёт внутри них QR-коды same-origin URL.
 5. Placeholder'ы старого шаблона (`{{id}}`, `{{last_name}}` и др.) не
    являются интеграционным контрактом: в approved production-копии они
    удаляются либо скрываются под editable динамическим слоем.
 6. Открыть JSX в InDesign и запустить. Один запуск забирает ровно одно
-   задание, создаёт PDF, проверяет его сигнатуру и возвращает результат API.
+   задание, локально проверяет approved шаблон, запрашивает у API финальное
+   разрешение на рендеринг, создаёт PDF, проверяет его сигнатуру и возвращает
+   результат API. Временная копия шаблона, фото, JSON и PDF удаляются после
+   завершения попытки; исходный approved шаблон не изменяется.
 
 ## Ограничения безопасности
 

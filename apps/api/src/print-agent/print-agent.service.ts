@@ -50,6 +50,43 @@ export class PrintAgentService {
     } catch(error) {await client.query('ROLLBACK');throw error;} finally {client.release();}
   }
 
+  async beginRendering(jobId:string,agentId:string):Promise<{accepted:true;status:'rendering'}> {
+    const client=await this.db.pool.connect();let rejection:string|null=null;
+    try {await client.query('BEGIN');
+      const locked=await client.query<{status:string;claimed_by:string|null;card_id:string;card_valid:boolean;
+        template_status:string|null;registered_sha256:string|null;template_sha256:string}>(`SELECT
+          j.status,j.claimed_by,j.card_id,
+          (c.status='published' AND c.valid_until>=(now() AT TIME ZONE 'Asia/Dushanbe')::date) card_valid,
+          t.status template_status,
+          t.sha256 registered_sha256,j.template_sha256
+        FROM credential_print_jobs j
+        JOIN employee_id_cards c ON c.id=j.card_id
+        LEFT JOIN credential_templates t ON t.id=j.template_id
+        WHERE j.id=$1 FOR UPDATE OF j`,[jobId]);
+      if (!locked.rowCount) throw new NotFoundException('Задание печати не найдено');const current=locked.rows[0]!;
+      if (current.claimed_by!==agentId || !['claimed','rendering'].includes(current.status)) {
+        throw new ConflictException('Задание не закреплено за этим агентом');
+      }
+      if (current.status==='rendering') {await client.query('COMMIT');return {accepted:true,status:'rendering'};}
+      if (!current.card_valid) rejection='CREDENTIAL_INVALID';
+      else if (current.template_status!=='approved' || current.registered_sha256!==current.template_sha256) rejection='TEMPLATE_INVALID';
+      if (rejection) {
+        await client.query("UPDATE credential_print_jobs SET status='cancelled',error_code=$2,updated_at=now() WHERE id=$1",
+          [jobId,rejection]);
+        await client.query(`INSERT INTO credential_audit_events (card_id,job_id,agent_id,event_type,reason)
+          VALUES ($1,$2,$3,'job_cancelled',$4)`,[current.card_id,jobId,agentId,rejection]);
+      } else {
+        await client.query("UPDATE credential_print_jobs SET status='rendering',updated_at=now() WHERE id=$1",[jobId]);
+        await client.query(`INSERT INTO credential_audit_events (card_id,job_id,agent_id,event_type)
+          VALUES ($1,$2,$3,'job_rendering')`,[current.card_id,jobId,agentId]);
+      }
+      await client.query('COMMIT');
+    } catch(error) {await client.query('ROLLBACK');throw error;} finally {client.release();}
+    if (rejection) throw new ConflictException(rejection==='CREDENTIAL_INVALID'
+      ?'Удостоверение стало недействительным до начала рендеринга':'Утверждённый шаблон изменён или отозван');
+    return {accepted:true,status:'rendering'};
+  }
+
   async result(jobId:string,agentId:string,metadata:ResultMetadata,pdf?:Buffer):Promise<{accepted:true;status:string}> {
     if (metadata.job_id!==jobId) throw new BadRequestException('Идентификатор результата не совпадает с заданием');
     if (metadata.status==='pdf_ready' && (!pdf || !metadata.pdf_sha256 || !metadata.pdf_bytes)) {

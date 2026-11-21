@@ -1,6 +1,6 @@
 /*
  * TTL HR InDesign Print Agent
- * Version: 1.1.0
+ * Version: 1.2.0
  *
  * Runs one server-assigned credential-print job in Adobe InDesign on Windows.
  * It intentionally has no HR database credentials, no employee filters and no
@@ -9,7 +9,7 @@
 
 #target "InDesign"
 
-var TTL_AGENT_VERSION = "1.1.0";
+var TTL_AGENT_VERSION = "1.2.0";
 var TTL_CONFIG_PATH = "C:/ProgramData/TTL-HR-Print/agent.config.json";
 var TTL_MAX_FIELD_LENGTH = 240;
 
@@ -80,9 +80,13 @@ function commandQuote(value) {
 }
 
 function runCommand(command) {
-    var output = system.callSystem(command);
+    var ok = "__TTL_COMMAND_OK__";
+    var failed = "__TTL_COMMAND_FAILED__";
+    var output = system.callSystem(command + " 2>&1 && echo " + ok + " || echo " + failed);
     if (typeof output !== "string") die("Windows command did not return output.");
-    return output;
+    if (output.indexOf(failed) !== -1) die("External command failed. Check the local agent log and network configuration.");
+    if (output.indexOf(ok) === -1) die("External command finished without a verifiable status.");
+    return output.replace(ok, "");
 }
 
 function hashSha256(file) {
@@ -123,8 +127,17 @@ function curlBase(cfg) {
 
 function curlGet(cfg, url, outputFile) {
     safeHttpsUrl(url, "request URL");
-    var result = runCommand(curlBase(cfg) + " -o " + commandQuote(outputFile.fsName) + " " + commandQuote(url));
-    if (!outputFile.exists) die("HTTPS request did not create response file. " + result);
+    if (outputFile.exists && !outputFile.remove()) die("Cannot replace HTTPS response file.");
+    runCommand(curlBase(cfg) + " -o " + commandQuote(outputFile.fsName) + " " + commandQuote(url));
+    if (!outputFile.exists) die("HTTPS request did not create response file.");
+}
+
+function curlPostEmpty(cfg, url, outputFile) {
+    safeHttpsUrl(url, "request URL");
+    if (outputFile.exists && !outputFile.remove()) die("Cannot replace HTTPS response file.");
+    runCommand(curlBase(cfg) + " -X POST -H " + commandQuote("Content-Length: 0") +
+        " -o " + commandQuote(outputFile.fsName) + " " + commandQuote(url));
+    if (!outputFile.exists) die("HTTPS request did not create response file.");
 }
 
 function curlUploadResult(cfg, url, metadataFile, pdfFile) {
@@ -186,9 +199,24 @@ function validateJob(raw) {
 
 function fetchNextJob(cfg, folder) {
     var response = new File(folder.fsName + "/next-job.json");
-    curlGet(cfg, cfg.api_base_url + "/api/v1/print-agent/jobs/next", response);
-    if (response.length === 0) return null;
-    return validateJob(parseJson(readUtf8(response), "next job response"));
+    try {
+        curlGet(cfg, cfg.api_base_url + "/api/v1/print-agent/jobs/next", response);
+        if (response.length === 0) return null;
+        return validateJob(parseJson(readUtf8(response), "next job response"));
+    } finally {
+        if (response.exists) response.remove();
+    }
+}
+
+function beginRendering(cfg, job, folder) {
+    var response = new File(folder.fsName + "/rendering.json");
+    try {
+        curlPostEmpty(cfg, cfg.api_base_url + "/api/v1/print-agent/jobs/" + job.id + "/rendering", response);
+        var body = parseJson(readUtf8(response), "rendering response");
+        if (!body || body.accepted !== true || body.status !== "rendering") die("API did not authorize rendering.");
+    } finally {
+        if (response.exists) response.remove();
+    }
 }
 
 function downloadPhoto(cfg, job, folder) {
@@ -209,6 +237,16 @@ function copyFile(source, target) {
     if (!source.copy(target.fsName)) die("Cannot copy template into isolated job workspace.");
 }
 
+function removeTree(folder) {
+    if (!folder || !folder.exists) return;
+    var entries = folder.getFiles();
+    for (var index = 0; index < entries.length; index++) {
+        if (entries[index] instanceof Folder) removeTree(entries[index]);
+        else if (!entries[index].remove()) die("Cannot remove temporary agent file.");
+    }
+    if (!folder.remove()) die("Cannot remove temporary agent workspace.");
+}
+
 function findByLabel(document, label) {
     var matches = [];
     var items = document.allPageItems;
@@ -224,6 +262,19 @@ function replaceTextFrames(document, label, value) {
     for (var index = 0; index < matches.length; index++) {
         try { matches[index].contents = value; }
         catch (error) { die("Cannot fill " + label + ": " + error.message); }
+    }
+}
+
+function placeQrCode(cfg, document, label, value) {
+    var url = safeHttpsUrl(value, label);
+    if (!sameApiOrigin(cfg, url)) die("QR URL must belong to the HR API origin.");
+    var matches = findByLabel(document, label);
+    if (matches.length === 0) die("Template has no QR frame labelled " + label + ".");
+    for (var index = 0; index < matches.length; index++) {
+        try {
+            while (matches[index].graphics.length > 0) matches[index].graphics[0].remove();
+            matches[index].createHyperlinkQRCode(url);
+        } catch (error) { die("Cannot create QR code in " + label + ": " + error.message); }
     }
 }
 
@@ -264,10 +315,14 @@ function renderJob(cfg, job, template, folder, photo) {
     var indd = new File(folder.fsName + "/credential.indd");
     var pdf = new File(folder.fsName + "/credential.pdf");
     copyFile(template.file, indd);
+    if (pdf.exists && !pdf.remove()) die("Cannot replace stale PDF in job workspace.");
     var document = null;
     try {
         document = app.open(indd);
-        for (var field in job.fields) if (own(job.fields, field)) replaceTextFrames(document, field, job.fields[field]);
+        for (var field in job.fields) if (own(job.fields, field)) {
+            if (/\.qr_url$/.test(field)) placeQrCode(cfg, document, field, job.fields[field]);
+            else replaceTextFrames(document, field, job.fields[field]);
+        }
         placePhoto(document, photo, template.entry.photo_labels);
         assertPreflight(document, template.entry.required_labels);
         var preset = app.pdfExportPresets.itemByName(String(template.entry.pdf_preset));
@@ -299,9 +354,12 @@ function main() {
     var pollFolder = ensureFolder(new Folder(cfg.workspace_root.fsName + "/poll"));
     var job = fetchNextJob(cfg, pollFolder);
     if (!job) { alert("TTL HR Print Agent: no queued jobs."); return; }
-    var jobFolder = ensureFolder(new Folder(cfg.workspace_root.fsName + "/job-" + job.id));
+    var jobFolder = new Folder(cfg.workspace_root.fsName + "/job-" + job.id);
+    if (jobFolder.exists) removeTree(jobFolder);
+    ensureFolder(jobFolder);
     try {
         var template = resolveTemplate(cfg, loadManifest(cfg), job);
+        beginRendering(cfg, job, jobFolder);
         var photo = downloadPhoto(cfg, job, jobFolder);
         var pdf = renderJob(cfg, job, template, jobFolder, photo);
         postResult(cfg, job, jobFolder, "pdf_ready", pdf, null);
@@ -309,6 +367,10 @@ function main() {
     } catch (error) {
         try { postResult(cfg, job, jobFolder, "failed", null, error.message); } catch (reportError) {}
         alert("TTL HR Print Agent failed for job " + job.id + ":\n" + error.message);
+    } finally {
+        try { removeTree(jobFolder); } catch (cleanupError) {
+            alert("TTL HR Print Agent: temporary workspace cleanup failed for job " + job.id + ".");
+        }
     }
 }
 
