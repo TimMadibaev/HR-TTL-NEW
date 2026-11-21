@@ -1,6 +1,6 @@
 /*
  * TTL HR InDesign Print Agent
- * Version: 1.2.0
+ * Version: 1.8.2
  *
  * Runs one server-assigned credential-print job in Adobe InDesign on Windows.
  * It intentionally has no HR database credentials, no employee filters and no
@@ -9,11 +9,27 @@
 
 #target "InDesign"
 
-var TTL_AGENT_VERSION = "1.2.0";
-var TTL_CONFIG_PATH = "C:/ProgramData/TTL-HR-Print/agent.config.json";
+var TTL_AGENT_VERSION = "1.8.2";
+var TTL_CONFIG_PATH = scriptArgument("ttl_config_path") || "C:/ProgramData/TTL-HR-Print/agent.config.json";
 var TTL_MAX_FIELD_LENGTH = 240;
 
 function die(message) { throw new Error("TTL HR Print Agent: " + message); }
+function scriptArgument(name) {
+    try { return trim(app.scriptArgs.getValue(name)); }
+    catch (ignore) { return ""; }
+}
+function notify(message) {
+    if (scriptArgument("ttl_silent") !== "1") alert(message);
+}
+function writeResult(status, message) {
+    var path = scriptArgument("ttl_result_path");
+    if (!path) return;
+    var file = new File(path);
+    file.encoding = "UTF-8";
+    if (!file.open("w")) return;
+    file.write(status + "\n" + message);
+    file.close();
+}
 function own(object, key) { return Object.prototype.hasOwnProperty.call(object, key); }
 function trim(value) { return String(value || "").replace(/^\s+|\s+$/g, ""); }
 function pad2(value) { return value < 10 ? "0" + value : String(value); }
@@ -39,15 +55,137 @@ function writeUtf8(file, text) {
     file.close();
 }
 
+function parseJsonFallback(text) {
+    var position = 0;
+    function invalid(message) { throw new Error(message + " at character " + position); }
+    function whitespace() { while (position < text.length && /[\u0009\u000A\u000D\u0020]/.test(text.charAt(position))) position++; }
+    function stringValue() {
+        var result = "";
+        if (text.charAt(position++) !== '"') invalid("Expected string");
+        while (position < text.length) {
+            var character = text.charAt(position++);
+            if (character === '"') return result;
+            if (character === "\\") {
+                if (position >= text.length) invalid("Unterminated escape");
+                var escaped = text.charAt(position++);
+                if (escaped === '"' || escaped === "\\" || escaped === "/") result += escaped;
+                else if (escaped === "b") result += "\b";
+                else if (escaped === "f") result += "\f";
+                else if (escaped === "n") result += "\n";
+                else if (escaped === "r") result += "\r";
+                else if (escaped === "t") result += "\t";
+                else if (escaped === "u") {
+                    var hex = text.substr(position, 4);
+                    if (!/^[0-9A-Fa-f]{4}$/.test(hex)) invalid("Invalid Unicode escape");
+                    result += String.fromCharCode(parseInt(hex, 16));
+                    position += 4;
+                } else invalid("Invalid escape");
+            } else {
+                if (character.charCodeAt(0) < 32) invalid("Control character in string");
+                result += character;
+            }
+        }
+        invalid("Unterminated string");
+    }
+    function numberValue() {
+        var match = text.substring(position).match(/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/);
+        if (!match) invalid("Invalid number");
+        position += match[0].length;
+        var number = Number(match[0]);
+        if (!isFinite(number)) invalid("Number is not finite");
+        return number;
+    }
+    function arrayValue() {
+        var result = [];
+        position++;
+        whitespace();
+        if (text.charAt(position) === "]") { position++; return result; }
+        while (position < text.length) {
+            result.push(value());
+            whitespace();
+            var separator = text.charAt(position++);
+            if (separator === "]") return result;
+            if (separator !== ",") invalid("Expected comma in array");
+            whitespace();
+        }
+        invalid("Unterminated array");
+    }
+    function objectValue() {
+        var result = {};
+        var keys = {};
+        position++;
+        whitespace();
+        if (text.charAt(position) === "}") { position++; return result; }
+        while (position < text.length) {
+            if (text.charAt(position) !== '"') invalid("Expected object key");
+            var key = stringValue();
+            if (own(keys, key)) invalid("Duplicate object key");
+            keys[key] = true;
+            whitespace();
+            if (text.charAt(position++) !== ":") invalid("Expected colon");
+            whitespace();
+            result[key] = value();
+            whitespace();
+            var separator = text.charAt(position++);
+            if (separator === "}") return result;
+            if (separator !== ",") invalid("Expected comma in object");
+            whitespace();
+        }
+        invalid("Unterminated object");
+    }
+    function value() {
+        whitespace();
+        var character = text.charAt(position);
+        if (character === '"') return stringValue();
+        if (character === "{") return objectValue();
+        if (character === "[") return arrayValue();
+        if (character === "-" || /[0-9]/.test(character)) return numberValue();
+        if (text.substr(position, 4) === "true") { position += 4; return true; }
+        if (text.substr(position, 5) === "false") { position += 5; return false; }
+        if (text.substr(position, 4) === "null") { position += 4; return null; }
+        invalid("Unexpected token");
+    }
+    var parsed = value();
+    whitespace();
+    if (position !== text.length) invalid("Trailing content");
+    return parsed;
+}
+
+function quoteJson(value) {
+    return '"' + String(value).replace(/["\\\u0000-\u001F]/g, function (character) {
+        var escapes = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\f": "\\f", "\n": "\\n", "\r": "\\r", "\t": "\\t"};
+        if (own(escapes, character)) return escapes[character];
+        return "\\u" + ("0000" + character.charCodeAt(0).toString(16)).slice(-4);
+    }) + '"';
+}
+
+function stringifyJsonFallback(value, stack) {
+    if (value === null) return "null";
+    if (typeof value === "string") return quoteJson(value);
+    if (typeof value === "number") { if (!isFinite(value)) die("Cannot serialize a non-finite number."); return String(value); }
+    if (typeof value === "boolean") return value ? "true" : "false";
+    if (typeof value !== "object") die("Cannot serialize unsupported JSON value.");
+    stack = stack || [];
+    for (var stackIndex = 0; stackIndex < stack.length; stackIndex++) if (stack[stackIndex] === value) die("Cannot serialize cyclic JSON.");
+    stack.push(value);
+    var parts = [];
+    if (value instanceof Array) {
+        for (var arrayIndex = 0; arrayIndex < value.length; arrayIndex++) parts.push(stringifyJsonFallback(value[arrayIndex], stack));
+        stack.pop();
+        return "[" + parts.join(",") + "]";
+    }
+    for (var key in value) if (own(value, key)) parts.push(quoteJson(key) + ":" + stringifyJsonFallback(value[key], stack));
+    stack.pop();
+    return "{" + parts.join(",") + "}";
+}
+
 function parseJson(text, label) {
-    if (typeof JSON === "undefined" || !JSON.parse) die("JSON support is required by this InDesign version.");
-    try { return JSON.parse(text); }
+    try { return typeof JSON !== "undefined" && JSON.parse ? JSON.parse(text) : parseJsonFallback(text); }
     catch (error) { die("Invalid JSON in " + label + ": " + error.message); }
 }
 
 function toJson(value) {
-    if (typeof JSON === "undefined" || !JSON.stringify) die("JSON support is required by this InDesign version.");
-    return JSON.stringify(value);
+    return typeof JSON !== "undefined" && JSON.stringify ? JSON.stringify(value) : stringifyJsonFallback(value, []);
 }
 
 function ensureFolder(folder) {
@@ -63,7 +201,7 @@ function safeId(value, label) {
 
 function safeHttpsUrl(value, label) {
     value = trim(value);
-    if (!/^https:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?:\/[^\s]*)?$/.test(value)) die(label + " must be an HTTPS URL.");
+    if (!/^https:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?:\/[^\s"'`<>|^]*)?$/.test(value)) die(label + " must be a safe HTTPS URL.");
     return value;
 }
 
@@ -76,13 +214,44 @@ function absoluteFile(value, label) {
 }
 
 function commandQuote(value) {
-    return '"' + String(value).replace(/"/g, '""') + '"';
+    value = String(value);
+    if (/["\r\n\u0000]/.test(value)) die("Unsafe Windows command argument.");
+    return '"' + value + '"';
+}
+
+function vbString(value) { return '"' + String(value).replace(/"/g, '""') + '"'; }
+
+function runCommandViaVisualBasic(command, ok, failed) {
+    var nonce = String(new Date().getTime()) + "-" + String(Math.floor(Math.random() * 1000000));
+    var commandFile = new File(Folder.temp.fsName + "/ttl-hr-command-" + nonce + ".cmd");
+    var outputFile = new File(Folder.temp.fsName + "/ttl-hr-command-" + nonce + ".log");
+    try {
+        var batch = "@echo off\r\n(" + "\r\n" + command + "\r\n" +
+            "if errorlevel 1 (echo " + failed + ") else (echo " + ok + ")\r\n" +
+            ") > " + commandQuote(outputFile.fsName) + " 2>&1\r\n";
+        writeUtf8(commandFile, batch);
+        var invocation = commandQuote(commandFile.fsName);
+        var visualBasic = "CreateObject(\"WScript.Shell\").Run " + vbString(invocation) + ", 0, True";
+        app.doScript(visualBasic, ScriptLanguage.VISUAL_BASIC);
+        if (!outputFile.exists) die("Windows command did not create its result file.");
+        outputFile.encoding = "BINARY";
+        if (!outputFile.open("r")) die("Cannot read Windows command result.");
+        var output = outputFile.read();
+        outputFile.close();
+        return output;
+    } finally {
+        if (commandFile.exists) commandFile.remove();
+        if (outputFile.exists) outputFile.remove();
+    }
 }
 
 function runCommand(command) {
     var ok = "__TTL_COMMAND_OK__";
     var failed = "__TTL_COMMAND_FAILED__";
-    var output = system.callSystem(command + " 2>&1 && echo " + ok + " || echo " + failed);
+    var output;
+    if (typeof system !== "undefined" && system.callSystem) {
+        output = system.callSystem(command + " 2>&1 && echo " + ok + " || echo " + failed);
+    } else output = runCommandViaVisualBasic(command, ok, failed);
     if (typeof output !== "string") die("Windows command did not return output.");
     if (output.indexOf(failed) !== -1) die("External command failed. Check the local agent log and network configuration.");
     if (output.indexOf(ok) === -1) die("External command finished without a verifiable status.");
@@ -91,7 +260,7 @@ function runCommand(command) {
 
 function hashSha256(file) {
     var output = runCommand("certutil -hashfile " + commandQuote(file.fsName) + " SHA256");
-    var match = output.match(/(?:[A-Fa-f0-9]{2}\s+){31}[A-Fa-f0-9]{2}/);
+    var match = output.match(/\b[A-Fa-f0-9]{64}\b/) || output.match(/(?:[A-Fa-f0-9]{2}\s+){31}[A-Fa-f0-9]{2}/);
     if (!match) die("Cannot calculate SHA-256 for " + file.fsName + ".");
     return match[0].replace(/\s/g, "").toLowerCase();
 }
@@ -102,8 +271,19 @@ function loadConfig() {
     cfg.api_base_url = safeHttpsUrl(cfg.api_base_url, "api_base_url").replace(/\/$/, "");
     cfg.agent_id = safeId(cfg.agent_id, "agent_id");
     cfg.curl_path = absoluteFile(cfg.curl_path || "C:/Windows/System32/curl.exe", "curl_path");
-    cfg.client_cert_path = absoluteFile(cfg.client_cert_path, "client_cert_path");
-    cfg.client_key_path = absoluteFile(cfg.client_key_path, "client_key_path");
+    cfg.client_cert_type = trim(cfg.client_cert_type || "PEM").toUpperCase();
+    if (!/^(?:PEM|P12|SCHANNEL)$/.test(cfg.client_cert_type)) die("client_cert_type must be PEM, P12 or SCHANNEL.");
+    if (cfg.client_cert_type === "SCHANNEL") {
+        cfg.client_cert_path = trim(cfg.client_cert_path);
+        if (!/^(?:CurrentUser|LocalMachine)\\MY\\[A-Fa-f0-9]{40}$/.test(cfg.client_cert_path)) {
+            die("Schannel certificate must use CurrentUser\\MY\\<SHA-1 thumbprint> or LocalMachine\\MY\\<SHA-1 thumbprint>.");
+        }
+    } else cfg.client_cert_path = absoluteFile(cfg.client_cert_path, "client_cert_path");
+    cfg.client_key_path = cfg.client_cert_type === "PEM" ? absoluteFile(cfg.client_key_path, "client_key_path") : null;
+    cfg.tls_revocation_mode = trim(cfg.tls_revocation_mode || "STRICT").toUpperCase();
+    if (!/^(?:STRICT|BEST_EFFORT)$/.test(cfg.tls_revocation_mode)) {
+        die("tls_revocation_mode must be STRICT or BEST_EFFORT.");
+    }
     cfg.ca_bundle_path = absoluteFile(cfg.ca_bundle_path, "ca_bundle_path");
     cfg.access_token_path = absoluteFile(cfg.access_token_path, "access_token_path");
     cfg.template_root = ensureFolder(new Folder(trim(cfg.template_root)));
@@ -114,12 +294,17 @@ function loadConfig() {
 }
 
 function curlBase(cfg) {
+    var certificate;
+    if (cfg.client_cert_type === "SCHANNEL") certificate = " --cert " + commandQuote(cfg.client_cert_path);
+    else if (cfg.client_cert_type === "P12") certificate = " --cert-type P12 --cert " + commandQuote(cfg.client_cert_path.fsName);
+    else certificate = " --cert " + commandQuote(cfg.client_cert_path.fsName) + " --key " + commandQuote(cfg.client_key_path.fsName);
+    var revocation = cfg.tls_revocation_mode === "BEST_EFFORT" ? " --ssl-revoke-best-effort" : "";
     return commandQuote(cfg.curl_path.fsName) +
         " --proto \"=https\" --tlsv1.2 --fail-with-body --silent --show-error" +
+        revocation +
         " --connect-timeout 15 --max-time 90" +
         " --cacert " + commandQuote(cfg.ca_bundle_path.fsName) +
-        " --cert " + commandQuote(cfg.client_cert_path.fsName) +
-        " --key " + commandQuote(cfg.client_key_path.fsName) +
+        certificate +
         " -H @" + commandQuote(cfg.access_token_path.fsName) +
         " -H " + commandQuote("X-TTL-Agent-ID: " + cfg.agent_id) +
         " -H " + commandQuote("X-TTL-Agent-Version: " + TTL_AGENT_VERSION);
@@ -353,7 +538,7 @@ function main() {
     var cfg = loadConfig();
     var pollFolder = ensureFolder(new Folder(cfg.workspace_root.fsName + "/poll"));
     var job = fetchNextJob(cfg, pollFolder);
-    if (!job) { alert("TTL HR Print Agent: no queued jobs."); return; }
+    if (!job) { writeResult("EMPTY", "status=empty"); notify("TTL HR Print Agent: no queued jobs."); return; }
     var jobFolder = new Folder(cfg.workspace_root.fsName + "/job-" + job.id);
     if (jobFolder.exists) removeTree(jobFolder);
     ensureFolder(jobFolder);
@@ -363,15 +548,22 @@ function main() {
         var photo = downloadPhoto(cfg, job, jobFolder);
         var pdf = renderJob(cfg, job, template, jobFolder, photo);
         postResult(cfg, job, jobFolder, "pdf_ready", pdf, null);
-        alert("TTL HR Print Agent: PDF is ready for job " + job.id + ".");
+        writeResult("OK", "job_id=" + job.id + "\nstatus=pdf_ready");
+        notify("TTL HR Print Agent: PDF is ready for job " + job.id + ".");
     } catch (error) {
         try { postResult(cfg, job, jobFolder, "failed", null, error.message); } catch (reportError) {}
-        alert("TTL HR Print Agent failed for job " + job.id + ":\n" + error.message);
+        writeResult("ERROR", "job_id=" + job.id + "\n" + error.message);
+        notify("TTL HR Print Agent failed for job " + job.id + ":\n" + error.message);
     } finally {
         try { removeTree(jobFolder); } catch (cleanupError) {
-            alert("TTL HR Print Agent: temporary workspace cleanup failed for job " + job.id + ".");
+            notify("TTL HR Print Agent: temporary workspace cleanup failed for job " + job.id + ".");
         }
     }
 }
 
-main();
+try { main(); }
+catch (error) {
+    writeResult("ERROR", error.message || String(error));
+    notify("TTL HR Print Agent failed:\n" + (error.message || String(error)));
+    throw error;
+}

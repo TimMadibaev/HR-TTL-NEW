@@ -9,7 +9,7 @@
     "dev": "pnpm --filter @ttl-hr/contracts build && pnpm --filter @ttl-hr/background build && pnpm --parallel --filter @ttl-hr/api --filter @ttl-hr/worker --filter @ttl-hr/web dev",
     "build": "pnpm --filter @ttl-hr/contracts build && pnpm --filter @ttl-hr/background build && pnpm --filter @ttl-hr/api build && pnpm --filter @ttl-hr/worker build && pnpm --filter @ttl-hr/web build",
     "typecheck": "pnpm --filter @ttl-hr/contracts typecheck && pnpm --filter @ttl-hr/background typecheck && pnpm --filter @ttl-hr/api typecheck && pnpm --filter @ttl-hr/worker typecheck && pnpm --filter @ttl-hr/web typecheck",
-    "test": "pnpm --filter @ttl-hr/api test",
+    "test": "pnpm --filter @ttl-hr/api test && node scripts/test-indesign-print-agent.mjs",
     "lint": "pnpm --filter @ttl-hr/web lint",
     "db:up": "docker compose --env-file .env -f infra/compose/local.yml up -d",
     "db:down": "docker compose --env-file .env -f infra/compose/local.yml down"
