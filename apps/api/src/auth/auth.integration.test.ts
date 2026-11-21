@@ -79,6 +79,20 @@ test('real login, MFA replay prevention, session, CSRF, and protected organizati
     assert.equal(organization.status, 200);
     organizationTreeSchema.parse(await organization.json());
 
+    await pool.query("UPDATE users SET role='hr_specialist' WHERE id=$1", [userId]);
+    const roleChanged = await fetch(sessionUrl, { headers: { Cookie: cookie } });
+    assert.equal(roleChanged.status, 200);
+    assert.equal(((await roleChanged.json()) as { user: { role: string } }).user.role, 'hr_specialist');
+
+    await pool.query('UPDATE users SET active=false WHERE id=$1', [userId]);
+    assert.equal((await fetch(sessionUrl, { headers: { Cookie: cookie } })).status, 401);
+    const disabledLogin = await fetch(loginUrl, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: config.appOrigin },
+      body: JSON.stringify({ email, password, totpCode: totp(secret, Date.now() + 30_000) }),
+    });
+    assert.equal(disabledLogin.status, 401);
+    await pool.query("UPDATE users SET active=true,role='platform_admin' WHERE id=$1", [userId]);
+
     const forgedLogout = await fetch(logoutUrl, {
       method: 'POST', headers: { Cookie: cookie, Origin: config.appOrigin },
     });

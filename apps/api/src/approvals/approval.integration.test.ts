@@ -53,6 +53,8 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     assert.equal(unassigned.status,409);
     assert.equal(((await unassigned.json()) as {code:string}).code,'MANAGER_UNASSIGNED');
     assert.equal((await get('manager',`/employees/${employeeId}`)).status,403);
+    const hiddenRegister=await (await get('manager','/employees?limit=100&offset=0')).json() as {items:Array<{id:string}>};
+    assert.equal(hiddenRegister.items.some((item)=>item.id===employeeId),false);
 
     const policy={subjectType:'user',subjectId:ids.hr,category:'sensitive',effect:'deny',scope:'company',
       reason:'Ограничение для проверки доступа'};
@@ -83,12 +85,16 @@ test('local access policies and hire approval enforce role, branch, reauth and f
       userId:ids.manager,reason:'Назначение ответственного за ветку'});
     assert.equal(mapping.status,200);
     assert.equal((await get('manager',`/employees/${employeeId}`)).status,200);
+    const visibleRegister=await (await get('manager','/employees?limit=100&offset=0')).json() as {items:Array<{id:string}>};
+    assert.equal(visibleRegister.items.some((item)=>item.id===employeeId),true);
     const submitted=await mutate('hr',`/personnel-change-drafts/${draftId}/submit`,'POST',{});
     assert.equal(submitted.status,200);
     assert.equal(((await submitted.json()) as {status:string;readyForDirector:boolean}).readyForDirector,false);
     assert.equal((await mutate('admin','/access/managers/first-deputy','PUT',{
       userId:ids.director,reason:'Проверка смены ответственного'})).status,200);
     assert.equal((await get('manager',`/employees/${employeeId}`)).status,403);
+    const revokedRegister=await (await get('manager','/employees?limit=100&offset=0')).json() as {items:Array<{id:string}>};
+    assert.equal(revokedRegister.items.some((item)=>item.id===employeeId),false);
     assert.equal((await get('manager',`/personnel-change-drafts/${draftId}`)).status,200);
     assert.equal((await mutate('admin',`/personnel-change-drafts/${draftId}/director-decision`,'POST',{
       decision:'approve',orderNumber:'ТЕСТ-1',orderDate:'2029-12-01'})).status,403);
