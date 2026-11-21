@@ -31,13 +31,15 @@ import { StaffingService } from './staffing/staffing.service';
 import { ReportingController } from './reporting/reporting.controller';
 import { ReportingService } from './reporting/reporting.service';
 import { ApiRateLimitGuard } from './security/api-rate-limit.guard';
+import { OperationsController } from './operations/operations.controller';
+import { OperationsService } from './operations/operations.service';
 
 @Module({
   controllers: [AuthController, HealthController, OrganizationController, PeopleController, AccessController, ApprovalController,
     DocumentsController, DocumentAlertsController, ContractsController, CredentialsController, PublicCredentialsController,
-    PrintAgentController, NotificationsController, DashboardController, StaffingController, ReportingController],
+    PrintAgentController, NotificationsController, DashboardController, StaffingController, ReportingController,OperationsController],
   providers: [DatabaseService, AuthService, SessionGuard, PeopleService, AccessService, ApprovalService, DocumentsService,
     ContractsService, CredentialsService, PrintArtifactCleanupService, PrintAgentGuard, PrintAgentService, NotificationsService,
-    DashboardService, StaffingService, ReportingService,{provide:APP_GUARD,useClass:ApiRateLimitGuard}],
+    DashboardService, StaffingService, ReportingService,OperationsService,{provide:APP_GUARD,useClass:ApiRateLimitGuard}],
 })
 export class AppModule {}

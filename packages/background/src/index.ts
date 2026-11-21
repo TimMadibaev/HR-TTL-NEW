@@ -119,13 +119,32 @@ export class EmployeeExportProcessor {
           byte_size=$4,row_count=$5,completed_at=now(),expires_at=now()+interval '24 hours',last_error=NULL,updated_at=now()
           WHERE id=$1 AND status='processing'`,[job.id,finalPath,createHash('sha256').update(encrypted).digest('hex'),encrypted.length,rows.length]);
         if(changed.rowCount)await client.query(`INSERT INTO export_audit_events(job_id,actor_id,event_type) VALUES ($1,NULL,'ready')`,[job.id]);
+        const resolved=await client.query<{id:string}>(`UPDATE operational_incidents SET status='resolved',resolved_at=now(),
+          next_retry_at=NULL,updated_at=now() WHERE incident_key=$1 AND status='open' RETURNING id::text`,[`export:${job.id}`]);
+        if(resolved.rowCount)await client.query(`INSERT INTO operational_incident_events(incident_id,event_type)
+          VALUES ($1,'resolved')`,[resolved.rows[0]!.id]);
         await client.query('COMMIT');
       }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
     }catch(error){
       const reason=error instanceof Error?error.message.slice(0,500):'unknown';
-      await this.pool.query(`UPDATE employee_export_jobs SET status=$2,next_attempt_at=now()+interval '1 minute',
-        last_error='Не удалось сформировать файл',updated_at=now() WHERE id=$1 AND status='processing'`,[job.id,finalAttempt?'failed':'queued']);
-      await this.pool.query(`INSERT INTO export_audit_events(job_id,actor_id,event_type,reason) VALUES ($1,NULL,'failed',$2)`,[job.id,reason]);
+      const client=await this.pool.connect();
+      try{await client.query('BEGIN');
+        await client.query(`UPDATE employee_export_jobs SET status=$2,next_attempt_at=now()+interval '1 minute',
+          last_error='Не удалось сформировать файл',updated_at=now() WHERE id=$1 AND status='processing'`,[job.id,finalAttempt?'failed':'queued']);
+        await client.query(`INSERT INTO export_audit_events(job_id,actor_id,event_type,reason) VALUES ($1,NULL,'failed',$2)`,[job.id,reason]);
+        if(finalAttempt){
+          const incident=await client.query<{id:string;attempt_count:number}>(`INSERT INTO operational_incidents
+            (incident_key,source_type,source_id,severity,title,summary,error_code,retry_mode)
+            VALUES ($1,'employee_export',$2,'error','Не удалось сформировать экспорт',
+              'Задача исчерпала повторные попытки. Администратор может запустить её заново.','export_generation_failed','manual')
+            ON CONFLICT(incident_key) DO UPDATE SET status='open',error_code='export_generation_failed',
+              attempt_count=operational_incidents.attempt_count+1,last_occurred_at=now(),next_retry_at=NULL,
+              resolved_at=NULL,updated_at=now() RETURNING id::text,attempt_count`,[`export:${job.id}`,job.id]);
+          await client.query(`INSERT INTO operational_incident_events(incident_id,event_type)
+            VALUES ($1,$2)`,[incident.rows[0]!.id,incident.rows[0]!.attempt_count===1?'opened':'recurred']);
+        }
+        await client.query('COMMIT');
+      }catch(cause){await client.query('ROLLBACK');throw cause;}finally{client.release();}
       throw error;
     }
   }

@@ -32,12 +32,37 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit():void {
     if (getConfig().appEnv!=='local') return;
-    void this.applyDue().catch((error)=>process.stderr.write(`Due personnel application failed: ${error instanceof Error ? error.message : 'unknown'}\n`));
-    this.timer=setInterval(()=>{ void this.applyDue().catch((error)=>process.stderr.write(
+    void this.runDueApplication().catch((error)=>process.stderr.write(`Due personnel application failed: ${error instanceof Error ? error.message : 'unknown'}\n`));
+    this.timer=setInterval(()=>{ void this.runDueApplication().catch((error)=>process.stderr.write(
       `Due personnel application failed: ${error instanceof Error ? error.message : 'unknown'}\n`)); },60_000);
     this.timer.unref();
   }
   onModuleDestroy():void { if (this.timer) clearInterval(this.timer); }
+
+  async runDueApplication(nowOverride?:string):Promise<void>{
+    try{
+      await this.applyDue(nowOverride);
+    }catch(error){
+      const errorCode=error instanceof Error?error.name.slice(0,100):'UnknownError';
+      const incident=await this.db.pool.query<{id:string;attempt_count:number}>(`INSERT INTO operational_incidents
+        (incident_key,source_type,severity,title,summary,error_code,retry_mode,next_retry_at)
+        VALUES ('personnel-application-scheduler','personnel_application','critical',
+          'Кадровые изменения не применены','Утверждённые изменения сохранены и будут автоматически повторены через минуту.',
+          $1,'automatic',now()+interval '1 minute')
+        ON CONFLICT(incident_key) DO UPDATE SET status='open',severity='critical',error_code=EXCLUDED.error_code,
+          attempt_count=operational_incidents.attempt_count+1,last_occurred_at=now(),
+          next_retry_at=now()+interval '1 minute',resolved_at=NULL,updated_at=now()
+        RETURNING id::text,attempt_count`,[errorCode]);
+      await this.db.pool.query(`INSERT INTO operational_incident_events(incident_id,event_type)
+        VALUES ($1,$2)`,[incident.rows[0]!.id,incident.rows[0]!.attempt_count===1?'opened':'recurred']);
+      throw error;
+    }
+    const resolved=await this.db.pool.query<{id:string}>(`UPDATE operational_incidents SET status='resolved',resolved_at=now(),
+      next_retry_at=NULL,updated_at=now() WHERE incident_key='personnel-application-scheduler' AND status='open'
+      RETURNING id::text`);
+    if(resolved.rowCount)await this.db.pool.query(`INSERT INTO operational_incident_events(incident_id,event_type)
+      VALUES ($1,'resolved')`,[resolved.rows[0]!.id]);
+  }
 
   private async row(id:string,client?:PoolClient):Promise<DraftRow> {
     const result=await (client ?? this.db.pool).query<DraftRow>(`SELECT d.id,d.employee_id,
@@ -212,7 +237,7 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
       await client.query('COMMIT');
     } catch (error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }
-    if (decision==='approve') await this.applyDue();
+    if (decision==='approve') await this.runDueApplication();
     return this.detail(id,user);
   }
 

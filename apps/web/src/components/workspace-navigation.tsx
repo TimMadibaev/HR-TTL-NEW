@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBell, faBriefcase, faChartLine, faClipboardCheck, faDiagramProject, faFileExport, faIdCard, faShieldHalved, faUsers } from '@fortawesome/free-solid-svg-icons';
+import { faBell, faBriefcase, faChartLine, faClipboardCheck, faDiagramProject, faFileExport, faIdCard, faServer, faShieldHalved, faUsers } from '@fortawesome/free-solid-svg-icons';
 import { getUnreadNotificationCount } from '@/lib/notifications';
 
 const items = [
@@ -17,6 +17,7 @@ const items = [
   { href: '/reports', label: 'Отчёты и экспорт', icon: faFileExport, roles: ['platform_admin', 'hr_admin', 'hr_specialist'] },
   { href: '/print-jobs', label: 'Печать удостоверений', icon: faIdCard, roles: ['platform_admin', 'hr_admin', 'hr_specialist'] },
   { href: '/access', label: 'Права доступа', icon: faShieldHalved, roles: ['platform_admin'] },
+  { href: '/operations', label: 'Контроль системы', icon: faServer, roles: ['platform_admin'] },
 ] as const;
 
 export function WorkspaceNavigation({ role, onNavigate }: { role: string; onNavigate?: () => void }) {

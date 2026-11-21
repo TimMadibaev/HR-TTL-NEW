@@ -382,4 +382,19 @@ export const employeeExportQueueName='ttl-hr-background';
 export const employeeExportQueueJobName='employee-export';
 export const employeeExportQueuePayloadSchema=z.strictObject({jobId:z.uuid()});
 export type EmployeeExportQueuePayload=z.infer<typeof employeeExportQueuePayloadSchema>;
+
+export const operationalIncidentSourceSchema=z.enum(['personnel_application','outbox_publish','employee_export']);
+export const operationalIncidentSchema=z.object({
+  id:z.string().regex(/^\d+$/),sourceType:operationalIncidentSourceSchema,sourceId:z.string().nullable(),
+  status:z.enum(['open','resolved']),severity:z.enum(['error','critical']),title:z.string().min(1),summary:z.string().min(1),
+  errorCode:z.string().min(1),attemptCount:z.number().int().positive(),retryMode:z.enum(['automatic','manual']),
+  nextRetryAt:z.iso.datetime().nullable(),firstOccurredAt:z.iso.datetime(),lastOccurredAt:z.iso.datetime(),
+  resolvedAt:z.iso.datetime().nullable(),canRetry:z.boolean(),
+});
+export const operationalIncidentsSchema=z.object({
+  summary:z.object({open:z.number().int().nonnegative(),critical:z.number().int().nonnegative(),automaticRetry:z.number().int().nonnegative()}),
+  items:z.array(operationalIncidentSchema),
+});
+export type OperationalIncident=z.infer<typeof operationalIncidentSchema>;
+export type OperationalIncidents=z.infer<typeof operationalIncidentsSchema>;
 export { approvedStructure } from './approved-structure';
