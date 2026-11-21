@@ -45,3 +45,32 @@
    проверка → operator confirmation.
 8. Только после этого вычислить новый SHA-256, зарегистрировать шаблон в API и
    отметить его `approved` в локальном manifest.
+
+## Production-кандидат — 21.11.2026
+
+Новый `ttl_hr_prepare_template.jsx` версии `1.2.1` фактически выполнен в Adobe
+InDesign `20.1.0.71` на защищённой копии исходника. Получены:
+
+- `ttl-employee-id-production-v1.2.1.indd` — `3 174 400` байт,
+  SHA-256 `adc722e446626365df04d330a48c13b4bd1e9501df2ebf3984b94386a59afcfd`;
+- `ttl-employee-id-production-v1.2.1-preview.pdf` — `910 118` байт,
+  SHA-256 `5a5a7b48fdf1a1cb54708488a721f49ab871cb1f376553a2abcdde961a0d9087`.
+
+Результаты независимой проверки через InDesign COM и `pdfinfo`:
+
+- исходный `ID.indd` не изменился; его SHA-256 остался
+  `e12d2f56c56962dde620e8b1582ba706a9daf0dc9cae82478905af8c1e9637ee`;
+- одна страница `180 × 60 мм`, bleed `5 мм`, 53 page items и 18 text frames;
+- все 16 labels (`ru`/`tg`, включая фото и QR) присутствуют ровно по одному;
+- basic preflight пройден: 0 blocking errors; 12 предупреждений относятся к
+  пустым динамическим полям production-шаблона и ожидаемы до подстановки данных;
+- resource preflight пройден без ошибок и предупреждений;
+- preset `TTL HR ID PDF` создан; контрольный PDF имеет одну страницу, PDF 1.6,
+  размер с bleed и crop marks `552.236 × 212.079 pt`;
+- визуально проверены обе языковые панели, длинные названия подразделений,
+  перенос ФИО, даты и два настоящих QR-кода `13 × 13 мм`.
+
+Gate 1–6 выполнены. Gate 7–8 остаются открытыми: требуется реальное локальное
+задание `API → claimed → rendering → PDF → operator confirmation`, после чего
+генеральный директор утверждает production-кандидат, а администратор
+регистрирует его хеш в API и approved manifest.

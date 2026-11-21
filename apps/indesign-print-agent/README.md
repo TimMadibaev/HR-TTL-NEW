@@ -10,8 +10,29 @@
 - Windows `curl.exe` с поддержкой HTTPS и client certificate;
 - локальный каталог `C:\ProgramData\TTL-HR-Print` с ACL только для оператора
   печати и администратора безопасности;
-- production API из §8.7 ТЗ: `jobs/next` и `jobs/{id}/result`;
+- production API из §8.7 ТЗ: `jobs/next`, `jobs/{id}/rendering` и
+  `jobs/{id}/result`;
 - approved `.indd` и manifest с рассчитанным SHA-256.
+
+## Подготовка нового production-шаблона
+
+`ttl_hr_prepare_template.jsx` создаёт отдельную копию legacy `ID.indd`; исходный
+файл никогда не перезаписывается. Скрипт:
+
+- проверяет страницу `180 × 60 мм` и bleed `5 мм`;
+- удаляет 15 legacy-placeholder'ов и их печатаемые рамки;
+- добавляет слой `TTL HR Dynamic` и 16 уникальных labels контракта;
+- переиспользует исходные контейнеры фотографий без печатаемого stroke;
+- создаёт QR-контейнеры `13 × 13 мм` внизу обеих языковых панелей;
+- создаёт preset `TTL HR ID PDF` на базе `[PDF/X-4:2008]`;
+- проверяет тестовые русские и таджикские значения на overset и экспортирует
+  контрольный PDF, не сохраняя тестовые персональные данные в `.indd`.
+
+Для интерактивного запуска откройте скрипт в панели Scripts InDesign и выберите
+исходный `ID.indd`. Для автоматизированной сборки передайте через
+`app.scriptArgs` пути `ttl_source_path`, `ttl_output_path`, `ttl_preview_path`
+и, при необходимости, `ttl_result_path`. Существующие выходные файлы скрипт не
+перезаписывает.
 
 ## Установка
 
@@ -24,8 +45,9 @@
    учётными записями. Токен не хранится в JSX или JSON-конфигурации.
 3. Положить approved `.indd` в `templates`, вычислить SHA-256 через
    `certutil -hashfile template.indd SHA256` и заполнить manifest.
-4. Создать отдельный слой `TTL HR Dynamic` поверх исходного дизайна. Для
-   удостоверения из `ID.indd` используются разные labels русской и таджикской
+4. Подготовить отдельную production-копию через `ttl_hr_prepare_template.jsx`
+   либо вручную создать слой `TTL HR Dynamic`. Для удостоверения из `ID.indd`
+   используются разные labels русской и таджикской
    панели: `ttl.ru.employee_code`, `ttl.ru.full_name`, `ttl.ru.department`,
    `ttl.ru.position`, `ttl.ru.issue_date`, `ttl.ru.valid_until` и такие же
    поля с префиксом `ttl.tg`. Для фотографии используются `ttl.ru.photo` и
