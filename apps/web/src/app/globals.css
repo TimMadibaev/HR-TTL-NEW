@@ -546,7 +546,7 @@ button:disabled { cursor: not-allowed; }
 @media (max-width: 1150px) { .documents-upload { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 650px) { .documents-upload { grid-template-columns: 1fr; } .documents-upload .primary-button { width: 100%; } .documents-list > li { align-items: stretch; flex-direction: column; } .document-archive-form { align-items: stretch; flex-direction: column; } }
 
-.document-alert-panel { margin-top: 19px; }
+.document-alert-panel { margin: 19px 0; }
 .document-alert-heading { display: flex; justify-content: space-between; align-items: start; gap: 15px; }
 .document-alert-heading h2 { margin-bottom: 5px; }
 .document-alert-heading p { margin: 0 0 15px; }
