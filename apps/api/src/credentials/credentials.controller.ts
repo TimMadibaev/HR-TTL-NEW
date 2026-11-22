@@ -2,7 +2,8 @@ import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCod
   Post, Query, Req, Res, ServiceUnavailableException, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { confirmCredentialPrintJobRequestSchema, createCredentialPrintJobRequestSchema, createEmployeeIdCardRequestSchema,
-  credentialPrintJobSchema, credentialPrintJobsSchema, credentialPrintJobStatusSchema, employeeIdCardSchema,
+  credentialPrintJobSchema,credentialPrintJobsSchema,credentialPrintJobStatusSchema,employeeIdCardSchema,
+  employeePhotoConsentSchema,recordEmployeePhotoConsentSchema,
   employeeIdCardsSchema, publicEmployeeIdCardSchema, rejectCredentialPrintJobRequestSchema, revokeEmployeeIdCardRequestSchema,
   type CredentialPrintJob, type EmployeeIdCard, type PublicEmployeeIdCard } from '@ttl-hr/contracts';
 import { z } from 'zod';
@@ -49,6 +50,17 @@ export class CredentialsController {
     localOnly();this.uuid(id);this.mutation(req);const parsed=revokeEmployeeIdCardRequestSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException('Укажите причину отзыва');
     return employeeIdCardSchema.parse(await this.credentials.revokeCard(id,parsed.data.reason,req.auth.user));
+  }
+  @Get('employees/:employeeId/photo-consent')
+  async photoConsent(@Param('employeeId') id:string,@Req() req:AuthenticatedRequest){
+    localOnly();this.uuid(id);return employeePhotoConsentSchema.parse(await this.credentials.photoConsent(id,req.auth.user));
+  }
+  @Post('employees/:employeeId/photo-consent')
+  @HttpCode(200)
+  async recordPhotoConsent(@Param('employeeId') id:string,@Body() body:unknown,@Req() req:AuthenticatedRequest){
+    localOnly();this.uuid(id);this.mutation(req);const parsed=recordEmployeePhotoConsentSchema.safeParse(body);
+    if(!parsed.success)throw new BadRequestException('Проверьте решение и основание согласия');
+    return employeePhotoConsentSchema.parse(await this.credentials.recordPhotoConsent(id,parsed.data,req.auth.user));
   }
   @Post('credential-print-jobs') @HttpCode(201)
   async createJob(@Body() body:unknown,@Req() req:AuthenticatedRequest):Promise<CredentialPrintJob> {
@@ -97,9 +109,18 @@ export class CredentialsController {
 export class PublicCredentialsController {
   constructor(private readonly credentials:CredentialsService) {}
   @Get(':token')
-  async card(@Param('token') token:string):Promise<PublicEmployeeIdCard> {
+  async card(@Param('token') token:string,@Res({passthrough:true}) response:Response):Promise<PublicEmployeeIdCard> {
+    response.setHeader('Cache-Control','no-store');response.setHeader('X-Robots-Tag','noindex, nofollow');
     localOnly();const result=await this.credentials.publicCard(token);
     if (!result) throw new NotFoundException({valid:false,message:'Удостоверение недействительно или не найдено'});
     return publicEmployeeIdCardSchema.parse(result);
+  }
+  @Get(':token/photo')
+  async photo(@Param('token') token:string,@Res() response:Response):Promise<void>{
+    localOnly();const result=await this.credentials.publicPhoto(token);
+    if(!result)throw new NotFoundException({valid:false,message:'Фотография недоступна'});
+    response.setHeader('Content-Type',result.mime);response.setHeader('Content-Length',String(result.content.length));
+    response.setHeader('Cache-Control','no-store');response.setHeader('X-Robots-Tag','noindex, nofollow');
+    response.setHeader('X-Content-Type-Options','nosniff');response.end(result.content);
   }
 }

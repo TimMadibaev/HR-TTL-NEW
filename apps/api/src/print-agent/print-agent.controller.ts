@@ -1,6 +1,8 @@
-import { BadRequestException, Controller, Get, HttpCode, Param, Post, Req, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Controller, ForbiddenException, Get, HttpCode, Param, Post, Req, Res, UploadedFiles,
+  UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { credentialPrintResultMetadataSchema } from '@ttl-hr/contracts';
+import type { Response } from 'express';
 import { memoryStorage } from 'multer';
 import { z } from 'zod';
 import { type PrintAgentRequest, PrintAgentGuard } from './print-agent.guard';
@@ -11,7 +13,24 @@ import { PrintAgentService } from './print-agent.service';
 export class PrintAgentController {
   constructor(private readonly service:PrintAgentService) {}
   @Get('next')
-  async next(@Req() req:PrintAgentRequest):Promise<unknown> { return this.service.next(req.printAgent.id); }
+  async next(@Req() req:PrintAgentRequest):Promise<unknown> {
+    return this.service.next(req.printAgent.id,req.printAgent.scopes.includes('print.photos.read_once'));
+  }
+
+  @Get(':id/photo')
+  async photo(@Param('id') id:string,@Req() req:PrintAgentRequest,
+    @Res() response:Response):Promise<void> {
+    if (!z.uuid().safeParse(id).success) throw new BadRequestException('Неверный идентификатор задания');
+    if (!req.printAgent.scopes.includes('print.photos.read_once')) {
+      throw new ForbiddenException('Агенту не разрешено получать фотографии');
+    }
+    const photo=await this.service.photo(id,req.header('x-ttl-photo-token') ?? '',req.printAgent.id);
+    response.setHeader('Content-Type',photo.mime);
+    response.setHeader('Content-Length',String(photo.content.length));
+    response.setHeader('Cache-Control','private, no-store');
+    response.setHeader('X-Content-Type-Options','nosniff');
+    response.end(photo.content);
+  }
 
   @Post(':id/rendering')
   @HttpCode(200)

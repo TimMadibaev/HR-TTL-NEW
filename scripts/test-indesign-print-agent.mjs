@@ -37,5 +37,6 @@ assert.throws(() => context.safeHttpsUrl('https://hr.madibaev.online/photo\nwhoa
 assert.equal(context.commandQuote('C:\\Program Files\\curl.exe'), '"C:\\Program Files\\curl.exe"');
 assert.throws(() => context.commandQuote('value" & whoami'), /Unsafe Windows command argument/);
 assert.throws(() => context.commandQuote('value\r\nwhoami'), /Unsafe Windows command argument/);
+assert.throws(() => context.curlGetPhoto({},'https://hr.madibaev.online/photo','bad token',{}), /Photo download token is invalid/);
 
 process.stdout.write('InDesign Print Agent compatibility tests passed.\n');

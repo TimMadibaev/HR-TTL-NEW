@@ -6,7 +6,7 @@ import { faArrowDown, faFileArrowUp, faFileCircleExclamation, faFolderClosed, fa
 import type { AuthSession } from '@ttl-hr/contracts';
 import { archiveDocument, downloadDocument, getDocuments, uploadDocument, type EmployeeDocument } from '@/lib/documents';
 
-const types:Record<EmployeeDocument['documentType'],string>={contract:'Договор',order:'Приказ',identity:'Удостоверение личности',other:'Другой документ'};
+const types:Record<EmployeeDocument['documentType'],string>={contract:'Договор',order:'Приказ',identity:'Удостоверение личности',photo:'Фотография',other:'Другой документ'};
 const statuses:Record<EmployeeDocument['status'],string>={pending:'Ожидает проверки',clean:'Проверен',infected:'Заблокирован антивирусом',error:'Проверка недоступна',archived:'В архиве'};
 const allowed=['application/pdf','image/jpeg','image/png'];
 const date=(value:string)=>new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeZone:'Asia/Dushanbe'}).format(new Date(value));
@@ -40,8 +40,11 @@ export function EmployeeDocuments({employeeId,session,visible}:{employeeId:strin
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();if (!file || busy) return;
     setError(null);setNotice(null);
-    if (!allowed.includes(file.type) || file.size===0 || file.size>20*1024*1024) {
-      setError('Выберите PDF, JPG или PNG размером не более 20 МБ.');return;
+    const photo=type==='photo';
+    if (!allowed.includes(file.type) || photo&&file.type==='application/pdf' || file.size===0 ||
+      file.size>(photo?5:20)*1024*1024) {
+      setError(photo?'Выберите фотографию JPG или PNG размером не более 5 МБ.':
+        'Выберите PDF, JPG или PNG размером не более 20 МБ.');return;
     }
     setBusy(true);
     try {
@@ -76,9 +79,9 @@ export function EmployeeDocuments({employeeId,session,visible}:{employeeId:strin
       {error && <div className="form-error" role="alert"><FontAwesomeIcon icon={faFileCircleExclamation} aria-hidden="true" /> {error}</div>}
       {notice && <div className="approval-success" role="status">{notice}</div>}
       {canWrite && <form className="documents-upload" onSubmit={(event)=>void submit(event)}>
-        <label>Файл PDF, JPG или PNG<input ref={input} type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required onChange={(event)=>setFile(event.target.files?.[0] ?? null)} /></label>
-        <label>Тип документа<select value={type} onChange={(event)=>setType(event.target.value as EmployeeDocument['documentType'])}>{Object.entries(types).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
-        <label>Срок действия, если есть<input type="date" value={expiresOn} onChange={(event)=>setExpiresOn(event.target.value)} /></label>
+        <label>{type==='photo'?'Фотография JPG или PNG до 5 МБ':'Файл PDF, JPG или PNG'}<input ref={input} type="file" accept={type==='photo'?'.jpg,.jpeg,.png,image/jpeg,image/png':'.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png'} required onChange={(event)=>setFile(event.target.files?.[0] ?? null)} /></label>
+        <label>Тип документа<select value={type} onChange={(event)=>{setType(event.target.value as EmployeeDocument['documentType']);setFile(null);if(input.current)input.current.value='';}}>{Object.entries(types).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+        <label>Срок действия, если есть<input type="date" disabled={type==='photo'} value={type==='photo'?'':expiresOn} onChange={(event)=>setExpiresOn(event.target.value)} /></label>
         <button className="primary-button" type="submit" disabled={!file || busy}><FontAwesomeIcon icon={faFileArrowUp} aria-hidden="true" /> {busy?'Загружаем…':'Загрузить документ'}</button>
       </form>}
       {!items ? <p className="detail-muted" aria-live="polite">Загружаем список документов…</p> : !items.length ? <p className="detail-muted">Документов пока нет.</p> :

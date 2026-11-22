@@ -310,6 +310,7 @@ button:disabled { cursor: not-allowed; }
 @keyframes loading-progress { to { background-position: -200% 0; } }
 
 .drawer-overlay { position: fixed; z-index: 40; inset: 0; background: var(--shadow-color-scrim); }
+.dialog-overlay { position: fixed; z-index: 49; inset: 0; background: var(--shadow-color-scrim); }
 .drawer-panel { position: fixed; z-index: 41; inset: 0 auto 0 0; display: flex; flex-direction: column; width: min(88vw, 320px); height: 100dvh; background: var(--color-surface); box-shadow: 18px 0 48px var(--shadow-color-overlay); }
 .drawer-header { display: flex; align-items: center; justify-content: space-between; min-height: 64px; padding: 0 15px 0 19px; border-bottom: 1px solid var(--color-border); }
 .drawer-panel .workspace-nav { padding-top: 28px; }
@@ -659,6 +660,37 @@ button:disabled { cursor: not-allowed; }
 .document-archive-form label { flex: 1; }
 @media (max-width: 1150px) { .documents-upload { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 650px) { .documents-upload { grid-template-columns: 1fr; } .documents-upload .primary-button { width: 100%; } .documents-list > li { align-items: stretch; flex-direction: column; } .document-archive-form { align-items: stretch; flex-direction: column; } }
+
+/* Explicit consent for employee photo publication and printing */
+.photo-consent-panel { display: grid; gap: 17px; margin-top: 20px; }
+.photo-consent-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.photo-consent-heading h2 { margin: 5px 0; }
+.photo-consent-heading p { margin: 0; color: var(--color-subtle-foreground); font-size: 13px; line-height: 1.5; }
+.photo-consent-heading-actions { display: flex; align-items: center; gap: 8px; }
+.photo-consent-heading-actions > svg { padding: 12px; box-sizing: content-box; border-radius: 12px; background: var(--color-sensitive-subtle); color: var(--color-sensitive); }
+.photo-consent-content { display: grid; gap: 15px; }
+.photo-consent-status { display: flex; align-items: flex-start; gap: 12px; padding: 15px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-background); }
+.photo-consent-status > span { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 10px; }
+.photo-consent-status.is-active { border-color: var(--color-success-border); background: var(--color-success-subtle); }
+.photo-consent-status.is-active > span { background: var(--color-success-subtle-strong); color: var(--color-success-strong); }
+.photo-consent-status.is-inactive { border-color: var(--color-warning-subtle-strong); background: var(--color-warning-subtle); }
+.photo-consent-status.is-inactive > span { background: var(--color-warning-subtle-strong); color: var(--color-warning-strong); }
+.photo-consent-status strong { color: var(--color-text-strong); font-size: 13px; }
+.photo-consent-status p { margin: 4px 0 0; color: var(--color-muted-foreground); font-size: 12px; line-height: 1.5; }
+.photo-consent-meta { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1px; margin: 0; overflow: hidden; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-border); }
+.photo-consent-meta div { display: grid; gap: 5px; min-width: 0; padding: 13px 15px; background: var(--color-surface); }
+.photo-consent-meta dt { color: var(--color-subtle-foreground); font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.photo-consent-meta dd { margin: 0; color: var(--color-text); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.photo-consent-content > .primary-button,.photo-consent-content > .secondary-button { justify-self: start; }
+.photo-consent-dialog { position: fixed; z-index: 60; inset: 0; width: min(600px,calc(100vw - 32px)); height: max-content; max-height: calc(100vh - 32px); margin: auto; overflow-y: auto; padding: 24px; border: 1px solid var(--color-border); border-radius: 18px; background: var(--color-surface); box-shadow: 0 24px 70px var(--shadow-color-dialog); }
+.photo-consent-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.photo-consent-dialog-head h2 { margin: 0 0 7px; font-size: 21px; }
+.photo-consent-dialog-head p { margin: 0; color: var(--color-subtle-foreground); font-size: 13px; line-height: 1.55; }
+.photo-consent-form { display: grid; gap: 8px; margin-top: 20px; }
+.photo-consent-form label { display: grid; gap: 7px; color: var(--color-text); font-size: 12px; font-weight: 700; }
+.photo-consent-form textarea { width: 100%; min-height: 108px; padding: 11px 12px; resize: vertical; border: 1px solid var(--color-disabled); border-radius: 10px; background: var(--color-surface); color: var(--color-foreground); font: inherit; font-size: 13px; line-height: 1.5; }
+.photo-consent-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 13px; }
+@media (max-width: 650px) { .photo-consent-heading { align-items: stretch; flex-direction: column; } .photo-consent-heading-actions { align-self: flex-end; } .photo-consent-meta { grid-template-columns: 1fr; } .photo-consent-content > .primary-button,.photo-consent-content > .secondary-button { width: 100%; } .photo-consent-dialog { width: calc(100vw - 20px); max-height: calc(100vh - 20px); padding: 18px; } .photo-consent-dialog-actions { flex-direction: column-reverse; } .photo-consent-dialog-actions button { width: 100%; } }
 
 .document-alert-panel { margin: 19px 0; }
 .document-alert-heading { display: flex; justify-content: space-between; align-items: start; gap: 15px; }

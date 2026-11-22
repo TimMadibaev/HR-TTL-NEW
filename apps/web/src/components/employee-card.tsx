@@ -16,6 +16,7 @@ import {
 } from '@/lib/employees';
 import { EmployeeShell } from './employee-shell';
 import { EmployeeDocuments } from './employee-documents';
+import { EmployeePhotoConsent } from './employee-photo-consent';
 import { EmployeeEmployment } from './employee-employment';
 import { EmployeeAppointmentHistory } from './employee-appointment-history';
 
@@ -193,6 +194,7 @@ function Card({id,session}:{id:string;session:AuthSession}) {
           </li>)}</ul>}</section></div>
         <EmployeeAppointmentHistory employeeId={id} />
         <EmployeeDocuments employeeId={id} session={session} visible={record.visibility?.sensitive??false} />
+        <EmployeePhotoConsent employeeId={id} session={session} visible={record.visibility?.sensitive??false} />
         <EmployeeEmployment employeeId={id} employeeStatus={record.employee.status} session={session}
           onDraft={(draft)=>setCreatedDraft(draft)} />
       </>}

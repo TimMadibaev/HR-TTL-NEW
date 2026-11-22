@@ -149,6 +149,16 @@ export const publicEmployeeIdCardSchema=z.object({
   employeeCode:z.string(),validUntil:z.iso.date(),photoUrl:z.url().nullable(),
 });
 export type PublicEmployeeIdCard=z.infer<typeof publicEmployeeIdCardSchema>;
+export const employeePhotoConsentSchema=z.object({
+  employeeId:z.uuid(),active:z.boolean(),basis:z.string().nullable(),recordedAt:z.iso.datetime().nullable(),
+  actorName:z.string().nullable(),evidenceDocumentId:z.uuid().nullable(),hasPublishablePhoto:z.boolean(),
+});
+export const recordEmployeePhotoConsentSchema=z.strictObject({
+  decision:z.enum(['grant','revoke']),basis:z.string().trim().min(3).max(1000),
+  evidenceDocumentId:z.uuid().optional(),
+});
+export type EmployeePhotoConsent=z.infer<typeof employeePhotoConsentSchema>;
+export type RecordEmployeePhotoConsent=z.infer<typeof recordEmployeePhotoConsentSchema>;
 
 export const credentialPrintJobStatusSchema=z.enum([
   'queued','claimed','rendering','pdf_ready','failed','cancelled','operator_confirmed','operator_rejected',
@@ -279,7 +289,7 @@ export type PersonnelDraftSummary = z.infer<typeof personnelDraftSummarySchema>;
 export type PersonnelDraftDetail = z.infer<typeof personnelDraftDetailSchema>;
 
 export const employeeDocumentSchema = z.object({
-  id: z.uuid(), employeeId: z.uuid(), documentType: z.enum(['contract','order','identity','other']),
+  id: z.uuid(), employeeId: z.uuid(), documentType: z.enum(['contract','order','identity','photo','other']),
   originalName: z.string(), mimeType: z.string(), byteSize: z.number().int().positive(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/), status: z.enum(['pending','clean','infected','error','archived']),
   version: z.number().int().positive(), expiresOn: z.iso.date().nullable(), createdAt: z.iso.datetime(),

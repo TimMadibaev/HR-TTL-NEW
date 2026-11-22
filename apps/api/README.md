@@ -213,9 +213,10 @@ The API connects to `CLAMD_HOST:CLAMD_PORT` (default `127.0.0.1:3310`). Keep
 this unauthenticated ClamAV TCP port on loopback or a private container network.
 The service needs its signature database before files can pass scanning.
 
-The first local slice accepts PDF, JPEG and PNG up to 20 MB. The browser sends
+The local slice accepts PDF, JPEG and PNG up to 20 MB. A document with type
+`photo` accepts only JPEG/PNG up to 5 MB. The browser sends
 the file as a raw request body with `X-File-Name` (URI encoded),
-`X-Document-Type` (`contract`, `order`, `identity`, `other`) and optional
+`X-Document-Type` (`contract`, `order`, `identity`, `photo`, `other`) and optional
 `X-Expires-On`. The API checks the extension, declared MIME and file signature,
 then scans the bytes with ClamAV `INSTREAM`. A scan error keeps the file in
 quarantine with status `error`; an infected file remains in quarantine.
@@ -229,6 +230,8 @@ signature and SHA-256 again. Documents use the `sensitive` access category.
 | GET | `/employees/:employeeId/documents/:id/content` | Authorized attachment, only when clean |
 | POST | `/employees/:employeeId/documents/:id/archive` | HR archive with JSON `{reason}`; blocks future downloads |
 | GET | `/document-scan-alerts` | Open scan-failure alerts for the platform administrator |
+| GET | `/employees/:employeeId/photo-consent` | Current explicit photo-publication decision and publishable-photo state |
+| POST | `/employees/:employeeId/photo-consent` | HR append-only grant/revoke decision with a required basis |
 
 Upload and archive require Origin and CSRF. Download and archive are audited.
 The API never serves the private directory as static content. These routes
@@ -238,6 +241,13 @@ interruption. After three failed attempts, an administrator alert stays open
 until the document is archived; the file cannot be downloaded. DOCX/XLSX,
 photo normalization, retention enforcement, monitoring and encrypted off-host
 backups are separate production gates.
+
+The public ID endpoint exposes a photo URL only while the latest consent event
+is `grant` and a clean photo exists. Revocation immediately removes the photo
+from the public card and invalidates pending print-photo access. Print Agent
+receives a SHA-256-bound photo URL plus a separate header token valid for ten
+minutes and one successful download; the secret never enters the URL. The agent
+additionally needs the `print.photos.read_once` scope.
 
 ## Controlled employee export slice
 

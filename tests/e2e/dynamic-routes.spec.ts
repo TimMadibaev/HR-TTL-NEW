@@ -4,7 +4,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
 
-type Fixture={userId:string;employeeId:string;draftId:string;token:string};
+type Fixture={userId:string;employeeId:string;draftId:string;photoId:string;token:string};
 let pool:Pool;
 let fixture:Fixture;
 
@@ -25,7 +25,8 @@ test.beforeAll(async()=>{
   const hostname=new URL(databaseUrl).hostname;
   if (!['localhost','127.0.0.1','[::1]'].includes(hostname)) throw new Error('Dynamic-route E2E may use only local PostgreSQL');
   pool=new Pool({connectionString:databaseUrl});
-  fixture={userId:randomUUID(),employeeId:randomUUID(),draftId:randomUUID(),token:randomBytes(32).toString('hex')};
+  fixture={userId:randomUUID(),employeeId:randomUUID(),draftId:randomUUID(),photoId:randomUUID(),
+    token:randomBytes(32).toString('hex')};
   await pool.query(`INSERT INTO users (id,email,display_name,role,password_hash,totp_secret_ciphertext)
     VALUES ($1,$2,'UI E2E Administrator','platform_admin','test-only','test-only')`,
   [fixture.userId,`ui-e2e-${fixture.userId}@example.invalid`]);
@@ -45,12 +46,19 @@ test.beforeAll(async()=>{
     (id,employee_id,draft_id,kind,position_id,position_name,snapshot_version,fte,effective_from,status,created_by)
     VALUES ($1,$2,$3,'primary','quality-engineer','Инженер по техническому контролю качества','2026-05-19',1,'2030-01-01','planned',$4)`,
   [randomUUID(),fixture.employeeId,fixture.draftId,fixture.userId]);
+  await pool.query(`INSERT INTO employee_documents
+    (id,employee_id,document_type,original_name,mime_type,byte_size,sha256,storage_name,status,uploaded_by,scanned_at)
+    VALUES ($1,$2,'photo','ui-photo.png','image/png',8,$3,$4,'clean',$5,now())`,
+  [fixture.photoId,fixture.employeeId,'0'.repeat(64),randomUUID(),fixture.userId]);
 });
 
 test.afterAll(async()=>{
   if (!pool || !fixture) return;
   await pool.query('DELETE FROM access_audit_events WHERE actor_id=$1',[fixture.userId]);
   await pool.query('DELETE FROM personnel_audit_events WHERE actor_id=$1',[fixture.userId]);
+  await pool.query('DELETE FROM employee_photo_consent_events WHERE employee_id=$1',[fixture.employeeId]);
+  await pool.query('DELETE FROM document_audit_events WHERE document_id=$1',[fixture.photoId]);
+  await pool.query('DELETE FROM employee_documents WHERE id=$1',[fixture.photoId]);
   await pool.query('DELETE FROM appointments WHERE employee_id=$1',[fixture.employeeId]);
   await pool.query('DELETE FROM personnel_change_drafts WHERE id=$1',[fixture.draftId]);
   await pool.query('DELETE FROM employees WHERE id=$1',[fixture.employeeId]);
@@ -87,7 +95,23 @@ test('employee dynamic route renders its complete protected card',async({page})=
   await expect(page.getByRole('heading',{level:1,name:/Тестовый Сотрудник Экран/})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Назначения и совмещения'})).toBeVisible();
   await expect(page.getByText('Инженер по техническому контролю качества',{exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Согласие на использование'})).toBeVisible();
+  await expect(page.getByText('Согласие не действует',{exact:true})).toBeVisible();
   await assertPageQuality(page,errors);
+});
+
+test('HR can review the controlled photo consent dialog',async({page})=>{
+  const errors=collectConsoleErrors(page);
+  await pool.query("UPDATE users SET role='hr_admin' WHERE id=$1",[fixture.userId]);
+  await page.goto(`/employees/${fixture.employeeId}`,{waitUntil:'networkidle'});
+  await page.getByRole('button',{name:'Зафиксировать согласие'}).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Зафиксировать согласие'})).toBeVisible();
+  await expect(page.getByLabel('Основание')).toBeVisible();
+  await page.waitForTimeout(500);
+  await assertPageQuality(page,errors);
+  await page.getByRole('button',{name:'Закрыть окно'}).click();
+  await pool.query("UPDATE users SET role='platform_admin' WHERE id=$1",[fixture.userId]);
 });
 
 test('approval dynamic route renders project data and card navigation',async({page})=>{

@@ -4,7 +4,7 @@ import type { Request } from 'express';
 import { getConfig } from '../config';
 import { DatabaseService } from '../database.service';
 
-export interface PrintAgentRequest extends Request { printAgent:{id:string}; }
+export interface PrintAgentRequest extends Request { printAgent:{id:string;scopes:string[]}; }
 
 function literal(value:string|undefined):string { return (value ?? '').trim(); }
 function sameHex(a:string,b:string):boolean {
@@ -34,6 +34,6 @@ export class PrintAgentGuard implements CanActivate {
       || !['print.jobs.claim','print.jobs.read_payload','print.jobs.submit_result'].every((scope)=>row.scopes.includes(scope))) {
       throw new UnauthorizedException('Неверные учётные данные агента');
     }
-    req.printAgent={id:agentId};return true;
+    req.printAgent={id:agentId,scopes:row.scopes};return true;
   }
 }

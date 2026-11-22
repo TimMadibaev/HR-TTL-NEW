@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { rm } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { Pool } from 'pg';
@@ -25,6 +25,7 @@ test('contract approval, ID card, InDesign print result and termination cascade 
   const headManagers=new HeadManagerFixture(pool);
   let employeeId:string|undefined;let app:Awaited<ReturnType<typeof NestFactory.create>>|undefined;
   let renderedJobId:string|undefined;
+  let photoDocumentId:string|undefined;let photoStorageName:string|undefined;
   try {
     for (const [key,role] of [['hr','hr_specialist'],['manager','department_manager'],['director','general_director']] as const) {
       await pool.query(`INSERT INTO users (id,email,display_name,role,password_hash,totp_secret_ciphertext)
@@ -76,20 +77,71 @@ test('contract approval, ID card, InDesign print result and termination cascade 
     const published=await mutate('hr',`/id-cards/${card.id}/publish`,{});assert.equal(published.status,200,await published.clone().text());
     const publishedBody=await published.json() as {publicUrl:string};assert.ok(publishedBody.publicUrl);
     const publicPath=new URL(publishedBody.publicUrl).pathname;
-    assert.equal((await fetch(`${new URL(base).origin}${publicPath}`)).status,200);
+    const publicBeforeConsent=await fetch(`${new URL(base).origin}${publicPath}`);
+    assert.equal(publicBeforeConsent.status,200);
+    assert.equal(((await publicBeforeConsent.json()) as {photoUrl:string|null}).photoUrl,null);
+    const photo=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
+    photoDocumentId=randomUUID();photoStorageName=randomUUID();
+    await mkdir(join(config.privateDocumentRoot,'clean'),{recursive:true});
+    await writeFile(join(config.privateDocumentRoot,'clean',photoStorageName),photo,{flag:'wx'});
+    await pool.query(`INSERT INTO employee_documents
+      (id,employee_id,document_type,original_name,mime_type,byte_size,sha256,storage_name,status,uploaded_by,scanned_at)
+      VALUES ($1,$2,'photo','photo.png','image/png',$3,$4,$5,'clean',$6,now())`,
+    [photoDocumentId,employeeId,photo.length,createHash('sha256').update(photo).digest('hex'),photoStorageName,ids.hr]);
+    const consentBefore=await get('hr',`/employees/${employeeId}/photo-consent`);
+    assert.equal(consentBefore.status,200,await consentBefore.clone().text());
+    assert.partialDeepStrictEqual((await consentBefore.json()) as {active:boolean;hasPublishablePhoto:boolean},
+      {active:false,hasPublishablePhoto:true});
+    const granted=await mutate('hr',`/employees/${employeeId}/photo-consent`,{
+      decision:'grant',basis:'Письменное согласие сотрудника для сквозной проверки'});
+    assert.equal(granted.status,200,await granted.clone().text());
+    assert.equal(((await granted.json()) as {active:boolean}).active,true);
+    const publicWithConsent=await fetch(`${new URL(base).origin}${publicPath}`);
+    assert.equal(publicWithConsent.status,200);
+    const publicPhotoPath=new URL(((await publicWithConsent.json()) as {photoUrl:string}).photoUrl).pathname;
+    const publicPhoto=await fetch(`${new URL(base).origin}${publicPhotoPath}`);
+    assert.equal(publicPhoto.status,200,await publicPhoto.clone().text());
+    assert.deepEqual(Buffer.from(await publicPhoto.arrayBuffer()),photo);
     await pool.query(`INSERT INTO credential_templates (id,sha256,version,pdf_preset,status,approved_by,approved_at)
       VALUES ($1,$2,'test','TTL HR ID PDF','approved',$3,now())`,[templateId,'a'.repeat(64),ids.director]);
     await pool.query(`INSERT INTO print_agents (id,token_hash,certificate_fingerprint,scopes,token_expires_at)
-      VALUES ($1,$2,$3,ARRAY['print.jobs.claim','print.jobs.read_payload','print.jobs.submit_result'],now()+interval '1 hour')`,
+      VALUES ($1,$2,$3,ARRAY['print.jobs.claim','print.jobs.read_payload','print.jobs.submit_result',
+        'print.photos.read_once'],now()+interval '1 hour')`,
     [agentId,createHash('sha256').update(agentToken).digest('hex'),fingerprint]);
     const jobResponse=await mutate('hr','/credential-print-jobs',{cardId:card.id,templateId,copies:1,
       idempotencyKey:`job-${randomUUID()}`});assert.equal(jobResponse.status,201,await jobResponse.clone().text());
     const job=(await jobResponse.json()) as {id:string};renderedJobId=job.id;
     const agentHeaders={Authorization:`Bearer ${agentToken}`,'X-TTL-Agent-ID':agentId,
       'X-TTL-Client-Cert-Verified':'SUCCESS','X-TTL-Client-Cert-Fingerprint':fingerprint};
+    await pool.query(`UPDATE print_agents SET scopes=ARRAY['print.jobs.claim','print.jobs.read_payload',
+      'print.jobs.submit_result'] WHERE id=$1`,[agentId]);
+    const noPhotoNext=await fetch(`${base}/print-agent/jobs/next`,{headers:agentHeaders});
+    assert.equal(noPhotoNext.status,200,await noPhotoNext.clone().text());
+    assert.equal(((await noPhotoNext.json()) as {job:{photo:unknown}}).job.photo,null);
+    await pool.query("UPDATE print_agents SET scopes=array_append(scopes,'print.photos.read_once') WHERE id=$1",[agentId]);
     const next=await fetch(`${base}/print-agent/jobs/next`,{headers:agentHeaders});assert.equal(next.status,200,await next.clone().text());
-    const nextBody=await next.json() as {job:{id:string;fields:Record<string,string>}};assert.equal(nextBody.job.id,job.id);
+    const nextBody=await next.json() as {job:{id:string;fields:Record<string,string>;photo:{download_url:string;
+      download_token:string;sha256:string;extension:string}|null}};
+    assert.equal(nextBody.job.id,job.id);
     assert.equal(nextBody.job.fields['ttl.tg.full_name'],'Санҷиш Чопгар');
+    assert.ok(nextBody.job.photo);assert.equal(nextBody.job.photo.extension,'png');
+    assert.equal(nextBody.job.photo.sha256,createHash('sha256').update(photo).digest('hex'));
+    const agentPhotoPath=new URL(nextBody.job.photo.download_url).pathname;
+    const photoHeaders={...agentHeaders,'X-TTL-Photo-Token':nextBody.job.photo.download_token};
+    const agentPhoto=await fetch(`${new URL(base).origin}${agentPhotoPath}`,{headers:photoHeaders});
+    assert.equal(agentPhoto.status,200,await agentPhoto.clone().text());
+    assert.deepEqual(Buffer.from(await agentPhoto.arrayBuffer()),photo);
+    assert.equal((await fetch(`${new URL(base).origin}${agentPhotoPath}`,{headers:photoHeaders})).status,404);
+    const resumed=await fetch(`${base}/print-agent/jobs/next`,{headers:agentHeaders});
+    assert.equal(resumed.status,200,await resumed.clone().text());
+    assert.equal(((await resumed.json()) as {job:{photo:unknown}}).job.photo,null);
+    const revokedConsent=await mutate('hr',`/employees/${employeeId}/photo-consent`,{
+      decision:'revoke',basis:'Отзыв согласия в сквозной проверке'});
+    assert.equal(revokedConsent.status,200,await revokedConsent.clone().text());
+    assert.equal(((await revokedConsent.json()) as {active:boolean}).active,false);
+    assert.equal((await fetch(`${new URL(base).origin}${publicPhotoPath}`)).status,404);
+    const publicAfterRevoke=await fetch(`${new URL(base).origin}${publicPath}`);
+    assert.equal(((await publicAfterRevoke.json()) as {photoUrl:string|null}).photoUrl,null);
     const rendering=await fetch(`${base}/print-agent/jobs/${job.id}/rendering`,{method:'POST',headers:agentHeaders});
     assert.equal(rendering.status,200,await rendering.clone().text());
     assert.equal(((await rendering.json()) as {status:string}).status,'rendering');
@@ -157,11 +209,15 @@ test('contract approval, ID card, InDesign print result and termination cascade 
   } finally {
     await app?.close();
     if (renderedJobId) await rm(join(config.privateDocumentRoot,'print-jobs',`${renderedJobId}.pdf`),{force:true});
+    if (photoStorageName) await rm(join(config.privateDocumentRoot,'clean',photoStorageName),{force:true});
     await pool.query('DELETE FROM credential_audit_events WHERE agent_id=$1 OR actor_user_id=ANY($2::uuid[])',[agentId,Object.values(ids)]);
     await pool.query('DELETE FROM credential_print_jobs WHERE template_id=$1',[templateId]);
     await pool.query('DELETE FROM print_agents WHERE id=$1',[agentId]);
     await pool.query('DELETE FROM credential_templates WHERE id=$1',[templateId]);
     if (employeeId) {
+      await pool.query('DELETE FROM employee_photo_consent_events WHERE employee_id=$1',[employeeId]);
+      await pool.query('DELETE FROM document_audit_events WHERE document_id IN (SELECT id FROM employee_documents WHERE employee_id=$1)',[employeeId]);
+      await pool.query('DELETE FROM employee_documents WHERE employee_id=$1',[employeeId]);
       await pool.query('DELETE FROM employee_id_cards WHERE employee_id=$1',[employeeId]);
       await pool.query('DELETE FROM contracts WHERE employee_id=$1',[employeeId]);
       await pool.query('DELETE FROM personnel_change_draft_contracts WHERE draft_id IN (SELECT id FROM personnel_change_drafts WHERE employee_id=$1)',[employeeId]);

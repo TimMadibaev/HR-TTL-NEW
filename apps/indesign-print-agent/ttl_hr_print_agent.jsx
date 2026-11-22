@@ -317,6 +317,16 @@ function curlGet(cfg, url, outputFile) {
     if (!outputFile.exists) die("HTTPS request did not create response file.");
 }
 
+function curlGetPhoto(cfg, url, token, outputFile) {
+    safeHttpsUrl(url, "photo download URL");
+    token = String(token || "");
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) die("Photo download token is invalid.");
+    if (outputFile.exists && !outputFile.remove()) die("Cannot replace HTTPS response file.");
+    runCommand(curlBase(cfg) + " -H " + commandQuote("X-TTL-Photo-Token: " + token) +
+        " -o " + commandQuote(outputFile.fsName) + " " + commandQuote(url));
+    if (!outputFile.exists) die("HTTPS request did not create photo file.");
+}
+
 function curlPostEmpty(cfg, url, outputFile) {
     safeHttpsUrl(url, "request URL");
     if (outputFile.exists && !outputFile.remove()) die("Cannot replace HTTPS response file.");
@@ -411,7 +421,7 @@ function downloadPhoto(cfg, job, folder) {
     var extension = String(job.photo.extension || "jpg").toLowerCase();
     if (!/^(jpg|jpeg|png|webp)$/.test(extension)) die("Photo extension is not allowed.");
     var file = new File(folder.fsName + "/photo." + extension);
-    curlGet(cfg, url, file);
+    curlGetPhoto(cfg, url, job.photo.download_token, file);
     if (file.length < 16 || file.length > 5242880) die("Downloaded photo has an invalid size.");
     if (job.photo.sha256 && hashSha256(file) !== String(job.photo.sha256).toLowerCase()) die("Photo hash mismatch.");
     return file;

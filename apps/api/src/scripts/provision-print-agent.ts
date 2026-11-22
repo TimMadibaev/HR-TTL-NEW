@@ -18,7 +18,8 @@ async function main():Promise<void>{
   const expiresAt=new Date(Date.now()+days*24*60*60*1000);const pool=new Pool({connectionString:getConfig().databaseUrl});
   try{
     await pool.query(`INSERT INTO print_agents (id,token_hash,certificate_fingerprint,scopes,token_expires_at)
-      VALUES ($1,$2,$3,ARRAY['print.jobs.claim','print.jobs.read_payload','print.jobs.submit_result'],$4)`,
+      VALUES ($1,$2,$3,ARRAY['print.jobs.claim','print.jobs.read_payload','print.jobs.submit_result',
+        'print.photos.read_once'],$4)`,
     [id,tokenHash,fingerprint,expiresAt]);
     stdout.write('\nAgent registered. Copy this token now; it will not be shown again:\n');
     stdout.write(`${token}\n`);

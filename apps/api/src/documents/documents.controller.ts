@@ -9,7 +9,7 @@ import { SessionGuard } from '../auth/session.guard';
 import { getConfig } from '../config';
 import { DocumentsService } from './documents.service';
 
-const typeSchema=z.enum(['contract','order','identity','other']);
+const typeSchema=z.enum(['contract','order','identity','photo','other']);
 const archiveSchema=z.strictObject({reason:z.string().trim().min(3).max(500)});
 const MAX_BYTES=20*1024*1024;
 function localOnly():void {
@@ -47,13 +47,14 @@ export class DocumentsController {
     await this.documents.assertUploadAccess(employeeId,req.auth.user);
     let name:string;
     try { name=decodeURIComponent(rawName); } catch { throw new BadRequestException('Неверное имя файла'); }
+    const maxBytes=type.data==='photo'?5*1024*1024:MAX_BYTES;
     const declared=Number(req.headers['content-length'] ?? 0);
-    if (declared>MAX_BYTES) throw new BadRequestException('Документ больше 20 МБ');
+    if (declared>maxBytes) throw new BadRequestException(type.data==='photo'?'Фотография больше 5 МБ':'Документ больше 20 МБ');
     const parts:Buffer[]=[];let size=0;
     for await (const chunk of req) {
       const part=Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
       size+=part.length;
-      if (size>MAX_BYTES) throw new BadRequestException('Документ больше 20 МБ');
+      if (size>maxBytes) throw new BadRequestException(type.data==='photo'?'Фотография больше 5 МБ':'Документ больше 20 МБ');
       parts.push(part);
     }
     return employeeDocumentSchema.parse(await this.documents.upload(employeeId,req.auth.user,{

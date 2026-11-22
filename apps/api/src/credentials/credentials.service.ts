@@ -4,11 +4,13 @@ import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthUser, ConfirmCredentialPrintJobRequest, CreateCredentialPrintJobRequest, CreateEmployeeIdCardRequest,
-  CredentialPrintJob, EmployeeIdCard, OrganizationNode, PublicEmployeeIdCard } from '@ttl-hr/contracts';
+  CredentialPrintJob,EmployeePhotoConsent,EmployeeIdCard,OrganizationNode,PublicEmployeeIdCard,
+  RecordEmployeePhotoConsent } from '@ttl-hr/contracts';
 import type { PoolClient } from 'pg';
 import { AccessService } from '../access/access.service';
 import { getConfig } from '../config';
 import { DatabaseService } from '../database.service';
+import { DocumentsService } from '../documents/documents.service';
 import { approvedStructure } from '../organization/approved-structure';
 import { cardTokenHash, decryptCardToken, encryptCardToken, newCardToken } from './card-token.crypto';
 
@@ -32,7 +34,17 @@ function pathToPosition(id:string,nodes:OrganizationNode[]=approvedStructure.roo
 
 @Injectable()
 export class CredentialsService {
-  constructor(private readonly db:DatabaseService,private readonly access:AccessService) {}
+  constructor(private readonly db:DatabaseService,private readonly access:AccessService,
+    private readonly documents:DocumentsService) {}
+
+  private async photoSnapshot(employeeId:string):Promise<{documentId:string;sha256:string;mime:string}|null>{
+    const result=await this.db.pool.query<{document_id:string;sha256:string;mime_type:string}>(`SELECT d.id document_id,d.sha256,d.mime_type
+      FROM employee_documents d WHERE d.employee_id=$1 AND d.document_type='photo' AND d.status='clean'
+      AND COALESCE((SELECT decision='grant' FROM employee_photo_consent_events c WHERE c.employee_id=$1
+        ORDER BY c.recorded_at DESC,c.id DESC LIMIT 1),false)=true
+      ORDER BY d.created_at DESC,d.id DESC LIMIT 1`,[employeeId]);
+    const row=result.rows[0];return row?{documentId:row.document_id,sha256:row.sha256,mime:row.mime_type}:null;
+  }
 
   private async employeeScope(employeeId:string,user:AuthUser,client?:PoolClient):Promise<{status:string;fullName:string;
     primary:{positionId:string;positionName:string}}> {
@@ -183,8 +195,63 @@ export class CredentialsService {
       revoked_at,revoke_reason,created_at FROM employee_id_cards WHERE public_token_hash=$1 AND status='published'
       AND valid_until>=(now() AT TIME ZONE 'Asia/Dushanbe')::date`,[cardTokenHash(token)]);
     const row=result.rows[0];if (!row) return null;
+    const photo=await this.photoSnapshot(row.employee_id);
     return {valid:true,fullName:row.full_name_ru,position:row.position_ru,department:row.department_ru,
-      employeeCode:row.employee_code,validUntil:row.valid_until,photoUrl:null};
+      employeeCode:row.employee_code,validUntil:row.valid_until,
+      photoUrl:photo?`${getConfig().appOrigin}/api/v1/public/id-cards/${token}/photo`:null};
+  }
+
+  async publicPhoto(token:string):Promise<{content:Buffer;mime:string}|null>{
+    if(!/^[A-Za-z0-9_-]{43}$/.test(token))return null;
+    const card=await this.db.pool.query<{employee_id:string}>(`SELECT employee_id FROM employee_id_cards
+      WHERE public_token_hash=$1 AND status='published' AND valid_until>=(now() AT TIME ZONE 'Asia/Dushanbe')::date`,
+    [cardTokenHash(token)]);
+    const employeeId=card.rows[0]?.employee_id;if(!employeeId)return null;
+    const photo=await this.photoSnapshot(employeeId);if(!photo)return null;
+    const file=await this.documents.readCleanPhoto(employeeId,photo.documentId);
+    return {content:file.content,mime:file.mime};
+  }
+
+  async photoConsent(employeeId:string,user:AuthUser):Promise<EmployeePhotoConsent>{
+    await this.documents.assertPhotoAccess(employeeId,user);
+    const [event,photo]=await Promise.all([
+      this.db.pool.query<{decision:'grant'|'revoke';basis:string;recorded_at:Date;actor_name:string;
+        evidence_document_id:string|null}>(`SELECT c.decision,c.basis,c.recorded_at,u.display_name actor_name,c.evidence_document_id
+        FROM employee_photo_consent_events c JOIN users u ON u.id=c.actor_id WHERE c.employee_id=$1
+        ORDER BY c.recorded_at DESC,c.id DESC LIMIT 1`,[employeeId]),
+      this.db.pool.query(`SELECT 1 FROM employee_documents WHERE employee_id=$1 AND document_type='photo' AND status='clean' LIMIT 1`,[employeeId]),
+    ]);
+    const row=event.rows[0];return {employeeId,active:row?.decision==='grant',basis:row?.basis??null,
+      recordedAt:row?.recorded_at.toISOString()??null,actorName:row?.actor_name??null,
+      evidenceDocumentId:row?.evidence_document_id??null,hasPublishablePhoto:Boolean(photo.rowCount)};
+  }
+
+  async recordPhotoConsent(employeeId:string,input:RecordEmployeePhotoConsent,user:AuthUser):Promise<EmployeePhotoConsent>{
+    await this.documents.assertPhotoAccess(employeeId,user,true);
+    if(input.decision==='grant'){
+      const photo=await this.db.pool.query(`SELECT 1 FROM employee_documents WHERE employee_id=$1
+        AND document_type='photo' AND status='clean' LIMIT 1`,[employeeId]);
+      if(!photo.rowCount)throw new ConflictException('Сначала загрузите и дождитесь проверки фотографии');
+    }
+    if(input.evidenceDocumentId){
+      const evidence=await this.db.pool.query(`SELECT 1 FROM employee_documents WHERE id=$1 AND employee_id=$2
+        AND status='clean'`,[input.evidenceDocumentId,employeeId]);
+      if(!evidence.rowCount)throw new BadRequestException('Подтверждающий документ недоступен');
+    }
+    const client=await this.db.pool.connect();
+    try{
+      await client.query('BEGIN');
+      await client.query(`INSERT INTO employee_photo_consent_events
+        (id,employee_id,decision,basis,evidence_document_id,actor_id) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [randomUUID(),employeeId,input.decision,input.basis,input.evidenceDocumentId??null,user.id]);
+      if(input.decision==='revoke')await client.query(`UPDATE credential_print_jobs SET photo_document_id=NULL,
+        photo_token_hash=NULL,photo_expires_at=NULL,photo_consumed_at=NULL,updated_at=now()
+        WHERE employee_id=$1 AND status IN ('queued','claimed','rendering')`,[employeeId]);
+      await client.query(`INSERT INTO credential_audit_events(actor_user_id,event_type,reason)
+        VALUES ($1,$2,$3)`,[user.id,input.decision==='grant'?'photo_consent_granted':'photo_consent_revoked',input.basis]);
+      await client.query('COMMIT');
+    }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+    return this.photoConsent(employeeId,user);
   }
 
   async createJob(input:CreateCredentialPrintJobRequest,user:AuthUser):Promise<CredentialPrintJob> {
@@ -201,20 +268,22 @@ export class CredentialsService {
     const existing=await this.db.pool.query<JobRow>(this.jobSelect('WHERE j.created_by=$1 AND j.idempotency_key=$2'),[user.id,input.idempotencyKey]);
     if (existing.rowCount) return this.mapJob(existing.rows[0]!);
     const id=randomUUID();const publicUrl=`${getConfig().appOrigin}/api/v1/public/id-cards/${token}`;
+    const photo=await this.photoSnapshot(row.employee_id);
     const fields={'ttl.ru.employee_code':row.employee_code,'ttl.ru.full_name':row.full_name_ru,
       'ttl.ru.position':row.position_ru,'ttl.ru.department':row.department_ru,'ttl.ru.issue_date':row.issue_date,
       'ttl.ru.valid_until':row.valid_until,'ttl.ru.qr_url':publicUrl,'ttl.tg.employee_code':row.employee_code,
       'ttl.tg.full_name':row.full_name_tg,'ttl.tg.position':row.position_tg,'ttl.tg.department':row.department_tg,
       'ttl.tg.issue_date':row.issue_date,'ttl.tg.valid_until':row.valid_until,'ttl.tg.qr_url':publicUrl};
     const created=await this.db.pool.query<JobRow>(`WITH created AS (INSERT INTO credential_print_jobs
-      (id,card_id,employee_id,template_id,template_sha256,idempotency_key,copies,fields_snapshot,status,created_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'queued',$9) RETURNING *)
+      (id,card_id,employee_id,template_id,template_sha256,idempotency_key,copies,fields_snapshot,status,created_by,photo_document_id)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'queued',$9,$10) RETURNING *)
       SELECT j.id,j.card_id,j.employee_id,j.template_id,j.template_sha256,j.copies,
       concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS employee_full_name,j.status,j.claimed_by,j.pdf_sha256,
       j.pdf_bytes,j.error_code,j.created_at,j.claimed_at,j.completed_at,j.pdf_expires_at,j.printed_copies,j.printer_name,
       j.operator_notes,NULL::text AS confirmed_by_display_name,j.confirmed_at
       FROM created j JOIN employees e ON e.id=j.employee_id`,
-    [id,row.id,row.employee_id,input.templateId,template.rows[0]!.sha256,input.idempotencyKey,input.copies,fields,user.id]);
+    [id,row.id,row.employee_id,input.templateId,template.rows[0]!.sha256,input.idempotencyKey,input.copies,fields,user.id,
+      photo?.documentId??null]);
     await this.db.pool.query(`INSERT INTO credential_audit_events (card_id,job_id,actor_user_id,event_type)
       VALUES ($1,$2,$3,'job_queued')`,[row.id,id,user.id]);return this.mapJob(created.rows[0]!);
   }

@@ -12,7 +12,7 @@ import { scanWithClamd } from './clamd';
 import { validateUpload } from './file-validation';
 
 const MAX_BYTES=20*1024*1024;
-type DocumentType='contract'|'order'|'identity'|'other';
+type DocumentType='contract'|'order'|'identity'|'photo'|'other';
 type DocumentRow={id:string;employee_id:string;document_type:DocumentType;original_name:string;mime_type:string;
   byte_size:number;sha256:string;storage_name:string;status:EmployeeDocument['status'];version:number;
   expires_on:string|null;created_at:Date;scan_attempts:number;next_scan_at:Date|null;uploaded_by:string};
@@ -60,6 +60,10 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
     await this.authorize(employeeId,user,true);
   }
 
+  async assertPhotoAccess(employeeId:string,user:AuthUser,write=false):Promise<void>{
+    await this.authorize(employeeId,user,write);
+  }
+
   private async row(employeeId:string,id:string):Promise<DocumentRow> {
     const result=await this.db.pool.query<DocumentRow>(`SELECT id,employee_id,document_type,original_name,mime_type,
       byte_size,sha256,storage_name,status,version,expires_on::text,created_at,
@@ -80,8 +84,13 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
 
   async upload(employeeId:string,user:AuthUser,input:{name:string;mime:string;type:DocumentType;expiresOn:string|null;content:Buffer}):Promise<EmployeeDocument> {
     await this.authorize(employeeId,user,true);
-    if (!input.content.length || input.content.length>MAX_BYTES) throw new BadRequestException('Размер документа должен быть от 1 байта до 20 МБ');
+    const maxBytes=input.type==='photo'?5*1024*1024:MAX_BYTES;
+    if (!input.content.length || input.content.length>maxBytes) throw new BadRequestException(input.type==='photo'
+      ?'Размер фотографии должен быть от 1 байта до 5 МБ':'Размер документа должен быть от 1 байта до 20 МБ');
     const mime=validateUpload(input.name,input.mime,input.content);
+    if(input.type==='photo'&&!['image/jpeg','image/png'].includes(mime)){
+      throw new BadRequestException('Фотография должна быть в формате JPG или PNG');
+    }
     const config=getConfig();
     const id=randomUUID(),storageName=randomUUID();
     const quarantine=join(config.privateDocumentRoot,'quarantine');
@@ -215,6 +224,22 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
     await this.db.pool.query(`INSERT INTO document_audit_events(document_id,actor_id,event_type)
       VALUES ($1,$2,'downloaded')`,[id,user.id]);
     return {name:row.original_name,mime:row.mime_type,content};
+  }
+
+  async readCleanPhoto(employeeId:string,id:string):Promise<{content:Buffer;mime:string;sha256:string;extension:'jpg'|'png'}>{
+    const result=await this.db.pool.query<DocumentRow>(`SELECT id,employee_id,document_type,original_name,mime_type,
+      byte_size,sha256,storage_name,status,version,expires_on::text,created_at,scan_attempts,next_scan_at,uploaded_by
+      FROM employee_documents WHERE id=$1 AND employee_id=$2 AND document_type='photo' AND status='clean'`,[id,employeeId]);
+    const row=result.rows[0];if(!row)throw new NotFoundException('Фотография недоступна');
+    if(row.byte_size>5*1024*1024||!['image/jpeg','image/png'].includes(row.mime_type))throw new ConflictException('Фотография не прошла проверку формата');
+    const path=join(getConfig().privateDocumentRoot,'clean',row.storage_name);let content:Buffer;
+    try{
+      const info=await stat(path);if(!info.isFile()||info.size!==row.byte_size)throw new Error('Photo size mismatch');
+      content=await readFile(path);if(createHash('sha256').update(content).digest('hex')!==row.sha256)throw new Error('Photo hash mismatch');
+      const mime=validateUpload(row.original_name,row.mime_type,content);
+      if(!['image/jpeg','image/png'].includes(mime))throw new Error('Photo type mismatch');
+    }catch{throw new ServiceUnavailableException('Фотография недоступна; требуется проверка целостности');}
+    return {content,mime:row.mime_type,sha256:row.sha256,extension:row.mime_type==='image/png'?'png':'jpg'};
   }
 
   async archive(employeeId:string,id:string,user:AuthUser,reason:string):Promise<EmployeeDocument> {
