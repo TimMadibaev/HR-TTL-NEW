@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, Put, Query, Req,
   UseGuards, ForbiddenException } from '@nestjs/common';
-import { accessPolicySchema,actionPermissionSchema,deleteAccessPolicySchema,managerMappingSchema,
-  putAccessPolicySchema,putActionPermissionSchema,putManagerMappingSchema } from '@ttl-hr/contracts';
+import { accessPolicySchema,actionPermissionSchema,deleteAccessPolicySchema,
+  putAccessPolicySchema,putActionPermissionSchema } from '@ttl-hr/contracts';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service';
 import type { AuthenticatedRequest } from '../auth/session.guard';
@@ -76,11 +76,4 @@ export class AccessController {
     await this.access.deleteActionPermission(id,parsed.data.reason,req.auth.user.id);
   }
 
-  @Put('managers/:nodeId')
-  async putManager(@Req() req: AuthenticatedRequest, @Param('nodeId') nodeId: string, @Body() body: unknown) {
-    await this.requireAdmin(req,true);
-    const parsed=putManagerMappingSchema.safeParse(body);
-    if (!parsed.success) throw new BadRequestException('Выберите руководителя и укажите причину');
-    return managerMappingSchema.parse(await this.access.putManager(nodeId,parsed.data.userId,parsed.data.reason,req.auth.user.id));
-  }
 }

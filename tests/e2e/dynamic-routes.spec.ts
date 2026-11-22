@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
@@ -9,7 +10,16 @@ let fixture:Fixture;
 
 test.describe.configure({mode:'serial'});
 
+async function waitForWeb():Promise<void>{
+  for(let attempt=0;attempt<60;attempt+=1){
+    try{const response=await fetch('http://127.0.0.1:3000/login');if(response.ok)return;}catch{}
+    await delay(500);
+  }
+  throw new Error('Local web container did not become ready within 30 seconds');
+}
+
 test.beforeAll(async()=>{
+  await waitForWeb();
   const databaseUrl=process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error('DATABASE_URL is required for isolated UI fixtures');
   const hostname=new URL(databaseUrl).hostname;
@@ -86,5 +96,21 @@ test('approval dynamic route renders project data and card navigation',async({pa
   await expect(page.getByRole('heading',{level:1,name:/Приём: Тестовый Сотрудник Экран/})).toBeVisible();
   await expect(page.getByText('Изолированная UI-проверка')).toBeVisible();
   await expect(page.getByRole('link',{name:'Карточка сотрудника'})).toHaveAttribute('href',`/employees/${fixture.employeeId}`);
+  await assertPageQuality(page,errors);
+});
+
+test('head manager source is explicit in staffing and read-only in access',async({page})=>{
+  const errors=collectConsoleErrors(page);
+  await pool.query("UPDATE users SET role='hr_admin' WHERE id=$1",[fixture.userId]);
+  await page.goto('/staffing',{waitUntil:'networkidle'});
+  await page.getByRole('button',{name:'Подготовить проект'}).click();
+  await expect(page.getByRole('checkbox',{name:/Руководящая штатная единица/})).toBeVisible();
+  await page.waitForTimeout(500);
+  await assertPageQuality(page,errors);
+  await pool.query("UPDATE users SET role='platform_admin' WHERE id=$1",[fixture.userId]);
+  await page.goto('/access',{waitUntil:'networkidle'});
+  await expect(page.getByRole('heading',{name:'Руководители согласования'})).toBeVisible();
+  await expect(page.getByText(/Изменить маршрут вручную в разделе доступа нельзя/)).toBeVisible();
+  await expect(page.getByRole('button',{name:'Назначить',exact:true})).toHaveCount(0);
   await assertPageQuality(page,errors);
 });

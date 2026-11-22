@@ -165,8 +165,15 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
       const missing:string[]=[];
       for (const nodeId of managerNodes) {
         const result=await client.query<{user_id:string;role:string}>(`SELECT u.id AS user_id,u.role
-          FROM approval_managers m JOIN users u ON u.id=m.user_id AND u.active=true WHERE m.node_id=$1`,[nodeId]);
-        if (!result.rowCount || !['department_manager','general_director'].includes(result.rows[0]!.role)) missing.push(nodeId);
+          FROM staffing_slots s JOIN appointments a ON a.staffing_slot_id=s.id AND a.status='active'
+          JOIN users u ON u.employee_id=a.employee_id AND u.active=true
+          WHERE s.position_id=$1 AND s.is_head=true AND s.status='active'
+            AND a.effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
+            AND (a.effective_to IS NULL OR a.effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)
+            AND s.effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
+            AND (s.effective_to IS NULL OR s.effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)
+          ORDER BY u.id`,[nodeId]);
+        if (result.rowCount!==1 || !['department_manager','general_director'].includes(result.rows[0]!.role)) missing.push(nodeId);
         else if (result.rows[0]!.role!=='general_director') reviewers.add(result.rows[0]!.user_id);
       }
       if (missing.length) throw new ConflictException({code:'MANAGER_UNASSIGNED',

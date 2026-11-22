@@ -110,7 +110,13 @@ export class AccessService {
          WHERE (subject_type='role' AND subject_id=$1) OR (subject_type='user' AND subject_id=$2)`,
         [user.role,user.id],
       ),
-      this.db.pool.query<{ node_id: string }>('SELECT node_id FROM approval_managers WHERE user_id=$1', [user.id]),
+      this.db.pool.query<{node_id:string}>(`SELECT DISTINCT s.position_id node_id
+        FROM users u JOIN appointments a ON a.employee_id=u.employee_id AND a.status='active'
+        JOIN staffing_slots s ON s.id=a.staffing_slot_id AND s.is_head=true AND s.status='active'
+        WHERE u.id=$1 AND u.active=true AND a.effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
+          AND (a.effective_to IS NULL OR a.effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)
+          AND s.effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
+          AND (s.effective_to IS NULL OR s.effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)`,[user.id]),
     ]);
     return { user, policies: policies.rows, managerNodes: managers.rows.map((row) => row.node_id) };
   }
@@ -207,29 +213,16 @@ export class AccessService {
 
   async managers(): Promise<{items:Array<{nodeId:string;userId:string;displayName:string}>}> {
     const result = await this.db.pool.query<{node_id:string;user_id:string;display_name:string}>(
-      'SELECT m.node_id,m.user_id,u.display_name FROM approval_managers m JOIN users u ON u.id=m.user_id ORDER BY m.node_id');
+      `SELECT s.position_id node_id,u.id user_id,u.display_name
+       FROM staffing_slots s JOIN appointments a ON a.staffing_slot_id=s.id AND a.status='active'
+       JOIN users u ON u.employee_id=a.employee_id AND u.active=true
+       WHERE s.is_head=true AND s.status='active'
+         AND a.effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
+         AND (a.effective_to IS NULL OR a.effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)
+         AND s.effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
+         AND (s.effective_to IS NULL OR s.effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)
+       ORDER BY s.position_id,u.display_name`);
     return managerMappingsSchema.parse({items:result.rows.map((row)=>({nodeId:row.node_id,userId:row.user_id,displayName:row.display_name}))});
-  }
-
-  async putManager(nodeId: string, userId: string, reason: string, actorId: string): Promise<{nodeId:string;userId:string;displayName:string}> {
-    if (!findNode(nodeId) || nodeId === 'ceo') throw new BadRequestException('Неизвестная ветка структуры');
-    const client = await this.db.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const user = await client.query<{display_name:string;role:string}>(
-        'SELECT display_name,role FROM users WHERE id=$1 AND active=true',[userId]);
-      if (!user.rowCount || !['department_manager','general_director'].includes(user.rows[0]!.role)) {
-        throw new BadRequestException('Выберите действующего руководителя или генерального директора');
-      }
-      await client.query(`INSERT INTO approval_managers (node_id,user_id,updated_by) VALUES ($1,$2,$3)
-        ON CONFLICT (node_id) DO UPDATE SET user_id=EXCLUDED.user_id,updated_by=EXCLUDED.updated_by,updated_at=now()`,
-      [nodeId,userId,actorId]);
-      await client.query(`INSERT INTO access_audit_events (actor_id,event_type,subject_id,reason)
-        VALUES ($1,'manager_mapping_set',$2,$3)`,[actorId,`${nodeId}:${userId}`,reason]);
-      await client.query('COMMIT');
-      return {nodeId,userId,displayName:user.rows[0]!.display_name};
-    } catch (error) { await client.query('ROLLBACK'); throw error; }
-    finally { client.release(); }
   }
 
   async effective(userId:string, employeeId:string):Promise<{work:boolean;personal:boolean;sensitive:boolean}> {

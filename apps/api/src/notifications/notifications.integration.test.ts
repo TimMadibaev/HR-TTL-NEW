@@ -6,6 +6,7 @@ import { NestFactory } from '@nestjs/core';
 import { Pool } from 'pg';
 import { AppModule } from '../app.module';
 import { getConfig } from '../config';
+import { HeadManagerFixture } from '../test/head-manager-fixture';
 import { NotificationsService } from './notifications.service';
 
 test('expiry reminders are scoped, idempotent and privately acknowledged',async(context)=>{
@@ -15,6 +16,7 @@ test('expiry reminders are scoped, idempotent and privately acknowledged',async(
   }
   const pool=new Pool({connectionString:config.databaseUrl});
   const users={hr:randomUUID(),manager:randomUUID(),self:randomUUID()};
+  const headManagers=new HeadManagerFixture(pool);
   const tokens=Object.fromEntries(Object.keys(users).map((key)=>[key,randomBytes(32).toString('hex')])) as Record<keyof typeof users,string>;
   const employeeId=randomUUID(),hireDraftId=randomUUID(),contractDraftId=randomUUID(),appointmentId=randomUUID();
   const documentId=randomUUID(),contractId=randomUUID();
@@ -50,8 +52,7 @@ test('expiry reminders are scoped, idempotent and privately acknowledged',async(
       (id,employee_id,document_type,original_name,mime_type,byte_size,sha256,storage_name,status,expires_on,uploaded_by)
       VALUES ($1,$2,'identity','Тест.pdf','application/pdf',10,$3,$4,'clean',current_date+6,$5)`,
     [documentId,employeeId,'a'.repeat(64),randomUUID(),users.hr]);
-    await pool.query(`INSERT INTO approval_managers(node_id,user_id,updated_by) VALUES ('first-deputy',$1,$2)`,
-      [users.manager,users.hr]);
+    await headManagers.assign('first-deputy',users.manager,users.hr);
     await pool.query(`INSERT INTO access_policies(id,subject_type,subject_id,category,effect,scope,unit_id)
       VALUES ($1,'user',$2,'sensitive','allow','unit','first-deputy')`,[randomUUID(),users.self]);
 
@@ -86,11 +87,10 @@ test('expiry reminders are scoped, idempotent and privately acknowledged',async(
     assert.equal(((await (await get('hr','/unread-count')).json())as{count:number}).count,3);
     const managerList=await get('manager','?filter=unread&limit=10');
     const managerBody=await managerList.json() as {items:Array<{id:string}>};assert.equal(managerBody.items.length,2);
-    await pool.query("DELETE FROM approval_managers WHERE node_id='first-deputy' AND user_id=$1",[users.manager]);
+    await headManagers.unassign('first-deputy');
     assert.equal(((await (await get('manager','/unread-count')).json())as{count:number}).count,0);
     assert.equal((await post('manager',`/${managerBody.items[0]!.id}/read`)).status,404);
-    await pool.query(`INSERT INTO approval_managers(node_id,user_id,updated_by) VALUES ('first-deputy',$1,$2)`,
-      [users.manager,users.hr]);
+    await headManagers.assign('first-deputy',users.manager,users.hr);
     assert.equal(((await (await get('manager','/unread-count')).json())as{count:number}).count,2);
     assert.equal((await post('hr',`/${listBody.items[0]!.id}/read`,false)).status,403);
     assert.equal((await post('manager',`/${listBody.items[0]!.id}/read`)).status,404);
@@ -102,7 +102,7 @@ test('expiry reminders are scoped, idempotent and privately acknowledged',async(
     await app?.close();
     await pool.query('DELETE FROM notifications WHERE employee_id=$1',[employeeId]);
     await pool.query("DELETE FROM access_policies WHERE subject_type='user' AND subject_id=$1",[users.self]);
-    await pool.query("DELETE FROM approval_managers WHERE node_id='first-deputy' AND updated_by=$1",[users.hr]);
+    await headManagers.cleanup();
     await pool.query('DELETE FROM employee_documents WHERE id=$1',[documentId]);
     await pool.query('DELETE FROM contracts WHERE id=$1',[contractId]);
     await pool.query('DELETE FROM appointments WHERE id=$1',[appointmentId]);

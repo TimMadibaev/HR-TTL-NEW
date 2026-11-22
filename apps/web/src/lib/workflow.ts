@@ -77,7 +77,6 @@ export async function getAccessPolicies(): Promise<AccessPolicy[]> { return (awa
 export const putAccessPolicy = (body: Omit<AccessPolicy, 'id'> & { reason: string }, csrf: string) => call<AccessPolicy>('/access/policies', { method: 'PUT', body: JSON.stringify(body) }, csrf);
 export const deleteAccessPolicy = (id: string, reason: string, csrf: string) => call<void>(`/access/policies/${encodeURIComponent(id)}`, { method: 'DELETE', body: JSON.stringify({ reason }) }, csrf);
 export async function getManagerMappings(): Promise<ManagerMapping[]> { return (await call<{ items: ManagerMapping[] }>('/access/managers')).items; }
-export const putManagerMapping = (nodeId: string, userId: string, reason: string, csrf: string) => call<ManagerMapping>(`/access/managers/${encodeURIComponent(nodeId)}`, { method: 'PUT', body: JSON.stringify({ userId, reason }) }, csrf);
 export const getEffectiveAccess = (userId: string, employeeId: string) => call<{ work: boolean; personal: boolean; sensitive: boolean }>(`/access/effective?userId=${encodeURIComponent(userId)}&employeeId=${encodeURIComponent(employeeId)}`);
 export async function getActionPermissions():Promise<ActionPermission[]>{return (await call<{items:ActionPermission[]}>('/access/action-permissions')).items;}
 export const putActionPermission=(body:Omit<ActionPermission,'id'>&{reason:string},csrf:string)=>call<ActionPermission>(

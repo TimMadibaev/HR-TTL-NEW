@@ -64,7 +64,13 @@ export class EmployeeExportProcessor {
     const [policies,managers]=await Promise.all([
       this.pool.query<PolicyRow>(`SELECT category,effect,scope,unit_id FROM access_policies
         WHERE (subject_type='role' AND subject_id=$1) OR (subject_type='user' AND subject_id=$2)`,[user.role,user.id]),
-      this.pool.query<{node_id:string}>('SELECT node_id FROM approval_managers WHERE user_id=$1',[user.id]),
+      this.pool.query<{node_id:string}>(`SELECT DISTINCT s.position_id node_id
+        FROM users u JOIN appointments a ON a.employee_id=u.employee_id AND a.status='active'
+        JOIN staffing_slots s ON s.id=a.staffing_slot_id AND s.is_head=true AND s.status='active'
+        WHERE u.id=$1 AND u.active=true AND a.effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
+          AND (a.effective_to IS NULL OR a.effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)
+          AND s.effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
+          AND (s.effective_to IS NULL OR s.effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)`,[user.id]),
     ]);
     return {user,policies:policies.rows,managerNodes:managers.rows.map((row)=>row.node_id)};
   }

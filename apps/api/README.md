@@ -103,7 +103,9 @@ submitted and approved. All new employee routes return 503 outside local mode.
 ## Local access and approval slice
 
 Private interactive commands `provision:hr-admin`, `provision:director`, and
-`provision:manager` create additional role accounts with password and TOTP.
+`provision:manager` creates an additional role account with password and TOTP
+and requires the UUID of an existing employee card. Manager scope is then
+derived from that employee's active appointment to an `is_head` staffing slot.
 They are disabled outside local mode. Passwords and authenticator secrets are
 never included in source or shared logs.
 
@@ -128,8 +130,7 @@ override still applies to the employee card.
 | PUT | `/access/policies` | Upsert a policy with `subjectType`, `subjectId`, `category`, `effect`, `scope`, optional `unitId`, and `reason` |
 | DELETE | `/access/policies/:id` | Delete a policy with JSON `{reason}` |
 | GET | `/access/effective?userId=&employeeId=` | Calculated work/personal/sensitive view rights for a selected employee |
-| GET | `/access/managers` | Mapped structure branches and reviewers |
-| PUT | `/access/managers/:nodeId` | Map a branch to `{userId,reason}` |
+| GET | `/access/managers` | Computed active `is_head` branch managers (read-only) |
 | GET | `/personnel-change-drafts` | Role-filtered project queue |
 | GET | `/personnel-change-drafts/:id` | Project, assignments, and manager reviews |
 | GET | `/employees/:employeeId/appointments/as-of?date=YYYY-MM-DD` | Effective appointment history on a selected date; platform admin may add ISO `recordedAt` to see what was known at that recorded time |
@@ -142,7 +143,7 @@ override still applies to the employee card.
 
 All mutations require exact `Origin` and CSRF. Access changes require a fresh
 password reauthentication within 10 minutes and a reason; the final director
-decision also requires fresh reauthentication. Policy changes, manager mappings,
+decision also requires fresh reauthentication. Policy changes,
 reviews, decisions, and sensitive reads are audited. Free-text `basis` is
 decision data visible to authorized HR, assigned manager, and director: do not
 enter passport, INN, or medical data there.
@@ -153,7 +154,8 @@ approval after a manager rejection requires a corrected draft and new review.
 The approval route is derived from the approved organization tree. A position
 directly under the general director needs no duplicate manager step. Other
 positions require an administrator to map the immediate parent branch to an
-active manager or director. Missing mapping blocks submission. A future-dated
+active manager or director occupying the branch's `is_head` staffing slot. A
+missing or ambiguous active head appointment blocks submission. A future-dated
 approved hire remains `candidate` with planned appointments. Ending a secondary
 appointment follows the same manager/director route and never ends the primary
 appointment. A primary transfer includes the current and proposed branches in

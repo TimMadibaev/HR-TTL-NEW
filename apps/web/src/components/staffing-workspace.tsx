@@ -102,6 +102,8 @@ function Workspace({ session }: { session: AuthSession }) {
   const [retry, setRetry] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [action, setAction] = useState<"create" | "update" | "close">("create");
+  const [targetSlotId, setTargetSlotId] = useState("");
+  const [isHead, setIsHead] = useState(false);
   const lastSubmission = useRef<{ fingerprint: string; key: string } | null>(null);
   const canCreate = ["hr_specialist", "hr_admin"].includes(session.user.role);
   const canDecide = session.user.role === "general_director";
@@ -166,6 +168,7 @@ function Workspace({ session }: { session: AuthSession }) {
           action === "close" ? undefined : String(data.get("positionId")),
         plannedFte:
           action === "close" ? undefined : Number(data.get("plannedFte")),
+        isHead: action === "close" ? false : isHead,
         effectiveDate: String(data.get("effectiveDate")),
         notes: String(data.get("notes") || "") || undefined,
         basis: String(data.get("basis")),
@@ -180,6 +183,8 @@ function Workspace({ session }: { session: AuthSession }) {
       await refresh();
       lastSubmission.current = null;
       form.reset();
+      setTargetSlotId("");
+      setIsHead(false);
       setDialogOpen(false);
       setNotice("Проект сохранён и направлен генеральному директору.");
     } catch (cause) {
@@ -293,9 +298,11 @@ function Workspace({ session }: { session: AuthSession }) {
                         Вид изменения
                         <select
                           value={action}
-                          onChange={(event) =>
-                            setAction(event.target.value as typeof action)
-                          }
+                          onChange={(event) => {
+                            setAction(event.target.value as typeof action);
+                            setTargetSlotId("");
+                            setIsHead(false);
+                          }}
                         >
                           <option value="create">Новая штатная единица</option>
                           <option value="update">Изменить единицу</option>
@@ -305,7 +312,15 @@ function Workspace({ session }: { session: AuthSession }) {
                       {action !== "create" && (
                         <label>
                           Штатная единица
-                          <select name="targetSlotId" required>
+                          <select
+                            name="targetSlotId"
+                            required
+                            value={targetSlotId}
+                            onChange={(event) => {
+                              setTargetSlotId(event.target.value);
+                              setIsHead(active.find((item) => item.id === event.target.value)?.isHead ?? false);
+                            }}
+                          >
                             <option value="">Выберите единицу</option>
                             {active.map((item) => (
                               <option key={item.id} value={item.id}>
@@ -353,6 +368,16 @@ function Workspace({ session }: { session: AuthSession }) {
                               step="0.01"
                               defaultValue="1"
                             />
+                          </label>
+                          <label className="staffing-checkbox-label">
+                            <input
+                              name="isHead"
+                              type="checkbox"
+                              checked={isHead}
+                              onChange={(event) => setIsHead(event.target.checked)}
+                            />
+                            Руководящая штатная единица
+                            <small>Действующий сотрудник на этой единице руководит веткой структуры.</small>
                           </label>
                         </>
                       )}
@@ -476,6 +501,7 @@ function Workspace({ session }: { session: AuthSession }) {
                     <tr>
                       <th>Код</th>
                       <th>Должность</th>
+                      <th>Тип</th>
                       <th>План</th>
                       <th>Занято</th>
                       <th>Вакантно</th>
@@ -489,6 +515,7 @@ function Workspace({ session }: { session: AuthSession }) {
                           <strong>{item.code}</strong>
                         </td>
                         <td>{item.positionName}</td>
+                        <td>{item.isHead ? "Руководитель" : "Обычная"}</td>
                         <td>{number(item.plannedFte)}</td>
                         <td>{number(item.occupiedFte)}</td>
                         <td>

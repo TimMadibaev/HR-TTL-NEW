@@ -215,7 +215,6 @@ export const putAccessPolicySchema = z.strictObject({
 export const deleteAccessPolicySchema = z.strictObject({ reason: z.string().trim().min(3).max(500) });
 export const managerMappingSchema = z.object({ nodeId: z.string(), userId: z.uuid(), displayName: z.string() });
 export const managerMappingsSchema = z.object({ items: z.array(managerMappingSchema) });
-export const putManagerMappingSchema = z.strictObject({ userId: z.uuid(), reason: z.string().trim().min(3).max(500) });
 export type AccessPolicy = z.infer<typeof accessPolicySchema>;
 
 export const actionCapabilitySchema=z.enum([
@@ -308,7 +307,7 @@ export const staffingSlotSchema=z.object({
   id:z.uuid(),code:z.string().min(1),positionId:z.string().min(1),positionName:z.string().min(1),
   plannedFte:z.number().positive().max(1),occupiedFte:z.number().nonnegative(),vacantFte:z.number().nonnegative(),
   effectiveFrom:z.iso.date(),effectiveTo:z.iso.date().nullable(),status:staffingSlotStatusSchema,isCurrent:z.boolean(),
-  notes:z.string().nullable(),createdAt:z.iso.datetime(),
+  isHead:z.boolean(),notes:z.string().nullable(),createdAt:z.iso.datetime(),
 });
 export const staffingSummarySchema=z.object({items:z.array(staffingSlotSchema),totals:z.object({
   plannedFte:z.number().nonnegative(),occupiedFte:z.number().nonnegative(),vacantFte:z.number().nonnegative(),
@@ -316,7 +315,7 @@ export const staffingSummarySchema=z.object({items:z.array(staffingSlotSchema),t
 })});
 export const createStaffingSlotSchema=z.strictObject({
   code:z.string().trim().min(2).max(50).regex(/^[A-Za-z0-9._-]+$/),positionId:z.string().min(1),
-  plannedFte:z.number().positive().max(1),effectiveFrom:z.iso.date(),notes:z.string().trim().max(1000).optional(),
+  plannedFte:z.number().positive().max(1),isHead:z.boolean().default(false),effectiveFrom:z.iso.date(),notes:z.string().trim().max(1000).optional(),
   reason:z.string().trim().min(3).max(1000),
 });
 export type StaffingSlot=z.infer<typeof staffingSlotSchema>;
@@ -328,7 +327,7 @@ export const staffingChangeStatusSchema=z.enum(['pending_approval','approved','a
 export const staffingChangeRequestSchema=z.object({
   id:z.uuid(),action:staffingChangeActionSchema,targetSlotId:z.uuid().nullable(),status:staffingChangeStatusSchema,
   code:z.string(),positionId:z.string(),positionName:z.string(),plannedFte:z.number().positive().max(1),
-  effectiveDate:z.iso.date(),notes:z.string().nullable(),basis:z.string(),createdByName:z.string(),
+  isHead:z.boolean(),effectiveDate:z.iso.date(),notes:z.string().nullable(),basis:z.string(),createdByName:z.string(),
   createdAt:z.iso.datetime(),decidedByName:z.string().nullable(),decidedAt:z.iso.datetime().nullable(),
   rejectionReason:z.string().nullable(),conflictReason:z.string().nullable(),
   orderNumber:z.string().nullable(),orderDate:z.iso.date().nullable(),
@@ -337,7 +336,7 @@ export const staffingChangeRequestsSchema=z.object({items:z.array(staffingChange
 export const createStaffingChangeRequestSchema=z.strictObject({
   action:staffingChangeActionSchema,targetSlotId:z.uuid().optional(),code:z.string().trim().min(2).max(50)
     .regex(/^[A-Za-z0-9._-]+$/).optional(),positionId:z.string().min(1).optional(),
-  plannedFte:z.number().positive().max(1).optional(),effectiveDate:z.iso.date(),
+  plannedFte:z.number().positive().max(1).optional(),isHead:z.boolean().default(false),effectiveDate:z.iso.date(),
   notes:z.string().trim().max(1000).optional(),basis:z.string().trim().min(3).max(2000),
   idempotencyKey:z.string().trim().min(8).max(128).regex(/^[A-Za-z0-9._-]+$/),
 }).superRefine((value,ctx)=>{

@@ -8,6 +8,7 @@ import { Pool } from 'pg';
 import { AppModule } from '../app.module';
 import { ApprovalService } from './approval.service';
 import { getConfig } from '../config';
+import { HeadManagerFixture } from '../test/head-manager-fixture';
 
 test('local access policies and hire approval enforce role, branch, reauth and future effective date', async (context) => {
   const config=getConfig();
@@ -15,6 +16,7 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     context.skip('Local PostgreSQL only');return;
   }
   const pool=new Pool({connectionString:config.databaseUrl});
+  const headManagers=new HeadManagerFixture(pool);
   const ids={admin:randomUUID(),hr:randomUUID(),manager:randomUUID(),director:randomUUID()};
   const tokens=Object.fromEntries(Object.keys(ids).map((key)=>[key,randomBytes(32).toString('hex')])) as Record<keyof typeof ids,string>;
   const password=randomBytes(24).toString('hex');
@@ -87,17 +89,18 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     assert.deepEqual(await preview.json(),{work:true,personal:true,sensitive:false});
     assert.equal((await mutate('admin',`/access/policies/${policyId}`,'DELETE',{reason:'Проверка завершена'})).status,204);
 
-    const mapping=await mutate('admin','/access/managers/first-deputy','PUT',{
-      userId:ids.manager,reason:'Назначение ответственного за ветку'});
-    assert.equal(mapping.status,200);
+    await headManagers.assign('first-deputy',ids.manager,ids.admin);
+    const computedManagers=await get('admin','/access/managers');
+    assert.equal(computedManagers.status,200);
+    assert.equal(((await computedManagers.json()) as {items:Array<{nodeId:string;userId:string}>}).items
+      .some((item)=>item.nodeId==='first-deputy'&&item.userId===ids.manager),true);
     assert.equal((await get('manager',`/employees/${employeeId}`)).status,200);
     const visibleRegister=await (await get('manager','/employees?limit=100&offset=0')).json() as {items:Array<{id:string}>};
     assert.equal(visibleRegister.items.some((item)=>item.id===employeeId),true);
     const submitted=await mutate('hr',`/personnel-change-drafts/${draftId}/submit`,'POST',{});
     assert.equal(submitted.status,200);
     assert.equal(((await submitted.json()) as {status:string;readyForDirector:boolean}).readyForDirector,false);
-    assert.equal((await mutate('admin','/access/managers/first-deputy','PUT',{
-      userId:ids.director,reason:'Проверка смены ответственного'})).status,200);
+    await headManagers.assign('first-deputy',ids.director,ids.admin);
     assert.equal((await get('manager',`/employees/${employeeId}`)).status,403);
     const revokedRegister=await (await get('manager','/employees?limit=100&offset=0')).json() as {items:Array<{id:string}>};
     assert.equal(revokedRegister.items.some((item)=>item.id===employeeId),false);
@@ -140,8 +143,7 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     assert.deepEqual([activeHistoryBody.totalFte,activeHistoryBody.primaryCount,activeHistoryBody.secondaryCount],[1.5,1,1]);
 
     // Ending one secondary appointment follows the same route and leaves the primary appointment active.
-    assert.equal((await mutate('admin','/access/managers/first-deputy','PUT',{
-      userId:ids.manager,reason:'Проверка завершения совмещения'})).status,200);
+    await headManagers.assign('first-deputy',ids.manager,ids.admin);
     const appointmentRows=await pool.query<{id:string;kind:string}>(
       'SELECT id,kind FROM appointments WHERE employee_id=$1 ORDER BY kind',[employeeId]);
     const primaryId=appointmentRows.rows.find((item)=>item.kind==='primary')!.id;
@@ -310,8 +312,7 @@ test('local access policies and hire approval enforce role, branch, reauth and f
       effectiveDate:'2030-05-31',basis:'Нельзя уволить при открытом переводе'})).status,409);
 
     // An intermediate rejection is recorded, but only the director can make the final rejection.
-    assert.equal((await mutate('admin','/access/managers/first-deputy','PUT',{
-      userId:ids.manager,reason:'Проверка отклонения проекта'})).status,200);
+    await headManagers.assign('first-deputy',ids.manager,ids.admin);
     const rejectedInput={...draftInput,employee:{...draftInput.employee,
       inn:String(Math.floor(Math.random()*1e12)).padStart(12,'0'),firstName:'Отклонение'}};
     const secondCreated=await mutate('hr','/personnel-change-drafts','POST',rejectedInput);
@@ -435,7 +436,7 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     if (hrTerminationDenyId) await pool.query('DELETE FROM access_policies WHERE id=$1',[hrTerminationDenyId]);
     if (managerTerminationAllowId) await pool.query('DELETE FROM access_policies WHERE id=$1',[managerTerminationAllowId]);
     if (directorDenyId) await pool.query('DELETE FROM access_policies WHERE id=$1',[directorDenyId]);
-    await pool.query('DELETE FROM approval_managers WHERE updated_by=$1',[ids.admin]);
+    await headManagers.cleanup();
     await pool.query('DELETE FROM draft_manager_reviews WHERE draft_id IN (SELECT id FROM personnel_change_drafts WHERE created_by=$1)',[ids.hr]);
     await pool.query('DELETE FROM personnel_audit_events WHERE draft_id IN (SELECT id FROM personnel_change_drafts WHERE created_by=$1)',[ids.hr]);
     const cleanupClient=await pool.connect();

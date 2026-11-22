@@ -10,6 +10,7 @@ import { AppModule } from '../app.module';
 import { ApprovalService } from '../approvals/approval.service';
 import { getConfig } from '../config';
 import { PrintArtifactCleanupService } from './print-artifact-cleanup.service';
+import { HeadManagerFixture } from '../test/head-manager-fixture';
 
 test('contract approval, ID card, InDesign print result and termination cascade work end to end',async(context)=>{
   const config=getConfig();
@@ -21,6 +22,7 @@ test('contract approval, ID card, InDesign print result and termination cascade 
   const tokens={hr:randomBytes(32).toString('hex'),manager:randomBytes(32).toString('hex'),director:randomBytes(32).toString('hex')};
   const agentId=`test-agent-${randomUUID()}`;const agentToken=randomBytes(32).toString('base64url');
   const fingerprint=randomBytes(32).toString('hex');const templateId=`test-template-${randomUUID()}`;
+  const headManagers=new HeadManagerFixture(pool);
   let employeeId:string|undefined;let app:Awaited<ReturnType<typeof NestFactory.create>>|undefined;
   let renderedJobId:string|undefined;
   try {
@@ -30,8 +32,7 @@ test('contract approval, ID card, InDesign print result and termination cascade 
       await pool.query(`INSERT INTO sessions (token_hash,user_id,expires_at,reauthenticated_at)
         VALUES ($1,$2,now()+interval '1 hour',now())`,[createHash('sha256').update(tokens[key]).digest('hex'),ids[key]]);
     }
-    await pool.query(`INSERT INTO approval_managers (node_id,user_id,updated_by) VALUES ('first-deputy',$1,$2)`,
-      [ids.manager,ids.hr]);
+    await headManagers.assign('first-deputy',ids.manager,ids.hr);
     app=await NestFactory.create(AppModule,{logger:false});app.setGlobalPrefix('api/v1');await app.listen(0,'127.0.0.1');
     const base=`${await app.getUrl()}/api/v1`;const csrf=(key:keyof typeof ids)=>createHmac('sha256',config.csrfKey)
       .update(`csrf:${tokens[key]}`).digest('hex');
@@ -171,7 +172,7 @@ test('contract approval, ID card, InDesign print result and termination cascade 
       await pool.query('DELETE FROM personnel_change_drafts WHERE employee_id=$1',[employeeId]);
       await pool.query('DELETE FROM employees WHERE id=$1',[employeeId]);
     }
-    await pool.query("DELETE FROM approval_managers WHERE node_id='first-deputy' AND updated_by=$1",[ids.hr]);
+    await headManagers.cleanup();
     await pool.query('DELETE FROM sessions WHERE user_id=ANY($1::uuid[])',[Object.values(ids)]);
     await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[Object.values(ids)]);await pool.end();
   }

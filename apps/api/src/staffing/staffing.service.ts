@@ -10,13 +10,13 @@ import { reconcileUnassignedAppointments } from './staffing-capacity';
 
 type SlotRow={id:string;code:string;position_id:string;position_name:string;planned_fte:string;
   effective_from:string;effective_to:string|null;status:'active'|'frozen'|'closed';is_current:boolean;
-  notes:string|null;created_at:Date;version:number};
+  is_head:boolean;notes:string|null;created_at:Date;version:number};
 type OccupancyRow={position_id:string;occupied_fte:string};
 type SlotOccupancyRow={staffing_slot_id:string;occupied_fte:string};
 type RequestRow={id:string;action:'create'|'update'|'close';target_slot_id:string|null;
   target_position_id:string|null;
   proposed_slot_id:string;expected_slot_version:number|null;status:'pending_approval'|'approved'|'applied'|'rejected'|'conflicted';
-  code:string;position_id:string;position_name:string;planned_fte:string;effective_date:string;notes:string|null;
+  code:string;position_id:string;position_name:string;planned_fte:string;is_head:boolean;effective_date:string;notes:string|null;
   basis:string;idempotency_key:string;request_fingerprint:string;snapshot_version:string;created_by:string;created_at:Date;
   created_by_name:string;decided_by:string|null;decided_by_name:string|null;decided_at:Date|null;
   rejection_reason:string|null;conflict_reason:string|null;order_number:string|null;order_date:string|null};
@@ -32,14 +32,14 @@ function findPosition(id:string,nodes=approvedStructure.roots):{id:string;name:s
 function publicRequest(row:RequestRow):StaffingChangeRequest{
   return staffingChangeRequestSchema.parse({id:row.id,action:row.action,targetSlotId:row.target_slot_id,status:row.status,
     code:row.code,positionId:row.position_id,positionName:row.position_name,plannedFte:Number(row.planned_fte),
-    effectiveDate:row.effective_date,notes:row.notes,basis:row.basis,createdByName:row.created_by_name,
+    isHead:row.is_head,effectiveDate:row.effective_date,notes:row.notes,basis:row.basis,createdByName:row.created_by_name,
     createdAt:row.created_at.toISOString(),decidedByName:row.decided_by_name,
     decidedAt:row.decided_at?.toISOString()??null,rejectionReason:row.rejection_reason,
     conflictReason:row.conflict_reason,orderNumber:row.order_number,orderDate:row.order_date});
 }
 
 const requestSelect=`SELECT r.id,r.action,r.target_slot_id,r.proposed_slot_id,r.expected_slot_version,r.status,
-  r.code,r.position_id,r.position_name,r.planned_fte::text,r.effective_date::text,r.notes,r.basis,
+  r.code,r.position_id,r.position_name,r.planned_fte::text,r.is_head,r.effective_date::text,r.notes,r.basis,
   r.idempotency_key,r.request_fingerprint,r.snapshot_version,r.created_by,r.created_at,
   creator.display_name created_by_name,r.decided_by,decider.display_name decided_by_name,r.decided_at,
   r.rejection_reason,r.conflict_reason,r.order_number,r.order_date::text,target_slot.position_id target_position_id
@@ -61,7 +61,7 @@ export class StaffingService implements OnModuleInit,OnModuleDestroy {
   async summary(user:AuthUser):Promise<StaffingSummary>{
     await this.applyDue();const context=await this.access.context(user);
     const [slots,occupancy,slotOccupancy]=await Promise.all([
-      this.db.pool.query<SlotRow>(`SELECT id,code,position_id,position_name,planned_fte::text,
+      this.db.pool.query<SlotRow>(`SELECT id,code,position_id,position_name,planned_fte::text,is_head,
         effective_from::text,effective_to::text,status,notes,created_at,version,
         (status='active' AND effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
           AND (effective_to IS NULL OR effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)) is_current
@@ -82,7 +82,8 @@ export class StaffingService implements OnModuleInit,OnModuleDestroy {
       const used=exact+legacy;if(row.is_current)remaining.set(row.position_id,Math.max(available-legacy,0));
       return {id:row.id,code:row.code,positionId:row.position_id,positionName:row.position_name,
         plannedFte:planned,occupiedFte:used,vacantFte:row.is_current?Math.max(planned-used,0):0,effectiveFrom:row.effective_from,
-        effectiveTo:row.effective_to,status:row.status,isCurrent:row.is_current,notes:row.notes,createdAt:row.created_at.toISOString()};
+        effectiveTo:row.effective_to,status:row.status,isCurrent:row.is_current,isHead:row.is_head,
+        notes:row.notes,createdAt:row.created_at.toISOString()};
     });
     const current=items.filter((item)=>item.isCurrent);const ids=[...new Set(current.map((item)=>item.positionId))];
     const planned=current.reduce((sum,item)=>sum+item.plannedFte,0);const actual=ids.reduce((sum,id)=>sum+(occupied.get(id)??0),0);
@@ -104,7 +105,7 @@ export class StaffingService implements OnModuleInit,OnModuleDestroy {
     if(input.action==='create'){
       const found=findPosition(input.positionId!);if(!found)throw new BadRequestException('Выберите должность из утверждённой структуры');selected=found;
     }else{
-      const found=await this.db.pool.query<SlotRow>(`SELECT id,code,position_id,position_name,planned_fte::text,
+      const found=await this.db.pool.query<SlotRow>(`SELECT id,code,position_id,position_name,planned_fte::text,is_head,
         effective_from::text,effective_to::text,status,notes,created_at,version,true is_current FROM staffing_slots WHERE id=$1`,[input.targetSlotId]);
       if(!found.rowCount)throw new NotFoundException('Штатная единица не найдена');target=found.rows[0]!;
       if(target.status==='closed')throw new ConflictException('Штатная единица уже закрыта');
@@ -116,6 +117,7 @@ export class StaffingService implements OnModuleInit,OnModuleDestroy {
     await this.access.assertCanCreateDraft(actor,target?[target.position_id,selected.id]:[selected.id]);
     const normalized={action:input.action,targetSlotId:input.targetSlotId??null,code:input.action==='create'?input.code!:target!.code,
       positionId:selected.id,plannedFte:input.action==='close'?Number(target!.planned_fte):input.plannedFte!,effectiveDate:input.effectiveDate,
+      isHead:input.action==='close'?target!.is_head:input.isHead,
       notes:input.notes?.trim()||null,basis:input.basis.trim()};
     const fingerprint=createHash('sha256').update(JSON.stringify(normalized)).digest('hex');const client=await this.db.pool.connect();
     try{
@@ -132,11 +134,11 @@ export class StaffingService implements OnModuleInit,OnModuleDestroy {
       }
       const id=randomUUID();
       await client.query(`INSERT INTO staffing_change_requests
-        (id,action,target_slot_id,proposed_slot_id,expected_slot_version,code,position_id,position_name,planned_fte,
+        (id,action,target_slot_id,proposed_slot_id,expected_slot_version,code,position_id,position_name,planned_fte,is_head,
           effective_date,notes,basis,idempotency_key,request_fingerprint,snapshot_version,created_by)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
       [id,input.action,target?.id??null,randomUUID(),target?.version??null,normalized.code,selected.id,selected.name,
-        normalized.plannedFte,normalized.effectiveDate,normalized.notes,normalized.basis,input.idempotencyKey,fingerprint,
+        normalized.plannedFte,normalized.isHead,normalized.effectiveDate,normalized.notes,normalized.basis,input.idempotencyKey,fingerprint,
         approvedStructure.snapshotVersion,actor.id]);
       await client.query(`INSERT INTO staffing_audit_events(request_id,actor_id,event_type,reason)
         VALUES ($1,$2,'request_created',$3)`,[id,actor.id,input.basis]);
@@ -223,7 +225,7 @@ export class StaffingService implements OnModuleInit,OnModuleDestroy {
       for(const request of due.rows){
         let target:SlotRow|null=null;
         if(request.target_slot_id){
-          const found=await client.query<SlotRow>(`SELECT id,code,position_id,position_name,planned_fte::text,effective_from::text,
+          const found=await client.query<SlotRow>(`SELECT id,code,position_id,position_name,planned_fte::text,is_head,effective_from::text,
             effective_to::text,status,notes,created_at,version,true is_current FROM staffing_slots WHERE id=$1 FOR UPDATE`,[request.target_slot_id]);
           target=found.rows[0]??null;
           if(!target||target.status==='closed'||target.version!==request.expected_slot_version){
@@ -235,10 +237,10 @@ export class StaffingService implements OnModuleInit,OnModuleDestroy {
           if(target)await client.query(`UPDATE staffing_slots SET status='closed',
             effective_to=greatest(effective_from,$2::date-1),version=version+1 WHERE id=$1`,[target.id,request.effective_date]);
           await client.query(`INSERT INTO staffing_slots
-            (id,code,position_id,position_name,snapshot_version,planned_fte,effective_from,notes,created_by,replaces_slot_id,approved_by,source_request_id)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (source_request_id) DO NOTHING`,
+            (id,code,position_id,position_name,snapshot_version,planned_fte,is_head,effective_from,notes,created_by,replaces_slot_id,approved_by,source_request_id)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT (source_request_id) DO NOTHING`,
           [request.proposed_slot_id,request.code,request.position_id,request.position_name,request.snapshot_version,request.planned_fte,
-            request.effective_date,request.notes,request.created_by,target?.id??null,request.decided_by,request.id]);
+            request.is_head,request.effective_date,request.notes,request.created_by,target?.id??null,request.decided_by,request.id]);
           if(target&&request.position_id===target.position_id)await client.query(`UPDATE appointments SET staffing_slot_id=$2
             WHERE staffing_slot_id=$1 AND status='active'`,[target.id,request.proposed_slot_id]);
         }else if(target){

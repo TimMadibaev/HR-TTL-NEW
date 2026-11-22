@@ -1,16 +1,19 @@
 import type { PoolClient } from 'pg';
 
-type SlotCapacity={id:string;planned_fte:string;occupied_fte:string};
+type SlotCapacity={id:string;planned_fte:string;occupied_fte:string;is_head:boolean;occupant_count:string};
 
 export async function availableStaffingSlot(client:PoolClient,positionId:string,effectiveDate:string,fte:number)
   :Promise<{managed:boolean;slotId:string|null}>{
-  const slots=await client.query<SlotCapacity>(`SELECT s.id,s.planned_fte::text,
+  const slots=await client.query<SlotCapacity>(`SELECT s.id,s.planned_fte::text,s.is_head,
     (SELECT coalesce(sum(a.fte),0) FROM appointments a WHERE a.staffing_slot_id=s.id AND a.status='active'
-      AND a.effective_from<=$2::date AND (a.effective_to IS NULL OR a.effective_to>=$2::date))::text occupied_fte
+      AND a.effective_from<=$2::date AND (a.effective_to IS NULL OR a.effective_to>=$2::date))::text occupied_fte,
+    (SELECT count(*) FROM appointments a WHERE a.staffing_slot_id=s.id AND a.status='active'
+      AND a.effective_from<=$2::date AND (a.effective_to IS NULL OR a.effective_to>=$2::date))::text occupant_count
     FROM staffing_slots s WHERE s.position_id=$1 AND s.status='active' AND s.effective_from<=$2::date
       AND (s.effective_to IS NULL OR s.effective_to>=$2::date) ORDER BY s.code,s.id FOR UPDATE OF s`,[positionId,effectiveDate]);
   if(!slots.rowCount)return {managed:false,slotId:null};
-  const selected=slots.rows.find((slot)=>Number(slot.planned_fte)-Number(slot.occupied_fte)+0.0001>=fte);
+  const selected=slots.rows.find((slot)=>(!slot.is_head||Number(slot.occupant_count)===0)
+    && Number(slot.planned_fte)-Number(slot.occupied_fte)+0.0001>=fte);
   return {managed:true,slotId:selected?.id??null};
 }
 
