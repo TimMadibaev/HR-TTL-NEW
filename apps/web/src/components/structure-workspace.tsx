@@ -81,9 +81,10 @@ function TreeNode({ node, level, expanded, selectedId, onToggle, onSelect }: {
   const isOpen = expanded.has(node.id);
   const isSelected = selectedId === node.id;
   const kindLabel = node.kind === 'unit' ? 'Подразделение' : 'Должность';
+  const depthClass = `tree-depth-${Math.min(level, 8)}`;
   return (
     <li className="tree-item">
-      <div className={`tree-row${isSelected ? ' tree-row-selected' : ''}`} style={{ paddingInlineStart: `${10 + level * 18}px` }}>
+      <div className={`tree-row ${depthClass}${isSelected ? ' tree-row-selected' : ''}`}>
         {hasChildren ? <button className="tree-expand" type="button" onClick={() => onToggle(node.id)} aria-label={`${isOpen ? 'Свернуть' : 'Раскрыть'}: ${node.name}`} title={isOpen ? 'Свернуть ветку' : 'Раскрыть ветку'} aria-expanded={isOpen}><FontAwesomeIcon icon={isOpen ? faChevronDown : faChevronRight} aria-hidden="true" /></button> : <span className="tree-expand-spacer" aria-hidden="true" />}
         <button className="tree-select" type="button" onClick={() => onSelect(node.id)} aria-current={isSelected ? 'true' : undefined}>
           <span className={`tree-kind-icon ${node.kind === 'position' ? 'tree-kind-position' : ''}`}><FontAwesomeIcon icon={node.kind === 'unit' ? faBuilding : faBriefcase} aria-hidden="true" /></span>

@@ -40,8 +40,11 @@ export class CredentialsService {
     const employee=await query.query<{status:string;full_name:string;position_id:string|null;position_name:string|null}>(
       `SELECT e.status,concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS full_name,
        a.position_id,a.position_name FROM employees e LEFT JOIN LATERAL (
-         SELECT position_id,position_name FROM appointments WHERE employee_id=e.id AND kind='primary'
-           AND status IN ('active','ended') ORDER BY (status='active') DESC,effective_from DESC,id DESC LIMIT 1
+         SELECT a.position_id,a.position_name FROM appointments a
+         JOIN personnel_change_drafts d ON d.id=a.draft_id
+         WHERE a.employee_id=e.id AND a.kind='primary' AND (a.status IN ('active','ended')
+           OR (a.status='planned' AND d.type='hire' AND d.status<>'rejected'))
+         ORDER BY (a.status='active') DESC,(a.status='planned') DESC,a.effective_from DESC,a.id DESC LIMIT 1
        ) a ON true WHERE e.id=$1`,[employeeId]);
     if (!employee.rowCount) throw new NotFoundException('Сотрудник не найден');
     const row=employee.rows[0]!;const ids=row.position_id?[row.position_id]:[];

@@ -52,6 +52,13 @@ test('contract approval, ID card, InDesign print result and termination cascade 
         kind:'primary',positionId:'quality-engineer',fte:1,effectiveFrom:'2034-01-01'}],basis:'Сквозная проверка'});
     assert.equal(hire.status,201,await hire.clone().text());
     const hireBody=await hire.json() as {draftId:string;employeeId:string};employeeId=hireBody.employeeId;
+    const candidateCards=await get('hr',`/employees/${employeeId}/id-cards`);
+    assert.equal(candidateCards.status,200,await candidateCards.clone().text());
+    assert.deepEqual((await candidateCards.json()) as {items:unknown[]},{items:[]});
+    const prematureCard=await mutate('hr',`/employees/${employeeId}/id-cards`,{employeeCode:`T-${randomUUID()}`,
+      issueDate:'2033-12-01',validUntil:'2034-12-01',fullNameTg:'Санҷиш Номзад',
+      positionTg:'Муҳандиси назорати сифат',departmentTg:'Муовини якуми директори генералӣ'});
+    assert.equal(prematureCard.status,409,await prematureCard.clone().text());
     await decide(hireBody.draftId,'ТЕСТ-ПРИЁМ');await app.get(ApprovalService).applyDue('2034-01-01');
 
     const contract=await mutate('hr',`/employees/${employeeId}/contract-drafts`,{number:`TEST-${randomUUID()}`,

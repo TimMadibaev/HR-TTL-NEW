@@ -10,11 +10,19 @@
     "build": "pnpm --filter @ttl-hr/contracts build && pnpm --filter @ttl-hr/background build && pnpm --filter @ttl-hr/api build && pnpm --filter @ttl-hr/worker build && pnpm --filter @ttl-hr/web build",
     "typecheck": "pnpm --filter @ttl-hr/contracts typecheck && pnpm --filter @ttl-hr/background typecheck && pnpm --filter @ttl-hr/api typecheck && pnpm --filter @ttl-hr/worker typecheck && pnpm --filter @ttl-hr/web typecheck",
     "test": "pnpm --filter @ttl-hr/api test && node scripts/test-indesign-print-agent.mjs",
+    "test:design": "node scripts/check-design-system.mjs && node scripts/check-tajik-glyphs.mjs",
+    "test:web:e2e": "playwright test",
     "lint": "pnpm --filter @ttl-hr/web lint",
     "db:up": "docker compose --env-file .env -f infra/compose/local.yml up -d",
     "db:down": "docker compose --env-file .env -f infra/compose/local.yml down"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "@playwright/test": "1.64.1",
+    "@types/pg": "8.15.6",
+    "dotenv": "17.2.3",
+    "fontkit": "^3.0.0",
+    "pg": "8.16.3",
     "typescript": "5.9.3"
   }
 }
