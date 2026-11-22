@@ -52,13 +52,13 @@ function MobileNavigation({ session, onLogout, loggingOut }: { session: AuthSess
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>
-        <button type="button" className="icon-button menu-trigger" aria-label="Открыть меню"><FontAwesomeIcon icon={faBars} aria-hidden="true" /></button>
+        <button type="button" className="icon-button menu-trigger" aria-label="Открыть меню" title="Открыть меню"><FontAwesomeIcon icon={faBars} aria-hidden="true" /></button>
       </Dialog.Trigger>
       <Dialog.Portal>
         <ReducedMotionConfig>
           <Dialog.Overlay className="drawer-overlay" />
           <Dialog.Content className="drawer-panel" aria-describedby={undefined}>
-            <div className="drawer-header"><Brand /><Dialog.Close asChild><button type="button" className="icon-button" aria-label="Закрыть меню"><FontAwesomeIcon icon={faXmark} aria-hidden="true" /></button></Dialog.Close></div>
+            <div className="drawer-header"><Brand /><Dialog.Close asChild><button type="button" className="icon-button" aria-label="Закрыть меню" title="Закрыть меню"><FontAwesomeIcon icon={faXmark} aria-hidden="true" /></button></Dialog.Close></div>
             <Dialog.Title className="sr-only">Навигация TTL HR</Dialog.Title>
             <WorkspaceNavigation role={session.user.role} onNavigate={() => setOpen(false)} />
             <div className="sidebar-bottom"><div className="sidebar-account"><span className="account-avatar">{session.user.displayName.slice(0, 1).toLocaleUpperCase('ru')}</span><span className="account-copy"><strong>{session.user.displayName}</strong><small>{session.user.email}</small></span></div><button type="button" className="logout-button" onClick={onLogout} disabled={loggingOut}><FontAwesomeIcon icon={faArrowRightFromBracket} aria-hidden="true" /> {loggingOut ? 'Выходим…' : 'Выйти'}</button></div>
@@ -84,7 +84,7 @@ function TreeNode({ node, level, expanded, selectedId, onToggle, onSelect }: {
   return (
     <li className="tree-item">
       <div className={`tree-row${isSelected ? ' tree-row-selected' : ''}`} style={{ paddingInlineStart: `${10 + level * 18}px` }}>
-        {hasChildren ? <button className="tree-expand" type="button" onClick={() => onToggle(node.id)} aria-label={`${isOpen ? 'Свернуть' : 'Раскрыть'}: ${node.name}`} aria-expanded={isOpen}><FontAwesomeIcon icon={isOpen ? faChevronDown : faChevronRight} aria-hidden="true" /></button> : <span className="tree-expand-spacer" aria-hidden="true" />}
+        {hasChildren ? <button className="tree-expand" type="button" onClick={() => onToggle(node.id)} aria-label={`${isOpen ? 'Свернуть' : 'Раскрыть'}: ${node.name}`} title={isOpen ? 'Свернуть ветку' : 'Раскрыть ветку'} aria-expanded={isOpen}><FontAwesomeIcon icon={isOpen ? faChevronDown : faChevronRight} aria-hidden="true" /></button> : <span className="tree-expand-spacer" aria-hidden="true" />}
         <button className="tree-select" type="button" onClick={() => onSelect(node.id)} aria-current={isSelected ? 'true' : undefined}>
           <span className={`tree-kind-icon ${node.kind === 'position' ? 'tree-kind-position' : ''}`}><FontAwesomeIcon icon={node.kind === 'unit' ? faBuilding : faBriefcase} aria-hidden="true" /></span>
           <span className="tree-node-copy"><span className="tree-node-name">{node.name}</span><span className="tree-node-kind">{kindLabel}</span></span>

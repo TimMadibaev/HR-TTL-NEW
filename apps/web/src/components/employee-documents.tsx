@@ -71,7 +71,7 @@ export function EmployeeDocuments({employeeId,session,visible}:{employeeId:strin
   }
 
   return <section className="employee-info-panel documents-panel" aria-labelledby="documents-heading">
-    <div className="documents-heading"><div><div className="section-eyebrow">ЗАКРЫТЫЙ РАЗДЕЛ</div><h2 id="documents-heading">Документы</h2><p>Файлы проходят антивирусную проверку до скачивания.</p></div><div className="documents-heading-actions">{visible && <button type="button" className="icon-button" aria-label="Обновить список документов" onClick={()=>setRefresh((value)=>value+1)}><FontAwesomeIcon icon={faRotateRight} aria-hidden="true" /></button>}<FontAwesomeIcon icon={faFolderClosed} aria-hidden="true" /></div></div>
+    <div className="documents-heading"><div><div className="section-eyebrow">ЗАКРЫТЫЙ РАЗДЕЛ</div><h2 id="documents-heading">Документы</h2><p>Файлы проходят антивирусную проверку до скачивания.</p></div><div className="documents-heading-actions">{visible && <button type="button" className="icon-button" aria-label="Обновить список документов" title="Обновить список документов" onClick={()=>setRefresh((value)=>value+1)}><FontAwesomeIcon icon={faRotateRight} aria-hidden="true" /></button>}<FontAwesomeIcon icon={faFolderClosed} aria-hidden="true" /></div></div>
     {!visible ? <p className="detail-muted">Нет доступа к документам сотрудника.</p> : <>
       {error && <div className="form-error" role="alert"><FontAwesomeIcon icon={faFileCircleExclamation} aria-hidden="true" /> {error}</div>}
       {notice && <div className="approval-success" role="status">{notice}</div>}

@@ -10,7 +10,7 @@ import { getConfig } from '../config';
 import { DatabaseService } from '../database.service';
 
 type JobRow={id:string;created_by:string;created_by_name:string;idempotency_key:string;request_fingerprint:string;
-  status:EmployeeExportJob['status'];filters:{employeeStatus:CreateEmployeeExport['employeeStatus']};artifact_path:string|null;
+  status:EmployeeExportJob['status'];filters:{employeeStatus?:CreateEmployeeExport['employeeStatus']}|null;artifact_path:string|null;
   artifact_sha256:string|null;byte_size:string;row_count:number;attempts:number;started_at:Date|null;completed_at:Date|null;
   expires_at:Date|null;last_error:string|null;created_at:Date};
 type EmployeeScopeRow={id:string;status:string;position_ids:string[]};
@@ -21,7 +21,7 @@ const jobSelect=`SELECT j.id,j.created_by,u.display_name created_by_name,j.idemp
 const MAX_ARTIFACT_BYTES=50*1024*1024;
 
 function publicJob(row:JobRow,canDownload:boolean):EmployeeExportJob {
-  return employeeExportJobSchema.parse({id:row.id,status:row.status,employeeStatus:row.filters.employeeStatus,
+  return employeeExportJobSchema.parse({id:row.id,status:row.status,employeeStatus:row.filters?.employeeStatus??'all',
     createdByName:row.created_by_name,createdAt:row.created_at.toISOString(),startedAt:row.started_at?.toISOString()??null,
     completedAt:row.completed_at?.toISOString()??null,expiresAt:row.expires_at?.toISOString()??null,
     rowCount:row.row_count,byteSize:Number(row.byte_size),errorMessage:row.last_error,canDownload});

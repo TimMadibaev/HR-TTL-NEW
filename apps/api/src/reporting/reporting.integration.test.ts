@@ -15,6 +15,7 @@ test('employee export requires reauth, stays encrypted, expires access and audit
     context.skip('Local PostgreSQL only');return;
   }
   const pool=new Pool({connectionString:config.databaseUrl});const user=randomUUID(),employee=randomUUID(),draft=randomUUID(),appointment=randomUUID();
+  const legacyJob=randomUUID();
   const token=randomBytes(32).toString('hex'),key=`export-${randomUUID()}`,policy=randomUUID();
   const roleCreateDeny=randomUUID(),userCreateAllow=randomUUID(),userDownloadDeny=randomUUID();let jobId:string|undefined,artifact:string|undefined;
   let app:Awaited<ReturnType<typeof NestFactory.create>>|undefined;
@@ -34,6 +35,10 @@ test('employee export requires reauth, stays encrypted, expires access and audit
     app=await NestFactory.create(AppModule,{logger:false});app.setGlobalPrefix('api/v1');await app.listen(0,'127.0.0.1');
     const base=`${await app.getUrl()}/api/v1/exports`;const csrf=createHmac('sha256',config.csrfKey).update(`csrf:${token}`).digest('hex');
     const headers={'Content-Type':'application/json',Cookie:`ttl_hr_session=${token}`,Origin:config.appOrigin,'X-CSRF-Token':csrf};
+    await pool.query(`INSERT INTO employee_export_jobs(id,created_by,idempotency_key,request_fingerprint,filters,status)
+      VALUES ($1,$2,$3,$4,'{}','failed')`,[legacyJob,user,`legacy-${legacyJob}`,'0'.repeat(64)]);
+    const legacyList=employeeExportJobsSchema.parse(await (await fetch(base,{headers:{Cookie:`ttl_hr_session=${token}`}})).json());
+    assert.equal(legacyList.items.find((item)=>item.id===legacyJob)?.employeeStatus,'all');
     const create=()=>fetch(base,{method:'POST',headers,body:JSON.stringify({employeeStatus:'active',idempotencyKey:key})});
     assert.equal((await create()).status,403);
     await pool.query('UPDATE sessions SET reauthenticated_at=now() WHERE user_id=$1',[user]);
@@ -78,6 +83,7 @@ test('employee export requires reauth, stays encrypted, expires access and audit
     await pool.query('DELETE FROM action_permissions WHERE id=ANY($1::uuid[])',[[roleCreateDeny,userCreateAllow,userDownloadDeny]]);
     if(jobId){await pool.query('DELETE FROM export_audit_events WHERE job_id=$1',[jobId]);await pool.query('DELETE FROM outbox_messages WHERE aggregate_id=$1',[jobId]);
       await pool.query('DELETE FROM employee_export_jobs WHERE id=$1',[jobId]);}
+    await pool.query('DELETE FROM employee_export_jobs WHERE id=$1',[legacyJob]);
     await pool.query('DELETE FROM appointments WHERE id=$1',[appointment]);await pool.query('DELETE FROM personnel_change_drafts WHERE id=$1',[draft]);
     await pool.query('DELETE FROM employees WHERE id=$1',[employee]);await pool.query('DELETE FROM sessions WHERE user_id=$1',[user]);
     await pool.query('DELETE FROM users WHERE id=$1',[user]);await pool.end();

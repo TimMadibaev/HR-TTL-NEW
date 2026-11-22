@@ -34,7 +34,8 @@ function formatDate(value:string|null):string{
     .format(new Date(`${value}T12:00:00+05:00`));
 }
 
-function DashboardSkeleton(){return <div className="dashboard-skeleton" aria-label="Загружаем показатели" aria-busy="true">
+function DashboardSkeleton(){return <div className="dashboard-skeleton" role="status" aria-busy="true">
+  <span className="sr-only">Загружаем показатели</span>
   <div className="dashboard-skeleton-heading"/><div className="dashboard-skeleton-grid">{Array.from({length:9},(_,index)=><div className="dashboard-skeleton-card" key={index}/>)}</div>
   <div className="dashboard-skeleton-panel"/>
 </div>;}

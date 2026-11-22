@@ -272,6 +272,7 @@ function Workspace({ session }: { session: AuthSession }) {
                         className="icon-button"
                         type="button"
                         aria-label="Закрыть"
+                        title="Закрыть окно"
                       >
                         <FontAwesomeIcon icon={faXmark} />
                       </button>
