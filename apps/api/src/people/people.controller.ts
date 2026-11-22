@@ -47,11 +47,15 @@ export class PeopleController {
 
   @Get('employees/:id/appointments/as-of')
   async appointmentHistory(@Req() req:AuthenticatedRequest,@Param('id') id:string,
-    @Query('date') date?:string):Promise<AppointmentHistory> {
+    @Query('date') date?:string,@Query('recordedAt') recordedAt?:string):Promise<AppointmentHistory> {
     localOnly();
     if (!z.uuid().safeParse(id).success) throw new BadRequestException('Неверный идентификатор');
     if (!date || !z.iso.date().safeParse(date).success) throw new BadRequestException('Укажите корректную дату');
-    return appointmentHistorySchema.parse(await this.people.appointmentHistory(id,date,req.auth.user));
+    if (recordedAt && !z.iso.datetime({offset:true}).safeParse(recordedAt).success) {
+      throw new BadRequestException('Укажите корректное время учёта');
+    }
+    const normalizedRecordedAt=recordedAt ? new Date(recordedAt).toISOString() : undefined;
+    return appointmentHistorySchema.parse(await this.people.appointmentHistory(id,date,req.auth.user,normalizedRecordedAt));
   }
 
   @Post('personnel-change-drafts')

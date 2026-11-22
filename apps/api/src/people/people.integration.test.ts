@@ -10,7 +10,7 @@ import { AppModule } from '../app.module';
 import { getConfig } from '../config';
 import { encryptSecret, newTotpSecret } from '../auth/crypto';
 import { encryptLegacyRows } from './pii.backfill';
-import { decryptPii } from './pii.crypto';
+import { decryptPii, piiLookup } from './pii.crypto';
 
 test('HR draft enforces roles, identity and 2.0 FTE while appointments stay planned', async (context) => {
   const config = getConfig();
@@ -101,6 +101,20 @@ test('HR draft enforces roles, identity and 2.0 FTE while appointments stay plan
     assert.equal(nameMatch.status,409); assert.equal(((await nameMatch.json()) as {code:string}).code,'NAME_BIRTH_MATCH');
     const confirmed=await post(hrToken,{...draft,employee:{...draft.employee,inn:inn+'1',passportNumber:passportNumber+'1'},confirmNameBirthMatch:true});
     assert.equal(confirmed.status,201);
+    const concurrentInn=String(Math.floor(Math.random()*1e12)).padStart(12,'0');
+    const concurrentPassport=String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+    const concurrentDraft={...draft,employee:{...draft.employee,lastName:'Конкуренция',inn:concurrentInn,
+      passportNumber:concurrentPassport},assignments:[draft.assignments[0]]};
+    const concurrentResponses=await Promise.all([post(hrToken,concurrentDraft),post(hrToken,concurrentDraft)]);
+    assert.deepEqual(concurrentResponses.map((response)=>response.status).sort(),[201,409]);
+    const concurrentCreated=hireDraftResponseSchema.parse(await concurrentResponses.find((response)=>response.status===201)!.json());
+    assert.equal(((await concurrentResponses.find((response)=>response.status===409)!.json()) as {code:string}).code,
+      'IDENTITY_DUPLICATE');
+    const concurrentRows=await pool.query<{employees:string;appointments:string}>(`SELECT
+      (SELECT count(*)::text FROM employees WHERE inn_lookup=$1) AS employees,
+      (SELECT count(*)::text FROM appointments WHERE employee_id=$2) AS appointments`,
+    [piiLookup(config.piiKey,'inn',concurrentInn),concurrentCreated.employeeId]);
+    assert.deepEqual(concurrentRows.rows[0],{employees:'1',appointments:'1'});
   } finally {
     await app?.close();
     await pool.query('DELETE FROM access_audit_events WHERE actor_id=$1',[hrId]);

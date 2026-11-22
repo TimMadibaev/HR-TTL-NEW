@@ -230,6 +230,7 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
       await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
         VALUES ($1,$2,$3)`,[id,user.id,decision==='approve'?'director_approved':'director_rejected']);
       if (decision==='reject' && draft.rows[0]!.change_type==='transfer_primary') {
+        await client.query("SELECT set_config('ttl.change_draft_id',$1,true)",[id]);
         await client.query("UPDATE appointments SET status='cancelled' WHERE draft_id=$1 AND status='planned'",[id]);
         await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
           VALUES ($1,$2,'appointment_cancelled')`,[id,user.id]);
@@ -272,6 +273,7 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
         ORDER BY effective_at,id FOR UPDATE`);
       for (const draft of drafts.rows) {
         await client.query('SELECT pg_advisory_xact_lock(19802617,hashtext($1::text))',[draft.employee_id]);
+        await client.query("SELECT set_config('ttl.change_draft_id',$1,true)",[draft.id]);
         if (draft.change_type==='terminate_employee') {
           if (draft.status==='applied' || draft.effective_at>instant) continue;
           const current=await client.query<{id:string;status:string;effective_from:string;effective_to:string|null}>(

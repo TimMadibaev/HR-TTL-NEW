@@ -76,7 +76,7 @@ export const appointmentHistoryItemSchema = appointmentSchema.pick({
   id:true,kind:true,positionId:true,positionName:true,fte:true,effectiveFrom:true,effectiveTo:true,
 });
 export const appointmentHistorySchema = z.object({
-  employeeId:z.uuid(),asOf:z.iso.date(),items:z.array(appointmentHistoryItemSchema),
+  employeeId:z.uuid(),asOf:z.iso.date(),recordedAt:z.iso.datetime().nullable(),items:z.array(appointmentHistoryItemSchema),
   totalFte:z.number().min(0).max(2),primaryCount:z.number().int().nonnegative(),
   secondaryCount:z.number().int().nonnegative(),
 });

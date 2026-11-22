@@ -133,7 +133,7 @@ export class PeopleService {
         effectiveTo:a.effective_to, status:a.status })) };
   }
 
-  async appointmentHistory(id:string,date:string,user:AuthUser):Promise<AppointmentHistory> {
+  async appointmentHistory(id:string,date:string,user:AuthUser,recordedAt?:string):Promise<AppointmentHistory> {
     const employee=await this.db.pool.query<{status:EmployeeDetail['employee']['status']}>(
       'SELECT status FROM employees WHERE id=$1',[id]);
     if (!employee.rowCount) throw new NotFoundException('Сотрудник не найден');
@@ -146,18 +146,34 @@ export class PeopleService {
     if (!this.access.canView(access,'work',accessPositions.rows.map((row)=>row.position_id),false,managerScope)) {
       throw new ForbiddenException('Нет доступа к карточке');
     }
-    const result=await this.db.pool.query<{id:string;kind:'primary'|'secondary';position_id:string;
-      position_name:string;fte:string;effective_from:string;effective_to:string|null}>(`SELECT id,kind,position_id,
-        position_name,fte::text,effective_from::text,effective_to::text FROM appointments
-      WHERE employee_id=$1 AND status IN ('active','ended') AND effective_from<=$2::date
-        AND (effective_to IS NULL OR effective_to>=$2::date)
-      ORDER BY CASE kind WHEN 'primary' THEN 0 ELSE 1 END,effective_from DESC,id`,[id,date]);
+    if (recordedAt && user.role!=='platform_admin') {
+      throw new ForbiddenException('История на момент учёта доступна администратору');
+    }
+    type HistoryRow={id:string;kind:'primary'|'secondary';position_id:string;position_name:string;
+      fte:string;effective_from:string;effective_to:string|null};
+    const result=recordedAt
+      ?await this.db.pool.query<HistoryRow>(`WITH recorded_state AS (
+          SELECT DISTINCT ON (appointment_id) appointment_id AS id,kind,position_id,position_name,fte,
+            effective_from,effective_to,status
+          FROM appointment_state_events
+          WHERE employee_id=$1 AND recorded_at<=$3::timestamptz
+          ORDER BY appointment_id,recorded_at DESC,event_id DESC
+        )
+        SELECT id,kind,position_id,position_name,fte::text,effective_from::text,effective_to::text
+        FROM recorded_state WHERE status IN ('active','ended') AND effective_from<=$2::date
+          AND (effective_to IS NULL OR effective_to>=$2::date)
+        ORDER BY CASE kind WHEN 'primary' THEN 0 ELSE 1 END,effective_from DESC,id`,[id,date,recordedAt])
+      :await this.db.pool.query<HistoryRow>(`SELECT id,kind,position_id,position_name,fte::text,
+          effective_from::text,effective_to::text FROM appointments
+        WHERE employee_id=$1 AND status IN ('active','ended') AND effective_from<=$2::date
+          AND (effective_to IS NULL OR effective_to>=$2::date)
+        ORDER BY CASE kind WHEN 'primary' THEN 0 ELSE 1 END,effective_from DESC,id`,[id,date]);
     const latestPrimary=result.rows.find((row)=>row.kind==='primary');
     const visible=result.rows.filter((row)=>row.kind==='secondary' || row.id===latestPrimary?.id);
     const items=visible.map((row)=>({id:row.id,kind:row.kind,positionId:row.position_id,
       positionName:row.position_name,fte:Number(row.fte),effectiveFrom:row.effective_from,effectiveTo:row.effective_to}));
     const totalFte=Math.round(items.reduce((sum,item)=>sum+item.fte,0)*100)/100;
-    return {employeeId:id,asOf:date,items,totalFte,
+    return {employeeId:id,asOf:date,recordedAt:recordedAt ?? null,items,totalFte,
       primaryCount:items.filter((item)=>item.kind==='primary').length,
       secondaryCount:items.filter((item)=>item.kind==='secondary').length};
   }

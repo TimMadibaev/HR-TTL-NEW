@@ -132,6 +132,7 @@ override still applies to the employee card.
 | PUT | `/access/managers/:nodeId` | Map a branch to `{userId,reason}` |
 | GET | `/personnel-change-drafts` | Role-filtered project queue |
 | GET | `/personnel-change-drafts/:id` | Project, assignments, and manager reviews |
+| GET | `/employees/:employeeId/appointments/as-of?date=YYYY-MM-DD` | Effective appointment history on a selected date; platform admin may add ISO `recordedAt` to see what was known at that recorded time |
 | POST | `/employees/:employeeId/appointments/:appointmentId/end-drafts` | HR creates a draft to end one active secondary appointment with `{effectiveDate,basis}` |
 | POST | `/employees/:employeeId/appointments/:appointmentId/transfer-drafts` | HR creates a primary-position transfer with `{positionId,fte,effectiveDate,basis}` |
 | POST | `/employees/:employeeId/termination-drafts` | HR prepares termination with `{effectiveDate,basis}`; date is the final working day |
@@ -160,6 +161,13 @@ the review route, ends only the old primary appointment, and activates the new
 one on the approved date. A local worker runs at API startup and every minute
 to apply due approved hires, secondary-ending events, and primary transfers.
 The operation is idempotent under a database lock.
+
+Every appointment insert and state change also appends a full snapshot to
+`appointment_state_events`. These snapshots preserve both the effective period
+and the time the state was recorded. Ordinary history requests return current
+knowledge; the platform-admin-only `recordedAt` query reconstructs the latest
+state known by that instant. Backdated orders therefore change effective
+history without erasing the earlier recorded state.
 
 An approved termination uses the same manager and director decision endpoints.
 Only the manager of the current primary position reviews it; a position directly

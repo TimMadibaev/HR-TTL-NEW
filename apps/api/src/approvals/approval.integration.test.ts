@@ -52,7 +52,7 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     const beforeHireHistory=await get('hr',`/employees/${employeeId}/appointments/as-of?date=2029-12-31`);
     assert.equal(beforeHireHistory.status,200);
     assert.deepEqual(await beforeHireHistory.json(),{
-      employeeId,asOf:'2029-12-31',items:[],totalFte:0,primaryCount:0,secondaryCount:0,
+      employeeId,asOf:'2029-12-31',recordedAt:null,items:[],totalFte:0,primaryCount:0,secondaryCount:0,
     });
 
     const unassigned=await mutate('hr',`/personnel-change-drafts/${draftId}/submit`,'POST',{});
@@ -234,6 +234,49 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     const transferDayBody=await transferDayHistory.json() as {items:Array<{kind:string;positionId:string}>;totalFte:number};
     assert.deepEqual(transferDayBody.items.map((item)=>[item.kind,item.positionId]),[['primary','technical-director']]);
     assert.equal(transferDayBody.totalFte,1);
+
+    // A backdated order changes effective history without rewriting what the system knew before approval.
+    const retroHire=await mutate('hr','/personnel-change-drafts','POST',{
+      type:'hire',employee:{lastName:'История',firstName:'Ретро',birthDate:'1991-04-03',
+        inn:String(Math.floor(Math.random()*1e12)).padStart(12,'0')},assignments:[
+        {kind:'primary',positionId:'quality-engineer',fte:1,effectiveFrom:'2024-01-01'},
+      ],basis:'Приём для проверки двух временных осей'});
+    assert.equal(retroHire.status,201,await retroHire.clone().text());
+    const {draftId:retroHireId,employeeId:retroEmployeeId}=await retroHire.json() as {draftId:string;employeeId:string};
+    assert.equal((await mutate('hr',`/personnel-change-drafts/${retroHireId}/submit`,'POST',{})).status,200);
+    assert.equal((await mutate('manager',`/personnel-change-drafts/${retroHireId}/manager-decision`,'POST',{
+      decision:'approve'})).status,200);
+    assert.equal((await mutate('director',`/personnel-change-drafts/${retroHireId}/director-decision`,'POST',{
+      decision:'approve',orderNumber:'ТЕСТ-РЕТРО-ПРИЁМ',orderDate:'2024-01-01'})).status,200);
+    const retroPrimary=(await pool.query<{id:string}>(`SELECT id FROM appointments WHERE employee_id=$1
+      AND kind='primary' AND status='active'`,[retroEmployeeId])).rows[0]!.id;
+    const retroTransfer=await mutate('hr',`/employees/${retroEmployeeId}/appointments/${retroPrimary}/transfer-drafts`,'POST',{
+      positionId:'technical-director',fte:1,effectiveDate:'2025-06-01',basis:'Приказ о переводе задним числом'});
+    assert.equal(retroTransfer.status,201,await retroTransfer.clone().text());
+    const {draftId:retroTransferId}=await retroTransfer.json() as {draftId:string};
+    assert.equal((await mutate('hr',`/personnel-change-drafts/${retroTransferId}/submit`,'POST',{})).status,200);
+    assert.equal((await mutate('manager',`/personnel-change-drafts/${retroTransferId}/manager-decision`,'POST',{
+      decision:'approve'})).status,200);
+    const knownBeforeApproval=(await pool.query<{recorded_at:Date}>('SELECT clock_timestamp() AS recorded_at')).rows[0]!.recorded_at;
+    assert.equal((await mutate('director',`/personnel-change-drafts/${retroTransferId}/director-decision`,'POST',{
+      decision:'approve',orderNumber:'ТЕСТ-РЕТРО-ПЕР',orderDate:'2026-11-22'})).status,200);
+    const recordedQuery=`date=2025-07-01&recordedAt=${encodeURIComponent(knownBeforeApproval.toISOString())}`;
+    assert.equal((await get('hr',`/employees/${retroEmployeeId}/appointments/as-of?${recordedQuery}`)).status,403);
+    const historyBeforeApproval=await get('admin',`/employees/${retroEmployeeId}/appointments/as-of?${recordedQuery}`);
+    assert.equal(historyBeforeApproval.status,200,await historyBeforeApproval.clone().text());
+    const historyBeforeBody=await historyBeforeApproval.json() as {recordedAt:string;items:Array<{positionId:string}>};
+    assert.equal(historyBeforeBody.recordedAt,knownBeforeApproval.toISOString());
+    assert.deepEqual(historyBeforeBody.items.map((item)=>item.positionId),['quality-engineer']);
+    const historyAfterApproval=await get('admin',`/employees/${retroEmployeeId}/appointments/as-of?date=2025-07-01`);
+    assert.equal(historyAfterApproval.status,200);
+    assert.deepEqual(((await historyAfterApproval.json()) as {items:Array<{positionId:string}>}).items
+      .map((item)=>item.positionId),['technical-director']);
+    const preservedStates=await pool.query<{status:string;effective_to:string|null;recorded_by_draft_id:string}>(
+      `SELECT status,effective_to::text,recorded_by_draft_id::text FROM appointment_state_events
+       WHERE appointment_id=$1 AND status IN ('active','ended') ORDER BY event_id`,[retroPrimary]);
+    assert.equal(preservedStates.rows.some((state)=>state.status==='active' && state.effective_to===null),true);
+    assert.equal(preservedStates.rows.some((state)=>state.status==='ended' && state.effective_to==='2025-06-01'
+      && state.recorded_by_draft_id===retroTransferId),true);
 
     // A proposed destination never grants employee-card access, and a final rejection cancels the proposal.
     const transferredPrimaryId=transferredPrimaries.rows[1]!.id;
