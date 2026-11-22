@@ -29,6 +29,8 @@ export const organizationNodeSchema: z.ZodType<OrganizationNode> = z.lazy(() =>
     id: z.string().min(1),
     name: z.string().min(1),
     kind: z.enum(['unit', 'position']),
+    status: z.enum(['active', 'reorganized', 'archived']).default('active'),
+    effectiveStatus: z.enum(['active', 'reorganized', 'archived']).default('active'),
     children: z.array(organizationNodeSchema),
   }),
 );
@@ -36,6 +38,8 @@ export interface OrganizationNode {
   id: string;
   name: string;
   kind: 'unit' | 'position';
+  status: 'active' | 'reorganized' | 'archived';
+  effectiveStatus: 'active' | 'reorganized' | 'archived';
   children: OrganizationNode[];
 }
 
@@ -45,6 +49,24 @@ export const organizationTreeSchema = z.object({
   roots: z.array(organizationNodeSchema),
 });
 export type OrganizationTree = z.infer<typeof organizationTreeSchema>;
+
+export const organizationChangeActionSchema=z.enum(['archive','restore']);
+export const organizationChangeStatusSchema=z.enum(['pending_approval','approved','applied','rejected','conflicted']);
+export const organizationChangeRequestSchema=z.object({
+  id:z.uuid(),nodeId:z.string().min(1),nodeName:z.string().min(1),action:organizationChangeActionSchema,
+  status:organizationChangeStatusSchema,effectiveDate:z.iso.date(),basis:z.string().min(1),
+  createdByName:z.string().min(1),createdAt:z.iso.datetime(),decidedByName:z.string().nullable(),
+  decidedAt:z.iso.datetime().nullable(),rejectionReason:z.string().nullable(),conflictReason:z.string().nullable(),
+  orderNumber:z.string().nullable(),orderDate:z.iso.date().nullable(),
+});
+export const organizationChangeRequestsSchema=z.object({items:z.array(organizationChangeRequestSchema)});
+export const createOrganizationChangeRequestSchema=z.strictObject({
+  nodeId:z.string().min(1),action:organizationChangeActionSchema,effectiveDate:z.iso.date(),
+  basis:z.string().trim().min(3).max(2000),
+  idempotencyKey:z.string().trim().min(8).max(128).regex(/^[A-Za-z0-9._-]+$/),
+});
+export type OrganizationChangeRequest=z.infer<typeof organizationChangeRequestSchema>;
+export type CreateOrganizationChangeRequest=z.infer<typeof createOrganizationChangeRequestSchema>;
 
 export const healthSchema = z.object({ status: z.literal('ok') });
 export type Health = z.infer<typeof healthSchema>;

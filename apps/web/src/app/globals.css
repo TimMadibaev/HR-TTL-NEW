@@ -239,6 +239,7 @@ button:disabled { cursor: not-allowed; }
 .tree-depth-8 { padding-inline-start: 154px; }
 .tree-row:hover { background: var(--color-background); }
 .tree-row-selected, .tree-row-selected:hover { background: var(--color-primary-subtle); }
+.tree-row-archived { opacity: .7; }
 .tree-expand, .tree-expand-spacer { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin-right: 2px; }
 .tree-expand { border: 0; border-radius: 7px; background: transparent; color: var(--color-subtle-foreground); font-size: 10px; }
 .tree-expand:hover { background: var(--color-border); color: var(--color-primary-hover); }
@@ -262,6 +263,9 @@ button:disabled { cursor: not-allowed; }
 .detail-icon-position { background: var(--color-muted); color: var(--color-muted-foreground); }
 .detail-kind { color: var(--color-primary); font-size: 10px; font-weight: 700; letter-spacing: .11em; }
 .detail-title-row h2 { margin: 6px 0 0; font-size: clamp(21px, 2vw, 27px); font-weight: 700; letter-spacing: -.025em; line-height: 1.25; overflow-wrap: anywhere; }
+.organization-node-status { display: inline-flex; margin-top: 9px; padding: 4px 8px; border-radius: 999px; background: var(--color-success-subtle); color: var(--color-success-deep); font-size: 11px; font-weight: 700; }
+.organization-node-status-archived { background: var(--color-muted); color: var(--color-muted-foreground); }
+.organization-node-status-reorganized { background: var(--color-warning-subtle); color: var(--color-warning-deep); }
 .detail-divider { height: 1px; margin: 27px 0 23px; background: var(--color-divider); }
 .detail-section h3 { margin: 0 0 15px; font-size: 13px; font-weight: 700; }
 .direct-children { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -278,6 +282,15 @@ button:disabled { cursor: not-allowed; }
 .no-selection { display: grid; place-content: center; min-height: 350px; text-align: center; }
 .no-selection h2 { margin: 0 0 8px; font-size: 20px; }
 .no-selection p { margin: 0; color: var(--color-subtle-foreground); font-size: 13px; }
+.organization-change-panel { display: grid; gap: 18px; margin-top: 20px; }
+.organization-change-action { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px; border: 1px solid var(--color-border); border-radius: 11px; background: var(--color-background); }
+.organization-change-action p { display: grid; gap: 4px; margin: 0; }
+.organization-change-action strong { color: var(--color-text); font-size: 13px; }
+.organization-change-action span { color: var(--color-muted-foreground); font-size: 12px; }
+.organization-request-list li { align-items: flex-start; }
+.organization-request-list li > svg { color: var(--color-success-deep); }
+.organization-decision-form { flex: 0 1 420px; padding-left: 16px; border-left: 1px solid var(--color-divider); }
+.organization-decision-form .field-error { margin: 0; color: var(--color-danger-deep); font-size: 12px; }
 .workspace-alert { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; padding: 12px 14px; border: 1px solid var(--color-danger-border); border-radius: 10px; background: var(--color-danger-subtle); color: var(--color-danger-deep); font-size: 12px; line-height: 1.5; }
 .workspace-alert span { flex: 1; }
 .workspace-alert button { border: 0; background: transparent; color: var(--color-danger-deep); font-size: 12px; font-weight: 700; text-decoration: underline; }
@@ -614,6 +627,7 @@ button:disabled { cursor: not-allowed; }
 .access-action-panel h3 { margin: 0 0 12px; color: var(--color-text); font-size: 14px; }
 @media (max-width: 1000px) { .approval-detail-grid, .access-grid { grid-template-columns: 1fr; } }
 @media (max-width: 650px) { .approval-row { gap: 8px; padding-inline: 14px; } .approval-row > svg { display: none; } .approval-status { white-space: normal; text-align: center; } .approval-action-panel { align-items: stretch; flex-direction: column; } .approval-decision-form, .reauth-box { width: 100%; } .approval-order-fields, .access-subject-fields, .access-preview-form, .access-manager-form { display: grid; grid-template-columns: 1fr; } .approval-assignment-list li { display: grid; } .approval-assignment-list li > div:last-child { text-align: left; } }
+@media (max-width: 650px) { .organization-change-action,.organization-request-list li { align-items: stretch; flex-direction: column; } .organization-change-action > button { width: 100%; justify-content: center; } .organization-decision-form { width: 100%; padding: 14px 0 0; border-top: 1px solid var(--color-divider); border-left: 0; } }
 
 /* Private employee documents */
 .documents-panel { margin-top: 20px; }

@@ -1,9 +1,15 @@
 import {
   authSessionSchema,
+  createOrganizationChangeRequestSchema,
+  organizationChangeRequestSchema,
+  organizationChangeRequestsSchema,
   organizationTreeSchema,
   type AuthSession,
+  type CreateOrganizationChangeRequest,
   type LoginRequest,
+  type OrganizationChangeRequest,
   type OrganizationTree,
+  type StaffingChangeDecision,
 } from '@ttl-hr/contracts';
 
 export class ApiError extends Error {
@@ -74,5 +80,31 @@ export async function logout(csrfToken: string): Promise<void> {
 export async function getOrganizationTree(): Promise<OrganizationTree> {
   const result = organizationTreeSchema.safeParse(await request('/organization/tree'));
   if (!result.success) throw new ApiError(0, 'Ответ сервера не соответствует формату структуры.');
+  return result.data;
+}
+
+export async function getOrganizationChangeRequests():Promise<OrganizationChangeRequest[]>{
+  const result=organizationChangeRequestsSchema.safeParse(await request('/organization/change-requests'));
+  if(!result.success)throw new ApiError(0,'Ответ сервера не соответствует формату изменений структуры.');
+  return result.data.items;
+}
+
+export async function createOrganizationChangeRequest(input:CreateOrganizationChangeRequest,csrfToken:string)
+  :Promise<OrganizationChangeRequest>{
+  const parsed=createOrganizationChangeRequestSchema.parse(input);
+  const result=organizationChangeRequestSchema.safeParse(await request('/organization/change-requests',{
+    method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify(parsed),
+  }));
+  if(!result.success)throw new ApiError(0,'Ответ сервера не соответствует формату изменения структуры.');
+  return result.data;
+}
+
+export async function decideOrganizationChangeRequest(id:string,input:StaffingChangeDecision,csrfToken:string)
+  :Promise<OrganizationChangeRequest>{
+  const result=organizationChangeRequestSchema.safeParse(await request(
+    `/organization/change-requests/${encodeURIComponent(id)}/director-decision`,{
+      method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify(input),
+    }));
+  if(!result.success)throw new ApiError(0,'Ответ сервера не соответствует формату решения по структуре.');
   return result.data;
 }

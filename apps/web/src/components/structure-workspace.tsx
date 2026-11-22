@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { AuthSession, OrganizationNode, OrganizationTree } from '@ttl-hr/contracts';
+import type { AuthSession, OrganizationChangeRequest,OrganizationNode, OrganizationTree } from '@ttl-hr/contracts';
 import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { ReducedMotionConfig } from '@animate-ui/react/utils/motion';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -19,8 +19,9 @@ import {
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { Brand } from '@/components/brand';
+import { OrganizationChangePanel } from '@/components/organization-change-panel';
 import { WorkspaceNavigation } from '@/components/workspace-navigation';
-import { ApiError, getOrganizationTree, getSession, logout } from '@/lib/api';
+import { ApiError,getOrganizationChangeRequests,getOrganizationTree,getSession,logout } from '@/lib/api';
 
 type LoadState = 'loading' | 'ready' | 'error';
 
@@ -84,11 +85,11 @@ function TreeNode({ node, level, expanded, selectedId, onToggle, onSelect }: {
   const depthClass = `tree-depth-${Math.min(level, 8)}`;
   return (
     <li className="tree-item">
-      <div className={`tree-row ${depthClass}${isSelected ? ' tree-row-selected' : ''}`}>
+      <div className={`tree-row ${depthClass}${isSelected ? ' tree-row-selected' : ''}${node.effectiveStatus==='archived'?' tree-row-archived':''}`}>
         {hasChildren ? <button className="tree-expand" type="button" onClick={() => onToggle(node.id)} aria-label={`${isOpen ? 'Свернуть' : 'Раскрыть'}: ${node.name}`} title={isOpen ? 'Свернуть ветку' : 'Раскрыть ветку'} aria-expanded={isOpen}><FontAwesomeIcon icon={isOpen ? faChevronDown : faChevronRight} aria-hidden="true" /></button> : <span className="tree-expand-spacer" aria-hidden="true" />}
         <button className="tree-select" type="button" onClick={() => onSelect(node.id)} aria-current={isSelected ? 'true' : undefined}>
           <span className={`tree-kind-icon ${node.kind === 'position' ? 'tree-kind-position' : ''}`}><FontAwesomeIcon icon={node.kind === 'unit' ? faBuilding : faBriefcase} aria-hidden="true" /></span>
-          <span className="tree-node-copy"><span className="tree-node-name">{node.name}</span><span className="tree-node-kind">{kindLabel}</span></span>
+          <span className="tree-node-copy"><span className="tree-node-name">{node.name}</span><span className="tree-node-kind">{kindLabel}{node.effectiveStatus==='archived'?' · Архивная ветка':''}</span></span>
         </button>
       </div>
       {hasChildren && isOpen && <ul className="tree-children" aria-label={`Состав: ${node.name}`}>{node.children.map(child => <TreeNode key={child.id} node={child} level={level + 1} expanded={expanded} selectedId={selectedId} onToggle={onToggle} onSelect={onSelect} />)}</ul>}
@@ -96,7 +97,8 @@ function TreeNode({ node, level, expanded, selectedId, onToggle, onSelect }: {
   );
 }
 
-function OrganizationView({ tree, onRefresh, refreshing }: { tree: OrganizationTree; onRefresh: () => void; refreshing: boolean }) {
+function OrganizationView({ tree,session,requests,onRefresh,refreshing }: { tree: OrganizationTree;session:AuthSession;
+  requests:OrganizationChangeRequest[];onRefresh: () => Promise<void>;refreshing: boolean }) {
   const [selectedId, setSelectedId] = useState<string | null>(tree.roots[0]?.id ?? null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(tree.roots.map(node => node.id)));
   const selectedPath = useMemo(() => selectedId ? findPath(tree.roots, selectedId) : null, [tree.roots, selectedId]);
@@ -114,7 +116,7 @@ function OrganizationView({ tree, onRefresh, refreshing }: { tree: OrganizationT
     <>
       <div className="content-heading">
         <div><div className="section-eyebrow">ОРГАНИЗАЦИЯ</div><h1>Структура компании</h1><p>Подразделения и должности согласно утверждённой схеме.</p></div>
-        <button type="button" className="secondary-button refresh-button" onClick={onRefresh} disabled={refreshing}><FontAwesomeIcon icon={faRotateRight} aria-hidden="true" /> {refreshing ? 'Обновляем…' : 'Обновить'}</button>
+        <button type="button" className="secondary-button refresh-button" onClick={()=>void onRefresh()} disabled={refreshing}><FontAwesomeIcon icon={faRotateRight} aria-hidden="true" /> {refreshing ? 'Обновляем…' : 'Обновить'}</button>
       </div>
       <div className="source-banner"><span className="source-banner-icon"><FontAwesomeIcon icon={faDiagramProject} aria-hidden="true" /></span><span><strong>Актуальная схема TTL</strong><small>Схема от 19.05.2026 · актуальность подтверждена 15.11.2026</small></span></div>
       <div className="structure-grid">
@@ -125,13 +127,14 @@ function OrganizationView({ tree, onRefresh, refreshing }: { tree: OrganizationT
         <section className="structure-detail-panel" aria-labelledby="detail-heading">
           {selected ? <>
             <div className="detail-breadcrumb" aria-label="Путь в структуре">{selectedPath?.map((node, index) => <span key={node.id}>{index > 0 && <FontAwesomeIcon icon={faChevronRight} aria-hidden="true" />}<span>{node.name}</span></span>)}</div>
-            <div className="detail-title-row"><div className={`detail-icon ${selected.kind === 'position' ? 'detail-icon-position' : ''}`}><FontAwesomeIcon icon={selected.kind === 'unit' ? faBuilding : faBriefcase} aria-hidden="true" /></div><div><span className="detail-kind">{selected.kind === 'unit' ? 'ПОДРАЗДЕЛЕНИЕ' : 'ДОЛЖНОСТЬ'}</span><h2 id="detail-heading">{selected.name}</h2></div></div>
+            <div className="detail-title-row"><div className={`detail-icon ${selected.kind === 'position' ? 'detail-icon-position' : ''}`}><FontAwesomeIcon icon={selected.kind === 'unit' ? faBuilding : faBriefcase} aria-hidden="true" /></div><div><span className="detail-kind">{selected.kind === 'unit' ? 'ПОДРАЗДЕЛЕНИЕ' : 'ДОЛЖНОСТЬ'}</span><h2 id="detail-heading">{selected.name}</h2><span className={`organization-node-status organization-node-status-${selected.effectiveStatus}`}>{selected.effectiveStatus==='active'?'Действует':selected.effectiveStatus==='archived'?(selected.status==='archived'?'Архив':'Недоступно: архивирована вышестоящая ветка'):'Реорганизовано'}</span></div></div>
             <div className="detail-divider" />
             <div className="detail-section"><h3>{selected.kind === 'unit' ? 'В составе подразделения' : 'Сведения о должности'}</h3>{selected.children.length ? <ul className="direct-children">{selected.children.map(child => <li key={child.id}><span className={`mini-kind-icon ${child.kind === 'position' ? 'mini-kind-position' : ''}`}><FontAwesomeIcon icon={child.kind === 'unit' ? faBuilding : faBriefcase} aria-hidden="true" /></span><span>{child.name}</span><small>{child.kind === 'unit' ? 'Подразделение' : 'Должность'}</small></li>)}</ul> : <p className="detail-muted">Вложенных элементов нет.</p>}</div>
             <div className="employees-empty"><span className="empty-people-icon"><FontAwesomeIcon icon={faBriefcase} aria-hidden="true" /></span><div><strong>Сведения о сотрудниках ещё не внесены</strong><p>Когда кадровые данные появятся в системе, они будут доступны здесь с учётом ваших прав.</p></div></div>
           </> : <div className="no-selection"><h2 id="detail-heading">Выберите элемент структуры</h2><p>Нажмите на подразделение или должность слева, чтобы увидеть сведения.</p></div>}
         </section>
       </div>
+      <OrganizationChangePanel session={session} node={selected} requests={requests} onChanged={onRefresh}/>
     </>
   );
 }
@@ -140,6 +143,7 @@ export function StructureWorkspace() {
   const router = useRouter();
   const [session, setSession] = useState<AuthSession | null>(null);
   const [tree, setTree] = useState<OrganizationTree | null>(null);
+  const [requests,setRequests]=useState<OrganizationChangeRequest[]>([]);
   const [state, setState] = useState<LoadState>('loading');
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -149,10 +153,12 @@ export function StructureWorkspace() {
   useEffect(() => {
     let active = true;
     getSession().then(async (currentSession) => {
-      const organization = await getOrganizationTree();
+      const canReadChanges=['platform_admin','hr_admin','hr_specialist','general_director'].includes(currentSession.user.role);
+      const [organization,changes]=await Promise.all([getOrganizationTree(),canReadChanges?getOrganizationChangeRequests():Promise.resolve([])]);
       if (!active) return;
       setSession(currentSession);
       setTree(organization);
+      setRequests(changes);
       setState('ready');
     }).catch((cause: unknown) => {
       if (!active) return;
@@ -175,7 +181,10 @@ export function StructureWorkspace() {
   async function refresh() {
     setRefreshing(true);
     try {
-      setTree(await getOrganizationTree());
+      if(!session)return;
+      const canReadChanges=['platform_admin','hr_admin','hr_specialist','general_director'].includes(session.user.role);
+      const [organization,changes]=await Promise.all([getOrganizationTree(),canReadChanges?getOrganizationChangeRequests():Promise.resolve([])]);
+      setTree(organization);setRequests(changes);
       setError(null);
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) { router.replace('/login'); return; }
@@ -208,7 +217,7 @@ export function StructureWorkspace() {
         <header className="workspace-topbar"><div className="topbar-left"><MobileNavigation session={session} onLogout={signOut} loggingOut={loggingOut} /><span className="topbar-location"><FontAwesomeIcon icon={faDiagramProject} aria-hidden="true" /><span>Структура компании</span></span></div><div className="topbar-right"><span className="topbar-company">TTL HR</span><span className="topbar-avatar" aria-label={session.user.displayName}>{session.user.displayName.slice(0, 1).toLocaleUpperCase('ru')}</span></div></header>
         <main id="main-content" className="workspace-content">
           {error && <div className="workspace-alert" role="alert"><FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" /><span>{error}</span>{state === 'error' && <button type="button" onClick={retryLoad}>Повторить</button>}</div>}
-          {state === 'ready' && tree && <OrganizationView tree={tree} onRefresh={() => void refresh()} refreshing={refreshing} />}
+          {state === 'ready' && tree && <OrganizationView tree={tree} session={session} requests={requests} onRefresh={refresh} refreshing={refreshing} />}
           {state === 'error' && <section className="load-error"><FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" /><h1>Не удалось открыть структуру</h1><p>Проверьте соединение и повторите попытку.</p><button type="button" className="primary-button" onClick={retryLoad}>Повторить загрузку</button></section>}
         </main>
       </div>

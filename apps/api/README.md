@@ -51,7 +51,10 @@ All routes start with `/api/v1`.
 | GET | `/auth/session` | Current `{user,csrfToken}` or 401 |
 | POST | `/auth/logout` | Requires session cookie, exact `Origin`, and `X-CSRF-Token`; returns 204 |
 | POST | `/auth/reauth` | `{password}` + session, `Origin` and CSRF; grants 10 minutes for access changes or final decision |
-| GET | `/organization/tree` | Approved 19.05.2026 structure; requires session; 503 outside local mode |
+| GET | `/organization/tree` | Approved 19.05.2026 structure with the effective lifecycle status of every branch |
+| GET | `/organization/change-requests` | Versioned archive/restore projects for HR, director and platform admin |
+| POST | `/organization/change-requests` | HR prepares archive/restore with an effective date and idempotency key |
+| POST | `/organization/change-requests/:id/director-decision` | Freshly reauthenticated general director approves by order or rejects |
 
 Login errors do not disclose whether an email exists. Ten failed attempts from
 the same address or against the same email within 15 minutes trigger HTTP 429.
@@ -67,6 +70,13 @@ returns 429 with `Retry-After` and `X-RateLimit-*` headers. The first block in
 each window is recorded in `api_rate_limit_audit_events`; raw session tokens and
 request bodies are never stored. `TRUSTED_PROXY_IPS` must contain only the actual
 reverse proxy addresses so a client cannot forge its source IP.
+
+Organization lifecycle changes never overwrite the approved snapshot. Approval
+closes the previous effective version and creates the next version. An archived
+branch and all its descendants are rejected by both personnel-draft and staffing
+flows for the requested effective date. Archiving is refused while the branch
+still has active or planned appointments; restoration creates another version
+and preserves the earlier history.
 
 ## Scope boundary
 

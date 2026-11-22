@@ -1,7 +1,9 @@
 import { organizationTreeSchema, type OrganizationNode, type OrganizationTree } from './index';
 
-const position = (id: string, name: string, children: OrganizationNode[] = []): OrganizationNode => ({ id, name, kind: 'position', children });
-const unit = (id: string, name: string, children: OrganizationNode[] = []): OrganizationNode => ({ id, name, kind: 'unit', children });
+const position = (id: string, name: string, children: OrganizationNode[] = []): OrganizationNode =>
+  ({ id, name, kind: 'position', status: 'active', effectiveStatus: 'active', children });
+const unit = (id: string, name: string, children: OrganizationNode[] = []): OrganizationNode =>
+  ({ id, name, kind: 'unit', status: 'active', effectiveStatus: 'active', children });
 
 // Approved PDF snapshot, 19.05.2026. These are structure labels, not employee records.
 export const approvedStructure: OrganizationTree = organizationTreeSchema.parse({

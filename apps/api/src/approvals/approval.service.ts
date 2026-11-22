@@ -6,6 +6,7 @@ import { AccessService } from '../access/access.service';
 import { getConfig } from '../config';
 import { DatabaseService } from '../database.service';
 import { approvedStructure } from '../organization/approved-structure';
+import { OrganizationService } from '../organization/organization.service';
 import { availableStaffingSlot,reconcileUnassignedAppointments } from '../staffing/staffing-capacity';
 
 type DraftRow = { id:string;employee_id:string;employee_full_name:string;change_type:PersonnelDraftSummary['changeType'];
@@ -28,7 +29,8 @@ function pathToPosition(id:string,nodes:OrganizationNode[]=approvedStructure.roo
 @Injectable()
 export class ApprovalService implements OnModuleInit, OnModuleDestroy {
   private timer?:NodeJS.Timeout;
-  constructor(private readonly db:DatabaseService,private readonly access:AccessService) {}
+  constructor(private readonly db:DatabaseService,private readonly access:AccessService,
+    private readonly organization:OrganizationService) {}
 
   onModuleInit():void {
     if (getConfig().appEnv!=='local') return;
@@ -149,6 +151,9 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
       if (!locked.rowCount) throw new NotFoundException('Кадровый проект не найден');
       if (locked.rows[0]!.status!=='draft') throw new ConflictException('Проект уже отправлен');
       const assignments=await this.assignments(id,client);
+      for(const assignment of assignments.filter((item)=>item.status==='planned')){
+        await this.organization.assertPositionAssignable(assignment.position_id,assignment.effective_from);
+      }
       await this.access.assertCanCreateDraft(user,assignments.map((assignment)=>assignment.position_id));
       const managerNodes=new Set<string>();
       const routeAssignments=locked.rows[0]!.change_type==='terminate_employee'
@@ -230,6 +235,12 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
       if (pending.rowCount) throw new ConflictException('Сначала нужны решения руководителей');
       const rejected=await client.query("SELECT 1 FROM draft_manager_reviews WHERE draft_id=$1 AND status='rejected' LIMIT 1",[id]);
       if (decision==='approve' && rejected.rowCount) throw new ConflictException('Руководитель отклонил проект; утверждение требует нового согласования');
+      if(decision==='approve'){
+        const assignments=await this.assignments(id,client);
+        for(const assignment of assignments.filter((item)=>item.status==='planned')){
+          await this.organization.assertPositionAssignable(assignment.position_id,assignment.effective_from);
+        }
+      }
       await client.query(`UPDATE personnel_change_drafts SET status=$2,decided_at=now(),decided_by=$3,
         rejection_reason=$4,order_number=$5,order_date=$6 WHERE id=$1`,
         [id,decision==='approve'?'approved':'rejected',user.id,decision==='reject'?reason ?? null:null,
@@ -381,6 +392,7 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
             "UPDATE appointments SET effective_to=$2,status='ended' WHERE id=$1",
             [draft.target_appointment_id,draft.effective_date]);
           if (next.status!=='active') {
+            await this.organization.assertPositionAssignable(next.position_id,draft.effective_date);
             const slotId=await this.staffingSlot(client,next.position_id,draft.effective_date,Number(next.fte));
             await client.query("UPDATE appointments SET status='active',staffing_slot_id=$2 WHERE id=$1",[next.id,slotId]);
           }
@@ -423,6 +435,7 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
         for (const assignment of assignments) {
           if (assignment.status==='cancelled') continue;
           const next=assignment.effective_from>date?'planned':assignment.effective_to && assignment.effective_to<=date?'ended':'active';
+          if(next==='active')await this.organization.assertPositionAssignable(assignment.position_id,assignment.effective_from);
           if (assignment.status===next) continue;
           const slotId=next==='active'
             ?await this.staffingSlot(client,assignment.position_id,assignment.effective_from,Number(assignment.fte)):null;

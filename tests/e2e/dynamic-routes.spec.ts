@@ -114,3 +114,19 @@ test('head manager source is explicit in staffing and read-only in access',async
   await expect(page.getByRole('button',{name:'Назначить',exact:true})).toHaveCount(0);
   await assertPageQuality(page,errors);
 });
+
+test('organization lifecycle is visible and uses a controlled archive dialog',async({page})=>{
+  const errors=collectConsoleErrors(page);
+  await pool.query("UPDATE users SET role='hr_admin' WHERE id=$1",[fixture.userId]);
+  await page.goto('/structure',{waitUntil:'networkidle'});
+  await page.getByRole('button',{name:/Первый заместитель генерального директора/}).last().click();
+  await expect(page.getByText('Действует',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Подготовить архивирование'}).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Архивировать ветку'})).toBeVisible();
+  await expect(page.getByText(/сохранит историческую структуру/)).toBeVisible();
+  await page.waitForTimeout(500);
+  await assertPageQuality(page,errors);
+  await page.getByRole('button',{name:'Закрыть окно'}).click();
+  await pool.query("UPDATE users SET role='platform_admin' WHERE id=$1",[fixture.userId]);
+});

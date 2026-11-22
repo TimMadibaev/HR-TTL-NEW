@@ -6,6 +6,7 @@ import type { PoolClient } from 'pg';
 import { AccessService } from '../access/access.service';
 import { DatabaseService } from '../database.service';
 import { approvedStructure } from '../organization/approved-structure';
+import { OrganizationService } from '../organization/organization.service';
 import { reconcileUnassignedAppointments } from './staffing-capacity';
 
 type SlotRow={id:string;code:string;position_id:string;position_name:string;planned_fte:string;
@@ -49,7 +50,8 @@ const requestSelect=`SELECT r.id,r.action,r.target_slot_id,r.proposed_slot_id,r.
 @Injectable()
 export class StaffingService implements OnModuleInit,OnModuleDestroy {
   private readonly logger=new Logger(StaffingService.name);private timer:NodeJS.Timeout|undefined;
-  constructor(private readonly db:DatabaseService,private readonly access:AccessService) {}
+  constructor(private readonly db:DatabaseService,private readonly access:AccessService,
+    private readonly organization:OrganizationService) {}
 
   onModuleInit():void{
     const run=()=>void this.applyDue().catch((error:unknown)=>this.logger.error('Не удалось применить плановые изменения штатного расписания',error));
@@ -114,6 +116,7 @@ export class StaffingService implements OnModuleInit,OnModuleDestroy {
         const proposed=findPosition(input.positionId!);if(!proposed)throw new BadRequestException('Выберите должность из утверждённой структуры');selected=proposed;
       }else selected={id:target.position_id,name:target.position_name};
     }
+    if(input.action!=='close')await this.organization.assertPositionAssignable(selected.id,input.effectiveDate);
     await this.access.assertCanCreateDraft(actor,target?[target.position_id,selected.id]:[selected.id]);
     const normalized={action:input.action,targetSlotId:input.targetSlotId??null,code:input.action==='create'?input.code!:target!.code,
       positionId:selected.id,plannedFte:input.action==='close'?Number(target!.planned_fte):input.plannedFte!,effectiveDate:input.effectiveDate,

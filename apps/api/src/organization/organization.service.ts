@@ -1,0 +1,223 @@
+import { createHash,randomUUID } from 'node:crypto';
+import { BadRequestException,ConflictException,ForbiddenException,Injectable,OnModuleInit } from '@nestjs/common';
+import { organizationChangeRequestSchema,organizationTreeSchema,type AuthUser,
+  type CreateOrganizationChangeRequest,type OrganizationChangeRequest,type OrganizationNode,type OrganizationTree,
+  type StaffingChangeDecision } from '@ttl-hr/contracts';
+import type { PoolClient } from 'pg';
+import { DatabaseService } from '../database.service';
+import { approvedStructure } from './approved-structure';
+
+type FlatNode={id:string;name:string;kind:'unit'|'position';parentId:string|null};
+type VersionRow={id:string;node_id:string;parent_id:string|null;status:'active'|'reorganized'|'archived';
+  effective_from:string;effective_to:string|null;version:number};
+type RequestRow={id:string;node_id:string;node_name:string;action:'archive'|'restore';
+  status:'pending_approval'|'approved'|'applied'|'rejected'|'conflicted';effective_date:string;basis:string;
+  created_by_name:string;created_at:Date;decided_by_name:string|null;decided_at:Date|null;
+  rejection_reason:string|null;conflict_reason:string|null;order_number:string|null;order_date:string|null};
+
+function flatten(nodes:OrganizationNode[],parentId:string|null=null):FlatNode[]{
+  const result:FlatNode[]=[];
+  for(const node of nodes){
+    result.push({id:node.id,name:node.name,kind:node.kind,parentId});
+    result.push(...flatten(node.children,node.id));
+  }
+  return result;
+}
+
+function pathTo(id:string,nodes:OrganizationNode[]=approvedStructure.roots,path:OrganizationNode[]=[]):OrganizationNode[]|null{
+  for(const node of nodes){
+    const next=[...path,node];if(node.id===id)return next;
+    const nested=pathTo(id,node.children,next);if(nested)return nested;
+  }
+  return null;
+}
+
+function descendantPositionIds(node:OrganizationNode):string[]{
+  return [node.kind==='position'?[node.id]:[],...node.children.map(descendantPositionIds)].flat();
+}
+
+function publicRequest(row:RequestRow):OrganizationChangeRequest{
+  return organizationChangeRequestSchema.parse({id:row.id,nodeId:row.node_id,nodeName:row.node_name,action:row.action,
+    status:row.status,effectiveDate:row.effective_date,basis:row.basis,createdByName:row.created_by_name,
+    createdAt:row.created_at.toISOString(),decidedByName:row.decided_by_name,
+    decidedAt:row.decided_at?.toISOString()??null,rejectionReason:row.rejection_reason,
+    conflictReason:row.conflict_reason,orderNumber:row.order_number,orderDate:row.order_date});
+}
+
+const requestSelect=`SELECT r.id,r.node_id,n.name node_name,r.action,r.status,r.effective_date::text,r.basis,
+  creator.display_name created_by_name,r.created_at,decider.display_name decided_by_name,r.decided_at,
+  r.rejection_reason,r.conflict_reason,r.order_number,r.order_date::text
+  FROM organization_change_requests r JOIN organization_nodes n ON n.id=r.node_id
+  JOIN users creator ON creator.id=r.created_by LEFT JOIN users decider ON decider.id=r.decided_by`;
+
+@Injectable()
+export class OrganizationService implements OnModuleInit{
+  constructor(private readonly db:DatabaseService){}
+
+  async onModuleInit():Promise<void>{await this.ensureSnapshot();}
+
+  private async ensureSnapshot():Promise<void>{
+    const client=await this.db.pool.connect();
+    try{
+      await client.query('BEGIN');
+      for(const node of flatten(approvedStructure.roots)){
+        await client.query(`INSERT INTO organization_nodes(id,name,kind,parent_id,snapshot_version)
+          VALUES ($1,$2,$3,$4,$5) ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,kind=EXCLUDED.kind,
+          parent_id=EXCLUDED.parent_id,snapshot_version=EXCLUDED.snapshot_version,updated_at=now()`,
+        [node.id,node.name,node.kind,node.parentId,approvedStructure.snapshotVersion]);
+        await client.query(`INSERT INTO organization_node_versions
+          (id,node_id,parent_id,status,effective_from,version)
+          SELECT $1,$2,$3,'active',$4,1 WHERE NOT EXISTS
+            (SELECT 1 FROM organization_node_versions WHERE node_id=$2)`,
+        [randomUUID(),node.id,node.parentId,approvedStructure.snapshotVersion]);
+      }
+      await client.query('COMMIT');
+    }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+  }
+
+  private async today(client:PoolClient|DatabaseService['pool']=this.db.pool):Promise<string>{
+    const result=await client.query<{today:string}>("SELECT (now() AT TIME ZONE 'Asia/Dushanbe')::date::text today");
+    return result.rows[0]!.today;
+  }
+
+  private async refreshDue():Promise<void>{
+    const due=await this.db.pool.query<{id:string;node_id:string;decided_by:string|null}>(`UPDATE organization_change_requests
+      SET status='applied' WHERE status='approved' AND effective_date<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
+      RETURNING id,node_id,decided_by`);
+    for(const item of due.rows)await this.db.pool.query(`INSERT INTO organization_audit_events
+      (request_id,node_id,actor_id,event_type) VALUES ($1,$2,$3,'applied')`,[item.id,item.node_id,item.decided_by]);
+  }
+
+  async tree():Promise<OrganizationTree>{
+    await this.refreshDue();
+    const states=await this.db.pool.query<{node_id:string;status:OrganizationNode['status']}>(`SELECT DISTINCT ON(node_id)
+      node_id,status FROM organization_node_versions WHERE effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
+      AND (effective_to IS NULL OR effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)
+      ORDER BY node_id,effective_from DESC,version DESC`);
+    const status=new Map(states.rows.map((row)=>[row.node_id,row.status]));
+    const decorate=(nodes:OrganizationNode[],inherited:OrganizationNode['status']='active'):OrganizationNode[]=>nodes.map((node)=>{
+      const own=status.get(node.id)??'active';const effective=inherited==='active'?own:inherited;
+      return {...node,status:own,effectiveStatus:effective,children:decorate(node.children,effective)};
+    });
+    return organizationTreeSchema.parse({...approvedStructure,roots:decorate(approvedStructure.roots)});
+  }
+
+  async assertPositionAssignable(positionId:string,effectiveDate:string):Promise<void>{
+    const path=pathTo(positionId);
+    if(!path||path.at(-1)?.kind!=='position')throw new BadRequestException('Должность отсутствует в утверждённой схеме');
+    const states=await this.db.pool.query<{node_id:string;name:string;status:OrganizationNode['status']}>(`SELECT n.id node_id,n.name,v.status
+      FROM organization_nodes n JOIN LATERAL (SELECT status FROM organization_node_versions
+        WHERE node_id=n.id AND effective_from<=$2::date AND (effective_to IS NULL OR effective_to>=$2::date)
+        ORDER BY effective_from DESC,version DESC LIMIT 1) v ON true
+      WHERE n.id=ANY($1::text[])`,[path.map((node)=>node.id),effectiveDate]);
+    const unavailable=states.rows.find((row)=>row.status!=='active');
+    if(unavailable)throw new ConflictException({code:'ORGANIZATION_BRANCH_UNAVAILABLE',
+      message:`Нельзя назначить сотрудника: ветка «${unavailable.name}» имеет статус «${unavailable.status}»`,
+      nodeId:unavailable.node_id,status:unavailable.status,effectiveDate});
+  }
+
+  async requests(user:AuthUser):Promise<{items:OrganizationChangeRequest[]}>{
+    if(!['platform_admin','hr_admin','hr_specialist','general_director'].includes(user.role))
+      throw new ForbiddenException('Нет доступа к изменениям структуры');
+    await this.refreshDue();
+    const result=await this.db.pool.query<RequestRow>(`${requestSelect} ORDER BY r.created_at DESC,r.id DESC`);
+    return {items:result.rows.map(publicRequest)};
+  }
+
+  async createRequest(input:CreateOrganizationChangeRequest,actor:AuthUser):Promise<OrganizationChangeRequest>{
+    if(!['hr_admin','hr_specialist'].includes(actor.role))throw new ForbiddenException('Проект изменения структуры создаёт кадровик');
+    const path=pathTo(input.nodeId);const node=path?.at(-1);
+    if(!node)throw new BadRequestException('Ветка отсутствует в утверждённой структуре');
+    if(node.id==='ceo')throw new BadRequestException('Корневую ветку компании архивировать нельзя');
+    const today=await this.today();if(input.effectiveDate<today)throw new BadRequestException('Дата изменения не может быть прошедшей');
+    const current=await this.db.pool.query<VersionRow>(`SELECT id,node_id,parent_id,status,effective_from::text,effective_to::text,version
+      FROM organization_node_versions WHERE node_id=$1 AND effective_from<=$2::date
+        AND (effective_to IS NULL OR effective_to>=$2::date) ORDER BY effective_from DESC,version DESC LIMIT 1`,
+    [node.id,input.effectiveDate]);
+    if(!current.rowCount)throw new ConflictException('На выбранную дату версия ветки не определена');
+    const required=input.action==='archive'?'active':'archived';
+    if(current.rows[0]!.status!==required)throw new ConflictException(input.action==='archive'
+      ?'Архивировать можно только действующую ветку':'Восстановить можно только архивную ветку');
+    const normalized={nodeId:node.id,action:input.action,effectiveDate:input.effectiveDate,basis:input.basis.trim()};
+    const fingerprint=createHash('sha256').update(JSON.stringify(normalized)).digest('hex');const id=randomUUID();
+    try{
+      await this.db.pool.query(`INSERT INTO organization_change_requests
+        (id,node_id,action,expected_version,effective_date,basis,idempotency_key,request_fingerprint,created_by)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [id,node.id,input.action,current.rows[0]!.version,input.effectiveDate,normalized.basis,input.idempotencyKey,fingerprint,actor.id]);
+      await this.db.pool.query(`INSERT INTO organization_audit_events(request_id,node_id,actor_id,event_type,reason)
+        VALUES ($1,$2,$3,'request_created',$4)`,[id,node.id,actor.id,normalized.basis]);
+    }catch(error){
+      if((error as {code?:string}).code==='23505'){
+        const existing=await this.db.pool.query<RequestRow>(`${requestSelect}
+          WHERE r.created_by=$1 AND r.idempotency_key=$2`,[actor.id,input.idempotencyKey]);
+        if(existing.rowCount){
+          const raw=await this.db.pool.query<{request_fingerprint:string}>(
+            'SELECT request_fingerprint FROM organization_change_requests WHERE id=$1',[existing.rows[0]!.id]);
+          if(raw.rows[0]!.request_fingerprint!==fingerprint)throw new ConflictException('Ключ запроса уже использован с другими данными');
+          return publicRequest(existing.rows[0]!);
+        }
+        throw new ConflictException('Для этой ветки уже подготовлен проект изменения');
+      }
+      throw error;
+    }
+    const created=await this.db.pool.query<RequestRow>(`${requestSelect} WHERE r.id=$1`,[id]);return publicRequest(created.rows[0]!);
+  }
+
+  private async assertBranchEmpty(client:PoolClient,nodeId:string,effectiveDate:string):Promise<void>{
+    const node=pathTo(nodeId)?.at(-1);if(!node)throw new ConflictException('Ветка структуры больше не существует');
+    const positions=descendantPositionIds(node);if(!positions.length)return;
+    const occupied=await client.query<{count:string}>(`SELECT count(*)::text count FROM appointments
+      WHERE position_id=ANY($1::text[]) AND status IN ('active','planned')
+        AND (effective_to IS NULL OR effective_to>=$2::date)`,[positions,effectiveDate]);
+    if(Number(occupied.rows[0]!.count)>0)throw new ConflictException(
+      'Сначала завершите или перенесите действующие и запланированные назначения архивируемой ветки');
+  }
+
+  async decide(id:string,input:StaffingChangeDecision,actor:AuthUser):Promise<OrganizationChangeRequest>{
+    if(actor.role!=='general_director')throw new ForbiddenException('Решение принимает генеральный директор');
+    const client=await this.db.pool.connect();
+    try{
+      await client.query('BEGIN');
+      const request=await client.query<{node_id:string;action:'archive'|'restore';expected_version:number;
+        status:string;effective_date:string}>(`SELECT node_id,action,expected_version,status,effective_date::text
+        FROM organization_change_requests WHERE id=$1 FOR UPDATE`,[id]);
+      if(!request.rowCount)throw new BadRequestException('Проект изменения структуры не найден');
+      const row=request.rows[0]!;if(row.status!=='pending_approval')throw new ConflictException('Решение по проекту уже принято');
+      if(input.decision==='reject'){
+        await client.query(`UPDATE organization_change_requests SET status='rejected',decided_by=$2,decided_at=now(),
+          rejection_reason=$3 WHERE id=$1`,[id,actor.id,input.reason]);
+        await client.query(`INSERT INTO organization_audit_events(request_id,node_id,actor_id,event_type,reason)
+          VALUES ($1,$2,$3,'rejected',$4)`,[id,row.node_id,actor.id,input.reason]);
+      }else{
+        const current=await client.query<VersionRow>(`SELECT id,node_id,parent_id,status,effective_from::text,effective_to::text,version
+          FROM organization_node_versions WHERE node_id=$1 AND effective_from<=$2::date
+            AND (effective_to IS NULL OR effective_to>=$2::date)
+          ORDER BY effective_from DESC,version DESC LIMIT 1 FOR UPDATE`,[row.node_id,row.effective_date]);
+        const version=current.rows[0];const expectedStatus=row.action==='archive'?'active':'archived';
+        if(!version||version.version!==row.expected_version||version.status!==expectedStatus||row.effective_date<=version.effective_from){
+          await client.query(`UPDATE organization_change_requests SET status='conflicted',decided_by=$2,decided_at=now(),
+            conflict_reason='Версия или статус ветки изменились' WHERE id=$1`,[id,actor.id]);
+          await client.query(`INSERT INTO organization_audit_events(request_id,node_id,actor_id,event_type,reason)
+            VALUES ($1,$2,$3,'conflicted','Версия или статус ветки изменились')`,[id,row.node_id,actor.id]);
+        }else{
+          if(row.action==='archive')await this.assertBranchEmpty(client,row.node_id,row.effective_date);
+          await client.query(`UPDATE organization_node_versions SET effective_to=$2::date-1 WHERE id=$1`,[version.id,row.effective_date]);
+          await client.query(`INSERT INTO organization_node_versions
+            (id,node_id,parent_id,status,effective_from,version,created_by,source_request_id)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,[randomUUID(),row.node_id,version.parent_id,
+            row.action==='archive'?'archived':'active',row.effective_date,version.version+1,actor.id,id]);
+          const today=await this.today(client);const status=row.effective_date<=today?'applied':'approved';
+          await client.query(`UPDATE organization_change_requests SET status=$2,decided_by=$3,decided_at=now(),
+            order_number=$4,order_date=$5 WHERE id=$1`,[id,status,actor.id,input.orderNumber,input.orderDate]);
+          await client.query(`INSERT INTO organization_audit_events(request_id,node_id,actor_id,event_type)
+            VALUES ($1,$2,$3,'approved')`,[id,row.node_id,actor.id]);
+          if(status==='applied')await client.query(`INSERT INTO organization_audit_events(request_id,node_id,actor_id,event_type)
+            VALUES ($1,$2,$3,'applied')`,[id,row.node_id,actor.id]);
+        }
+      }
+      await client.query('COMMIT');
+    }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+    const result=await this.db.pool.query<RequestRow>(`${requestSelect} WHERE r.id=$1`,[id]);return publicRequest(result.rows[0]!);
+  }
+}

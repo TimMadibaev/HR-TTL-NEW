@@ -6,6 +6,7 @@ import { SessionGuard } from './auth/session.guard';
 import { DatabaseService } from './database.service';
 import { HealthController } from './health.controller';
 import { OrganizationController } from './organization/organization.controller';
+import { OrganizationService } from './organization/organization.service';
 import { PeopleController } from './people/people.controller';
 import { PeopleService } from './people/people.service';
 import { AccessController } from './access/access.controller';
@@ -38,7 +39,7 @@ import { OperationsService } from './operations/operations.service';
   controllers: [AuthController, HealthController, OrganizationController, PeopleController, AccessController, ApprovalController,
     DocumentsController, DocumentAlertsController, ContractsController, CredentialsController, PublicCredentialsController,
     PrintAgentController, NotificationsController, DashboardController, StaffingController, ReportingController,OperationsController],
-  providers: [DatabaseService, AuthService, SessionGuard, PeopleService, AccessService, ApprovalService, DocumentsService,
+  providers: [DatabaseService, AuthService, SessionGuard, OrganizationService,PeopleService, AccessService, ApprovalService, DocumentsService,
     ContractsService, CredentialsService, PrintArtifactCleanupService, PrintAgentGuard, PrintAgentService, NotificationsService,
     DashboardService, StaffingService, ReportingService,OperationsService,{provide:APP_GUARD,useClass:ApiRateLimitGuard}],
 })

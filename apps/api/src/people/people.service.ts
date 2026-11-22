@@ -5,6 +5,7 @@ import type { AppointmentHistory, AuthUser, EmployeeDetail, EmployeeList, EndSec
 import { DatabaseService } from '../database.service';
 import { AccessService } from '../access/access.service';
 import { approvedStructure } from '../organization/approved-structure';
+import { OrganizationService } from '../organization/organization.service';
 import { getConfig } from '../config';
 import { decryptPii, encryptPii, piiLookup } from './pii.crypto';
 
@@ -38,7 +39,8 @@ function validateAssignments(assignments: HireDraftRequest['assignments']): void
 
 @Injectable()
 export class PeopleService {
-  constructor(private readonly db: DatabaseService, private readonly access: AccessService) {}
+  constructor(private readonly db: DatabaseService, private readonly access: AccessService,
+    private readonly organization:OrganizationService) {}
 
   private async lockEmployee(client:import('pg').PoolClient,employeeId:string):Promise<void> {
     await client.query('SELECT pg_advisory_xact_lock(19802617,hashtext($1::text))',[employeeId]);
@@ -180,6 +182,9 @@ export class PeopleService {
 
   async createHireDraft(input: HireDraftRequest, userId: string): Promise<HireDraftResponse> {
     validateAssignments(input.assignments);
+    for(const assignment of input.assignments){
+      await this.organization.assertPositionAssignable(assignment.positionId,assignment.effectiveFrom);
+    }
     const e = input.employee;
     const inn = clean(e.inn);
     const series = clean(e.passportSeries);
@@ -275,6 +280,7 @@ export class PeopleService {
     user:AuthUser):Promise<HireDraftResponse> {
     const destination=position(input.positionId);
     if (!destination) throw new BadRequestException('Новая должность отсутствует в утверждённой схеме');
+    await this.organization.assertPositionAssignable(input.positionId,input.effectiveDate);
     if (Math.abs(Math.round(input.fte*100)-input.fte*100)>1e-8) {
       throw new BadRequestException('Доля ставки задаётся с точностью до 0,01');
     }
