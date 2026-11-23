@@ -1,0 +1,85 @@
+name: ttl-hr-restore-drill
+
+services:
+  source:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: drill
+      POSTGRES_USER: drill
+      POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=test -f /archive/%f || cp %p /archive/%f
+      - -c
+      - archive_timeout=5s
+    volumes:
+      - source_data:/var/lib/postgresql/data
+      - wal_archive:/archive
+      - base_backup:/backup
+      - database_password:/run/secrets:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U drill -d drill"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+
+  restore:
+    image: postgres:17-alpine
+    profiles: [restore]
+    environment:
+      POSTGRES_DB: drill
+      POSTGRES_USER: drill
+      POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+    volumes:
+      - restored_data:/var/lib/postgresql/data
+      - wal_archive:/archive:ro
+      - database_password:/run/secrets:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U drill -d drill"]
+      interval: 1s
+      timeout: 2s
+      retries: 60
+
+  volume-tools:
+    image: postgres:17-alpine
+    profiles: [tools]
+    entrypoint: [sh]
+    volumes:
+      - base_backup:/backup
+      - restored_data:/restore
+      - wal_archive:/archive
+      - database_password:/db-secrets
+
+  documents:
+    image: alpine:3.22
+    profiles: [tools]
+    entrypoint: [sh]
+    volumes:
+      - document_source:/source
+      - document_restore:/restore
+      - restic_password:/secrets
+
+  restic:
+    image: restic/restic:0.20.0
+    profiles: [tools]
+    volumes:
+      - document_source:/source:ro
+      - document_restore:/restore
+      - restic_repository:/repository
+      - restic_password:/secrets:ro
+
+volumes:
+  source_data:
+  restored_data:
+  base_backup:
+  wal_archive:
+  document_source:
+  document_restore:
+  restic_repository:
+  restic_password:
+  database_password:

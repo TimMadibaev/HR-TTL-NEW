@@ -12,6 +12,7 @@
     "test": "pnpm --filter @ttl-hr/runtime-config test && pnpm --filter @ttl-hr/api test && node scripts/test-indesign-print-agent.mjs",
     "test:design": "node scripts/check-design-system.mjs && node scripts/check-tajik-glyphs.mjs",
     "test:docker-runtime": "node scripts/check-docker-runtime.mjs",
+    "test:restore-drill": "node scripts/test-restore-drill.mjs",
     "test:production-secrets": "node scripts/check-production-secrets.mjs",
     "secrets:local": "node scripts/prepare-local-secrets.mjs",
     "test:web:e2e": "playwright test",
