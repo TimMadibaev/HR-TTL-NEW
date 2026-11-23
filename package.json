@@ -11,6 +11,7 @@
     "typecheck": "pnpm --filter @ttl-hr/contracts typecheck && pnpm --filter @ttl-hr/background typecheck && pnpm --filter @ttl-hr/api typecheck && pnpm --filter @ttl-hr/worker typecheck && pnpm --filter @ttl-hr/web typecheck",
     "test": "pnpm --filter @ttl-hr/api test && node scripts/test-indesign-print-agent.mjs",
     "test:design": "node scripts/check-design-system.mjs && node scripts/check-tajik-glyphs.mjs",
+    "test:docker-runtime": "node scripts/check-docker-runtime.mjs",
     "test:web:e2e": "playwright test",
     "lint": "pnpm --filter @ttl-hr/web lint",
     "db:up": "docker compose --env-file .env -f infra/compose/local.yml up -d",

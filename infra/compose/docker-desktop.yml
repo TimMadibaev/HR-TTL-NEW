@@ -1,12 +1,4 @@
 services:
-  documents-init:
-    image: ttl-hr-app:local
-    user: "0:0"
-    command: ["sh", "-c", "mkdir -p /data/documents/exports && chown node:node /data/documents /data/documents/exports && chmod 700 /data/documents /data/documents/exports"]
-    volumes:
-      - private_documents:/data/documents
-    restart: "no"
-
   api:
     image: ttl-hr-app:local
     build:
@@ -24,9 +16,8 @@ services:
       CLAMD_HOST: clamav
       CLAMD_PORT: 3310
     command: ["sh", "-c", "pnpm --filter @ttl-hr/api migrate && pnpm --filter @ttl-hr/api start"]
+    user: "1000:1000"
     depends_on:
-      documents-init:
-        condition: service_completed_successfully
       postgres:
         condition: service_healthy
     volumes:
@@ -42,6 +33,7 @@ services:
 
   worker:
     image: ttl-hr-app:local
+    user: "1000:1000"
     env_file:
       - ../../.env
     environment:
@@ -68,6 +60,7 @@ services:
 
   web:
     image: ttl-hr-app:local
+    user: "1000:1000"
     env_file:
       - ../../.env
     environment:

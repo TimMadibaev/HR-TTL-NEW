@@ -3,6 +3,7 @@ name: ttl-hr-local
 services:
   postgres:
     image: postgres:17-alpine
+    user: "70:70"
     environment:
       POSTGRES_DB: ttl_hr
       POSTGRES_USER: ttl_hr
@@ -20,6 +21,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    user: "999:1000"
     command: [redis-server, --appendonly, "yes"]
     ports:
       - 127.0.0.1:${TTL_HR_REDIS_PORT:-56379}:6379
@@ -34,7 +36,11 @@ services:
 
   clamav:
     profiles: [documents]
-    image: clamav/clamav:1.5.4-debian13-slim
+    image: ttl-hr-clamav:local
+    build:
+      context: ../..
+      dockerfile: infra/docker/clamav/Dockerfile
+    user: "1000:1000"
     ports:
       - 127.0.0.1:3310:3310
     volumes:
