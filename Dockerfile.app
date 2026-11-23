@@ -9,6 +9,7 @@ COPY apps/worker/package.json apps/worker/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY packages/background/package.json packages/background/package.json
 COPY packages/contracts/package.json packages/contracts/package.json
+COPY packages/runtime-config/package.json packages/runtime-config/package.json
 RUN --mount=type=cache,id=ttl-hr-pnpm,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile \
       --fetch-timeout 600000 \

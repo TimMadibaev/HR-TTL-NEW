@@ -30,6 +30,14 @@ independently as 32 random bytes encoded in base64. Production also requires
 the literal IP addresses of the reverse proxy. The API refuses to start in
 production without these settings.
 
+For host-side local commands, secrets may be read directly from the ignored
+`.env`. Docker uses ignored files created by `pnpm secrets:local` and injects
+only `*_FILE` paths. Production accepts secret values only from absolute files:
+`DATABASE_PASSWORD_FILE`, `MFA_ENCRYPTION_KEY_FILE`, `PII_ENCRYPTION_KEY_FILE`
+and `CSRF_SECRET_FILE`; a direct secret environment value fails startup. See
+`docs/PRODUCTION_SECRETS_RUNBOOK.md` for ownership, mode `0400`, backup and
+rotation rules.
+
 The local PII migration adds encrypted columns for INN and passport fields.
 Run `backfill:pii` after `migrate` and before starting the API when a local
 database contains older cards. The command converts old plaintext values in

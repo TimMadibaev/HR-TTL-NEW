@@ -16,5 +16,6 @@ coverage/
 !**/.env.example
 tmp/
 artifacts/
+.runtime-secrets/
 *.log
 *.tsbuildinfo

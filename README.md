@@ -45,8 +45,13 @@
 Полную локальную систему в Docker Desktop можно запустить одной командой:
 
 ```powershell
+pnpm secrets:local
 docker compose --env-file .env -f infra/compose/local.yml -f infra/compose/docker-desktop.yml up -d --build
 ```
+
+Первая команда создаёт игнорируемые Git файлы Docker secrets и не выводит их
+значения. Контейнеры получают только пути `*_FILE`; значения не попадают в
+`docker inspect`. Проверка: `pnpm test:docker-runtime`.
 
 После запуска интерфейс доступен на `http://localhost:3000`. API не публикуется
 на хост и доступен web-контейнеру только во внутренней сети Compose. Состояние

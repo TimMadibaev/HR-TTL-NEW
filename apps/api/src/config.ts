@@ -1,6 +1,7 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { isIP } from 'node:net';
 import { config as loadDotEnv } from 'dotenv';
+import { databaseConnectionString, readSecret } from '@ttl-hr/runtime-config';
 
 loadDotEnv({ path: resolve(__dirname, '../../../.env'), quiet: true });
 
@@ -28,7 +29,7 @@ function required(name: string): string {
 }
 
 function key(name: string): Buffer {
-  const encoded = required(name);
+  const encoded = readSecret(name, { fileOnly: process.env.APP_ENV === 'production' });
   const decoded = Buffer.from(encoded, 'base64');
   if (decoded.length !== 32 || decoded.toString('base64') !== encoded) {
     throw new Error(`${name} must be exactly 32 random bytes encoded as base64`);
@@ -82,7 +83,7 @@ export function getConfig(): AppConfig {
     appOrigin,
     apiHost,
     port,
-    databaseUrl: required('DATABASE_URL'),
+    databaseUrl: databaseConnectionString(appEnv === 'production'),
     mfaKey: key('MFA_ENCRYPTION_KEY'),
     piiKey: key('PII_ENCRYPTION_KEY'),
     csrfKey: key('CSRF_SECRET'),

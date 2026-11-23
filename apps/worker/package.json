@@ -12,6 +12,7 @@
   "dependencies": {
     "@ttl-hr/background": "workspace:*",
     "@ttl-hr/contracts": "workspace:*",
+    "@ttl-hr/runtime-config": "workspace:*",
     "bullmq": "5.81.5",
     "dotenv": "17.2.3",
     "ioredis": "5.8.2",

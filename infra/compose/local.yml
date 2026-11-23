@@ -7,7 +7,9 @@ services:
     environment:
       POSTGRES_DB: ttl_hr
       POSTGRES_USER: ttl_hr
-      POSTGRES_PASSWORD: ${TTL_HR_DB_PASSWORD:?Set TTL_HR_DB_PASSWORD in the repo root .env}
+      POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+    secrets:
+      - database_password
     ports:
       - 127.0.0.1:${TTL_HR_POSTGRES_PORT:-55432}:5432
     volumes:
@@ -51,3 +53,13 @@ volumes:
   postgres_data:
   redis_data:
   clamav_data:
+
+secrets:
+  database_password:
+    file: ../../.runtime-secrets/database_password
+  mfa_encryption_key:
+    file: ../../.runtime-secrets/mfa_encryption_key
+  pii_encryption_key:
+    file: ../../.runtime-secrets/pii_encryption_key
+  csrf_secret:
+    file: ../../.runtime-secrets/csrf_secret
