@@ -5,7 +5,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test --test-concurrency=1 dist/auth/crypto.test.js dist/auth/auth.integration.test.js dist/people/pii.crypto.test.js dist/people/people.integration.test.js dist/organization/organization.integration.test.js dist/approvals/approval.integration.test.js dist/documents/documents.integration.test.js dist/credentials/credentials.integration.test.js dist/integrations/integrations.integration.test.js dist/notifications/notifications.integration.test.js dist/dashboard/dashboard.integration.test.js dist/staffing/staffing.integration.test.js dist/reporting/reporting.integration.test.js dist/operations/operations.integration.test.js dist/security/api-rate-limit.integration.test.js",
+    "test": "node --test --test-concurrency=1 dist/audit/audit-chain.integration.test.js dist/auth/crypto.test.js dist/auth/auth.integration.test.js dist/people/pii.crypto.test.js dist/people/people.integration.test.js dist/organization/organization.integration.test.js dist/approvals/approval.integration.test.js dist/documents/documents.integration.test.js dist/credentials/credentials.integration.test.js dist/integrations/integrations.integration.test.js dist/notifications/notifications.integration.test.js dist/dashboard/dashboard.integration.test.js dist/staffing/staffing.integration.test.js dist/reporting/reporting.integration.test.js dist/operations/operations.integration.test.js dist/security/api-rate-limit.integration.test.js",
     "dev": "pnpm build && node dist/main.js",
     "start": "node dist/main.js",
     "migrate": "node dist/scripts/migrate.js",
@@ -18,7 +18,8 @@
     "provision:manager": "node dist/scripts/provision-hr.js department_manager",
     "provision:print-agent": "node dist/scripts/provision-print-agent.js",
     "provision:integration": "node dist/scripts/provision-integration-client.js",
-    "register:credential-template": "node dist/scripts/register-credential-template.js"
+    "register:credential-template": "node dist/scripts/register-credential-template.js",
+    "anchor:audit": "node dist/scripts/anchor-audit.js"
   },
   "dependencies": {
     "@nestjs/common": "12.5.0",
