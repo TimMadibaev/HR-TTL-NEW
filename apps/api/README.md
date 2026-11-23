@@ -271,3 +271,31 @@ cells are quoted and formula-like prefixes are neutralized. All lifecycle and
 download events are audited. A separate outbox relay and BullMQ worker process
 are still required before the production exit gate; the API timer is only the
 local development adapter.
+
+## External scoped employee API
+
+Machine-to-machine integrations use a dedicated `integration_clients` service
+account and cannot authenticate to the web UI. Register a client only in a
+private interactive terminal with `pnpm --filter @ttl-hr/api provision:integration`.
+The generated 256-bit bearer token is shown once, stored only as SHA-256 in the
+database, expires after at most 90 days, and must never be placed in a URL.
+
+Requests use `Authorization: Bearer …` and `X-TTL-Integration-ID`. The route is
+`GET /api/v1/integrations/employees`; it accepts `fields`, `status`, `limit`
+(1–100), and an opaque `cursor`. Field `id` is mandatory. The cursor is signed,
+bound to the client, requested fields and status filter, and expires after 24
+hours. Responses are `private, no-store` and do not expose a total count.
+
+| Scope | Fields |
+|---|---|
+| `employees.read` | route access and `id` |
+| `employees.fields.work` | `fullName`, `status`, `primaryPositionId`, `primaryPositionName`, `totalFte`, `secondaryCount` |
+| `employees.fields.personal` | `birthDate` |
+| `employees.fields.sensitive` | `inn`, `passportSeries`, `passportNumber` |
+
+Each client also has a required organizational allowlist. `ceo` means the
+whole approved tree; a narrower unit or position limits the SQL result before
+pagination. Unknown fields, missing scopes, altered/cross-query cursors and
+invalid organization configuration fail closed. Successful and denied calls
+are written to `integration_audit_events` without bearer tokens or returned
+personal values; completed events retain the employee IDs disclosed on that page.

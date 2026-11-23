@@ -94,6 +94,26 @@ export const employeeDetailSchema = z.object({
 });
 export type EmployeeDetail = z.infer<typeof employeeDetailSchema>;
 
+export const integrationEmployeeFieldSchema=z.enum([
+  'id','fullName','status','primaryPositionId','primaryPositionName','totalFte','secondaryCount',
+  'birthDate','inn','passportSeries','passportNumber',
+]);
+export type IntegrationEmployeeField=z.infer<typeof integrationEmployeeFieldSchema>;
+export const integrationEmployeeSchema=z.strictObject({
+  id:z.uuid().optional(),fullName:z.string().optional(),status:employeeStatusSchema.optional(),
+  primaryPositionId:z.string().nullable().optional(),primaryPositionName:z.string().nullable().optional(),
+  totalFte:z.number().min(0).max(2).optional(),secondaryCount:z.number().int().nonnegative().optional(),
+  birthDate:z.iso.date().nullable().optional(),inn:z.string().nullable().optional(),
+  passportSeries:z.string().nullable().optional(),passportNumber:z.string().nullable().optional(),
+});
+export const integrationEmployeesPageSchema=z.strictObject({
+  items:z.array(integrationEmployeeSchema),page:z.strictObject({
+    limit:z.number().int().min(1).max(100),hasMore:z.boolean(),nextCursor:z.string().min(1).max(2048).nullable(),
+  }),
+});
+export type IntegrationEmployee=z.infer<typeof integrationEmployeeSchema>;
+export type IntegrationEmployeesPage=z.infer<typeof integrationEmployeesPageSchema>;
+
 export const appointmentHistoryItemSchema = appointmentSchema.pick({
   id:true,kind:true,positionId:true,positionName:true,fte:true,effectiveFrom:true,effectiveTo:true,
 });
