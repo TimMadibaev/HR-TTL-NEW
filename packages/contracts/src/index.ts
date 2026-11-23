@@ -434,7 +434,7 @@ export const employeeExportQueueJobName='employee-export';
 export const employeeExportQueuePayloadSchema=z.strictObject({jobId:z.uuid()});
 export type EmployeeExportQueuePayload=z.infer<typeof employeeExportQueuePayloadSchema>;
 
-export const operationalIncidentSourceSchema=z.enum(['personnel_application','outbox_publish','employee_export']);
+export const operationalIncidentSourceSchema=z.enum(['personnel_application','outbox_publish','employee_export','audit_anchor']);
 export const operationalIncidentSchema=z.object({
   id:z.string().regex(/^\d+$/),sourceType:operationalIncidentSourceSchema,sourceId:z.string().nullable(),
   status:z.enum(['open','resolved']),severity:z.enum(['error','critical']),title:z.string().min(1),summary:z.string().min(1),
@@ -448,4 +448,36 @@ export const operationalIncidentsSchema=z.object({
 });
 export type OperationalIncident=z.infer<typeof operationalIncidentSchema>;
 export type OperationalIncidents=z.infer<typeof operationalIncidentsSchema>;
+
+export const breakGlassScopeSchema=z.enum(['vps_shell','database_readonly','container_diagnostics','key_recovery']);
+export const breakGlassStatusSchema=z.enum(['pending','approved','active','denied','expired','closed']);
+export const createBreakGlassRequestSchema=z.strictObject({
+  scope:breakGlassScopeSchema,target:z.string().trim().min(3).max(160),reason:z.string().trim().min(20).max(2000),
+  ticketReference:z.string().trim().min(3).max(80).regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{2,79}$/),
+  requestedMinutes:z.union([z.literal(15),z.literal(30),z.literal(45),z.literal(60)]),
+});
+export const breakGlassDecisionSchema=z.strictObject({
+  decision:z.enum(['approve','deny']),approvedMinutes:z.union([z.literal(15),z.literal(30),z.literal(45),z.literal(60)]).optional(),
+  reason:z.string().trim().min(10).max(1000),
+}).superRefine((value,ctx)=>{if(value.decision==='approve'&&value.approvedMinutes===undefined)
+  ctx.addIssue({code:'custom',path:['approvedMinutes'],message:'Укажите срок аварийного окна'});});
+export const activateBreakGlassRequestSchema=z.strictObject({
+  emergencyAccountReference:z.string().trim().min(3).max(120).regex(/^[A-Za-z0-9][A-Za-z0-9._:@/-]{2,119}$/),
+});
+export const closeBreakGlassRequestSchema=z.strictObject({summary:z.string().trim().min(10).max(1000)});
+export const breakGlassRequestSchema=z.object({
+  id:z.uuid(),scope:breakGlassScopeSchema,target:z.string(),reason:z.string(),ticketReference:z.string(),
+  requestedMinutes:z.number().int(),status:breakGlassStatusSchema,requestedById:z.uuid(),requestedByName:z.string(),
+  createdAt:z.iso.datetime(),decidedByName:z.string().nullable(),decidedAt:z.iso.datetime().nullable(),
+  decisionReason:z.string().nullable(),approvedMinutes:z.number().int().nullable(),approvedUntil:z.iso.datetime().nullable(),
+  activatedByName:z.string().nullable(),activatedAt:z.iso.datetime().nullable(),emergencyAccountReference:z.string().nullable(),
+  closedByName:z.string().nullable(),closedAt:z.iso.datetime().nullable(),closureSummary:z.string().nullable(),
+  canDecide:z.boolean(),canActivate:z.boolean(),canClose:z.boolean(),
+});
+export const breakGlassRequestsSchema=z.object({items:z.array(breakGlassRequestSchema),serverTime:z.iso.datetime()});
+export type BreakGlassScope=z.infer<typeof breakGlassScopeSchema>;
+export type BreakGlassRequest=z.infer<typeof breakGlassRequestSchema>;
+export type BreakGlassRequests=z.infer<typeof breakGlassRequestsSchema>;
+export type CreateBreakGlassRequest=z.infer<typeof createBreakGlassRequestSchema>;
+export type BreakGlassDecision=z.infer<typeof breakGlassDecisionSchema>;
 export { approvedStructure } from './approved-structure';

@@ -943,3 +943,48 @@ button:disabled { cursor: not-allowed; }
 .operations-actions { align-self: center; }
 @media (max-width: 860px) { .operations-summary { grid-template-columns: 1fr; } .operations-summary article { min-height: 84px; } .operations-card { grid-template-columns: 44px minmax(0,1fr); } .operations-actions { grid-column: 1/-1; } }
 @media (max-width: 600px) { .operations-heading,.operations-toolbar { align-items: stretch; flex-direction: column; } .operations-heading .secondary-button { width: 100%; } .operations-card { padding: 17px 15px; } .operations-actions,.operations-actions button { width: 100%; } .operations-copy dl { display: grid; grid-template-columns: 1fr; } }
+
+/* Controlled break-glass workflow */
+.break-glass-heading { align-items: center; }
+.break-glass-warning { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 18px; padding: 17px 18px; border: 1px solid var(--color-warning-accent); border-radius: 15px; color: var(--color-warning-deep); background: var(--color-warning-subtle); }
+.break-glass-warning > svg { flex: none; margin-top: 3px; }
+.break-glass-warning p { margin: 4px 0 0; color: var(--color-muted-foreground); font-size: 12px; line-height: 1.55; }
+.break-glass-summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; margin-bottom: 20px; }
+.break-glass-summary article { display: flex; align-items: center; gap: 14px; min-height: 100px; padding: 18px; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface); box-shadow: 0 2px 7px var(--shadow-color-card); }
+.break-glass-summary article > svg { width: 20px; height: 20px; padding: 11px; border-radius: 11px; color: var(--color-primary-hover); background: var(--color-primary-subtle); }
+.break-glass-summary span { display: grid; gap: 4px; }
+.break-glass-summary small { color: var(--color-subtle-foreground); font-size: 11px; }
+.break-glass-summary strong { color: var(--color-foreground); font-size: 19px; }
+.break-glass-verification,.break-glass-create { display: grid; grid-template-columns: minmax(220px,.7fr) minmax(320px,1.3fr); gap: 24px; margin-bottom: 20px; padding: 22px; border: 1px solid var(--color-border); border-radius: 17px; background: var(--color-surface); box-shadow: 0 2px 7px var(--shadow-color-card); }
+.break-glass-verification h2,.break-glass-create h2 { margin: 0 0 6px; font-size: 18px; }
+.break-glass-verification p,.break-glass-create > div p { margin: 0; color: var(--color-subtle-foreground); font-size: 12px; line-height: 1.55; }
+.break-glass-verified { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; padding: 13px 15px; border: 1px solid var(--color-positive-border); border-radius: 13px; color: var(--color-success-deep); background: var(--color-positive-surface); font-size: 12px; }
+.break-glass-create form,.break-glass-action-form { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px; }
+.break-glass-create label,.break-glass-action-form label { display: grid; gap: 6px; color: var(--color-muted-foreground); font-size: 11px; font-weight: 700; }
+.break-glass-create input,.break-glass-create select,.break-glass-create textarea,.break-glass-action-form input,.break-glass-action-form select,.break-glass-action-form textarea { width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid var(--color-border-input-soft); border-radius: 10px; color: var(--color-foreground); background: var(--color-surface); font: inherit; }
+.break-glass-create textarea,.break-glass-action-form textarea { resize: vertical; }
+.break-glass-wide { grid-column: 1/-1; }
+.break-glass-list-section { overflow: hidden; border: 1px solid var(--color-border); border-radius: 17px; background: var(--color-surface); box-shadow: 0 2px 7px var(--shadow-color-card); }
+.break-glass-list-heading { padding: 20px 22px; border-bottom: 1px solid var(--color-divider); }
+.break-glass-list-heading h2 { margin: 0; font-size: 18px; }
+.break-glass-list-heading p { margin: 5px 0 0; color: var(--color-subtle-foreground); font-size: 11px; }
+.break-glass-list { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 16px; list-style: none; }
+.break-glass-card { display: grid; gap: 13px; padding: 18px; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-surface); }
+.break-glass-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+.break-glass-card-head strong { font-size: 14px; }
+.break-glass-status,.break-glass-ticket { display: inline-flex; min-height: 25px; align-items: center; padding: 3px 8px; border-radius: 999px; font-size: 9px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; }
+.break-glass-status-pending,.break-glass-status-approved { color: var(--color-warning-deep); background: var(--color-warning-subtle); }
+.break-glass-status-active { color: var(--color-danger-deep); background: var(--color-danger-subtle-strong); }
+.break-glass-status-closed { color: var(--color-success-deep); background: var(--color-positive-subtle); }
+.break-glass-status-denied,.break-glass-status-expired { color: var(--color-muted-foreground); background: var(--color-background); }
+.break-glass-ticket { color: var(--color-info-strong); background: var(--color-primary-subtle); text-transform: none; }
+.break-glass-card > p { margin: 0; color: var(--color-text); font-size: 13px; line-height: 1.55; }
+.break-glass-card dl { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 0; }
+.break-glass-card dl div { display: grid; gap: 2px; min-width: 130px; }
+.break-glass-card dt { color: var(--color-disabled); font-size: 9px; font-weight: 800; text-transform: uppercase; }
+.break-glass-card dd { margin: 0; color: var(--color-text); font-size: 11px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.break-glass-note { padding: 10px 12px; border-radius: 10px; color: var(--color-muted-foreground); background: var(--color-background); font-size: 12px; line-height: 1.5; }
+.break-glass-action-form { margin-top: 3px; padding: 15px; border: 1px solid var(--color-border-strong); border-radius: 12px; background: var(--color-background); }
+.break-glass-action-form h3 { grid-column: 1/-1; margin: 0; font-size: 13px; }
+@media (max-width: 900px) { .break-glass-summary { grid-template-columns: 1fr; } .break-glass-summary article { min-height: 82px; } .break-glass-verification,.break-glass-create { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .break-glass-heading { align-items: stretch; flex-direction: column; } .break-glass-heading button { width: 100%; } .break-glass-create form,.break-glass-action-form { grid-template-columns: 1fr; } .break-glass-wide,.break-glass-action-form h3 { grid-column: auto; } .break-glass-list { padding: 10px; } .break-glass-card { padding: 15px; } .break-glass-card dl { display: grid; grid-template-columns: 1fr; } }

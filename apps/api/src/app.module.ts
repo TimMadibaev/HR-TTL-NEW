@@ -37,15 +37,17 @@ import { OperationsService } from './operations/operations.service';
 import { IntegrationsController } from './integrations/integrations.controller';
 import { IntegrationGuard } from './integrations/integration.guard';
 import { IntegrationsService } from './integrations/integrations.service';
+import { BreakGlassController } from './break-glass/break-glass.controller';
+import { BreakGlassService } from './break-glass/break-glass.service';
 
 @Module({
   controllers: [AuthController, HealthController, OrganizationController, PeopleController, AccessController, ApprovalController,
     DocumentsController, DocumentAlertsController, ContractsController, CredentialsController, PublicCredentialsController,
     PrintAgentController, NotificationsController, DashboardController, StaffingController, ReportingController,OperationsController,
-    IntegrationsController],
+    IntegrationsController,BreakGlassController],
   providers: [DatabaseService, AuthService, SessionGuard, OrganizationService,PeopleService, AccessService, ApprovalService, DocumentsService,
     ContractsService, CredentialsService, PrintArtifactCleanupService, PrintAgentGuard, PrintAgentService, NotificationsService,
-    DashboardService, StaffingService, ReportingService,OperationsService,IntegrationGuard,IntegrationsService,
+    DashboardService, StaffingService, ReportingService,OperationsService,IntegrationGuard,IntegrationsService,BreakGlassService,
     {provide:APP_GUARD,useClass:ApiRateLimitGuard}],
 })
 export class AppModule {}

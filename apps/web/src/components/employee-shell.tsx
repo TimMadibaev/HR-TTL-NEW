@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faArrowRightFromBracket, faBars, faBell, faBriefcase, faChartLine, faClipboardCheck, faFileExport, faIdCard, faServer, faShieldHalved, faUsers, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faArrowRightFromBracket, faBars, faBell, faBriefcase, faChartLine, faClipboardCheck, faFileExport, faIdCard, faKey, faServer, faShieldHalved, faUsers, faXmark } from '@fortawesome/free-solid-svg-icons';
 import type { AuthSession } from '@ttl-hr/contracts';
 import { Brand } from './brand';
 import { ApiError, getSession, logout } from '@/lib/api';
@@ -20,7 +20,8 @@ function Account({ session, onLogout, busy }: { session: AuthSession; onLogout: 
 
 const sectionMeta={dashboard:[faChartLine,'Дашборд'],staffing:[faBriefcase,'Штат и вакансии'],employees:[faUsers,hrRu.employees],
   approvals:[faClipboardCheck,'Согласования'],access:[faShieldHalved,'Права доступа'],printing:[faIdCard,'Печать удостоверений'],
-  notifications:[faBell,'Уведомления'],reports:[faFileExport,'Отчёты и экспорт'],operations:[faServer,'Контроль системы']} as const;
+  notifications:[faBell,'Уведомления'],reports:[faFileExport,'Отчёты и экспорт'],operations:[faServer,'Контроль системы'],
+  'break-glass':[faKey,'Аварийный доступ']} as const;
 
 export function EmployeeShell({ children, section = 'employees' }: { children: (session: AuthSession) => ReactNode; section?: keyof typeof sectionMeta }) {
   const router = useRouter();

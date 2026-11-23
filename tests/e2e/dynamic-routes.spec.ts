@@ -154,3 +154,14 @@ test('organization lifecycle is visible and uses a controlled archive dialog',as
   await page.getByRole('button',{name:'Закрыть окно'}).click();
   await pool.query("UPDATE users SET role='platform_admin' WHERE id=$1",[fixture.userId]);
 });
+
+test('break-glass workspace explains the controlled emergency workflow',async({page})=>{
+  const errors=collectConsoleErrors(page);
+  await page.goto('/break-glass',{waitUntil:'networkidle'});
+  await expect(page.getByRole('heading',{level:1,name:'Аварийный доступ'})).toBeVisible();
+  await expect(page.getByText('Система не создаёт и не хранит пароль, SSH-ключ или токен.')).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Новая заявка'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Журнал заявок'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Отправить на утверждение'})).toBeDisabled();
+  await assertPageQuality(page,errors);
+});

@@ -12,6 +12,7 @@ import { EmployeeShell } from './employee-shell';
 type Filter='open'|'all'|'resolved';
 const sourceLabels:Record<OperationalIncident['sourceType'],string>={
   personnel_application:'Применение кадровых решений',outbox_publish:'Передача экспорта в очередь',employee_export:'Формирование экспорта',
+  audit_anchor:'Внешнее закрепление аудита',
 };
 const dateTime=(value:string)=>new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Dushanbe'}).format(new Date(value));
 
