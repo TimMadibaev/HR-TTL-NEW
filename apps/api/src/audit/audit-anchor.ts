@@ -1,11 +1,11 @@
-import { createHash } from 'node:crypto';
+import { createHash,createHmac,timingSafeEqual } from 'node:crypto';
 import type { Pool,PoolClient,QueryResult } from 'pg';
 
 type Queryable=Pick<Pool,'query'>|Pick<PoolClient,'query'>;
 type VerificationRow={is_valid:boolean;entry_count:string;last_sequence:string;root_hash:string;error_code:string|null};
 type SourceVerificationRow={is_valid:boolean;error_code:string|null};
 type SampleRow={chain_sequence:string;source_table:string;source_id:string;record_hash:string};
-type Receipt={receiptId:string;receivedAt:string;payloadSha256:string};
+type Receipt={receiptId:string;receivedAt:string;payloadSha256:string;receiptSignature:string};
 
 export interface AuditAnchorOptions{
   database:Queryable;
@@ -29,8 +29,16 @@ function receipt(value:unknown):Receipt{
   const item=value as Partial<Receipt>;
   if(typeof item.receiptId!=='string'||item.receiptId.length<8||item.receiptId.length>200||
     typeof item.receivedAt!=='string'||!Number.isFinite(Date.parse(item.receivedAt))||
-    typeof item.payloadSha256!=='string'||!/^[0-9a-f]{64}$/.test(item.payloadSha256))throw new Error('invalid_anchor_receipt');
+    typeof item.payloadSha256!=='string'||!/^[0-9a-f]{64}$/.test(item.payloadSha256)||
+    typeof item.receiptSignature!=='string'||!/^[0-9a-f]{64}$/.test(item.receiptSignature))throw new Error('invalid_anchor_receipt');
   return item as Receipt;
+}
+function receiptSignature(token:string,value:Receipt):string{
+  return createHmac('sha256',token).update(JSON.stringify([value.receiptId,value.receivedAt,value.payloadSha256])).digest('hex');
+}
+function signatureMatches(expected:string,actual:string):boolean{
+  const left=Buffer.from(expected,'hex');const right=Buffer.from(actual,'hex');
+  return left.length===right.length&&timingSafeEqual(left,right);
 }
 async function incident(database:Queryable,key:string,title:string,summary:string,errorCode:string):Promise<void>{
   await database.query(`INSERT INTO operational_incidents
@@ -95,6 +103,7 @@ export async function runAuditAnchor(options:AuditAnchorOptions):Promise<AuditAn
     if(!response.ok)throw new Error(`anchor_http_${response.status}`);
     const accepted=receipt(await response.json());
     if(accepted.payloadSha256!==payloadSha256)throw new Error('anchor_receipt_hash_mismatch');
+    if(!signatureMatches(receiptSignature(options.token,accepted),accepted.receiptSignature))throw new Error('anchor_receipt_signature_mismatch');
     await options.database.query(`UPDATE audit_anchor_deliveries SET status='delivered',receipt_id=$2,receiver_timestamp=$3,
       error_code=NULL,delivered_at=now(),updated_at=now() WHERE anchor_date=$1`,[anchorDate,accepted.receiptId,accepted.receivedAt]);
     await resolveIncident(options.database,'audit-anchor-delivery');

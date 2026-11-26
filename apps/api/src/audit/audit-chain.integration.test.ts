@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash,createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { Pool } from 'pg';
@@ -18,8 +18,10 @@ test('audit events form a verifiable chain and receive an external receipt witho
     receivedAuthorization=request.headers.authorization??'';
     request.setEncoding('utf8');request.on('data',(part:string)=>{receivedBody+=part;});request.on('end',()=>{
       const payloadSha256=createHash('sha256').update(receivedBody).digest('hex');
+      const base={receiptId:'test-receipt-0001',receivedAt:'2026-11-23T04:00:01.000Z',payloadSha256};
+      const receiptSignature=createHmac('sha256',token).update(JSON.stringify([base.receiptId,base.receivedAt,base.payloadSha256])).digest('hex');
       response.writeHead(200,{'Content-Type':'application/json'});
-      response.end(JSON.stringify({receiptId:'test-receipt-0001',receivedAt:'2026-11-23T04:00:01.000Z',payloadSha256}));
+      response.end(JSON.stringify({...base,receiptSignature}));
     });
   });
   try{
@@ -52,13 +54,23 @@ test('audit events form a verifiable chain and receive an external receipt witho
 
     await assert.rejects(()=>runAuditAnchor({database:client,endpoint:`http://127.0.0.1:${address.port}/append`,token,
       appEnv:'local',now:new Date('2026-11-24T04:00:00.000Z'),request:async()=>new Response(JSON.stringify({
-        receiptId:'test-receipt-invalid',receivedAt:'2026-11-24T04:00:01.000Z',payloadSha256:'0'.repeat(64)
+        receiptId:'test-receipt-invalid',receivedAt:'2026-11-24T04:00:01.000Z',payloadSha256:'0'.repeat(64),receiptSignature:'0'.repeat(64)
       }),{status:200,headers:{'Content-Type':'application/json'}})}),/anchor_receipt_hash_mismatch/);
     const failed=await client.query<{status:string;error_code:string}>(
       `SELECT status,error_code FROM audit_anchor_deliveries WHERE anchor_date='2026-11-24'`);
     assert.deepEqual(failed.rows[0],{status:'failed',error_code:'anchor_receipt_hash_mismatch'});
     assert.equal((await client.query(`SELECT 1 FROM operational_incidents
       WHERE incident_key='audit-anchor-delivery' AND status='open' AND severity='critical'`)).rowCount,1);
+
+    await assert.rejects(()=>runAuditAnchor({database:client,endpoint:`http://127.0.0.1:${address.port}/append`,token,
+      appEnv:'local',now:new Date('2026-11-25T04:00:00.000Z'),request:async(_input,init)=>{
+        const body=String(init?.body??'');const payloadSha256=createHash('sha256').update(body).digest('hex');
+        return new Response(JSON.stringify({receiptId:'test-receipt-wrong-signature',receivedAt:'2026-11-25T04:00:01.000Z',
+          payloadSha256,receiptSignature:'0'.repeat(64)}),{status:200,headers:{'Content-Type':'application/json'}});
+      }}),/anchor_receipt_signature_mismatch/);
+    const unsigned=await client.query<{status:string;error_code:string}>(
+      `SELECT status,error_code FROM audit_anchor_deliveries WHERE anchor_date='2026-11-25'`);
+    assert.deepEqual(unsigned.rows[0],{status:'failed',error_code:'anchor_receipt_signature_mismatch'});
     await client.query('ROLLBACK');
   }catch(error){await client.query('ROLLBACK').catch(()=>undefined);throw error;}
   finally{client.release();await pool.end();await new Promise<void>((resolve)=>server.close(()=>resolve()));}

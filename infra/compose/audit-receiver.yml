@@ -1,0 +1,39 @@
+name: ttl-hr-audit-receiver
+
+services:
+  receiver:
+    image: ttl-hr-audit-receiver:production
+    build:
+      context: ../..
+      dockerfile: Dockerfile.audit-receiver
+    user: "1000:1000"
+    environment:
+      AUDIT_RECEIVER_HOST: 0.0.0.0
+      AUDIT_RECEIVER_PORT: 43100
+      AUDIT_RECEIVER_TOKEN_FILE: /run/secrets/audit_receiver_token
+      AUDIT_RECEIVER_STORE_DIR: /data/receipts
+    secrets:
+      - audit_receiver_token
+    volumes:
+      - /srv/ttl-audit-receiver/receipts:/data/receipts
+    ports:
+      - 127.0.0.1:${TTL_AUDIT_RECEIVER_PORT:-43100}:43100
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
+    cpus: 0.50
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:43100/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+
+secrets:
+  audit_receiver_token:
+    file: /srv/ttl-audit-receiver/secrets/token
