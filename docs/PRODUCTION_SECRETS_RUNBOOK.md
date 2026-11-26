@@ -64,6 +64,12 @@ health-check, проверки входа и прав доступа устан�
 наблюдаемости. Откат любого флага в `false` не удаляет данные и снова закрывает
 соответствующее выполнение.
 
+Перед переключением домена откройте приватный терминал API-контейнера и
+выполните `pnpm --filter @ttl-hr/api smoke:auth`. Команда скрыто запросит пароль
+и свежий TOTP-код администратора, проверит production cookie, сеанс и чтение
+основных модулей, не напечатает содержимое HR-данных и завершит созданную сессию.
+К переключению разрешено переходить только после `AUTH_SMOKE_OK`.
+
 Rotation is a separate maintenance operation: take a verified backup, define
 the data re-encryption or database-password transition, deploy sequentially,
 and retain rollback material until the new version is accepted. Do not rerun
