@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, NotFoundException, Param,
-  Post, Query, Req, Res, ServiceUnavailableException, UseGuards } from '@nestjs/common';
+  Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { confirmCredentialPrintJobRequestSchema, createCredentialPrintJobRequestSchema, createEmployeeIdCardRequestSchema,
   credentialPrintJobSchema,credentialPrintJobsSchema,credentialPrintJobStatusSchema,employeeIdCardSchema,
@@ -11,8 +11,9 @@ import { AuthService } from '../auth/auth.service';
 import { type AuthenticatedRequest, SessionGuard } from '../auth/session.guard';
 import { getConfig } from '../config';
 import { CredentialsService } from './credentials.service';
+import { assertCoreModulesEnabled } from '../release-gates';
 
-function localOnly():void { if (getConfig().appEnv!=='local') throw new ServiceUnavailableException('Модуль удостоверений пока доступен только локально'); }
+function localOnly():void { assertCoreModulesEnabled(); }
 
 @Controller()
 @UseGuards(SessionGuard)

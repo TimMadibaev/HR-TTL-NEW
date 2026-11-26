@@ -98,7 +98,9 @@ hire approvals, and approved completion of a secondary appointment. The policy e
 and `sensitive` categories. Document access, exports, restricted data,
 organization editing, other personnel events, printing, OpenAPI generation, recovery,
 and multi-admin enrollment belong to later slices. Employee, access and
-approval routes are disabled outside `APP_ENV=local`.
+approval routes are enabled locally by default. In production the release owner
+must explicitly set `CORE_MODULES_ENABLED=true`; otherwise these routes fail
+closed with HTTP 503.
 
 ## Local employee draft slice
 
@@ -106,8 +108,8 @@ After applying migrations with `pnpm --filter @ttl-hr/api migrate`, an authorize
 operator can create an HR specialist locally with `pnpm --filter @ttl-hr/api
 provision:hr` in a private interactive terminal. This command asks for a
 password and TOTP enrollment, and records account creation in the auth audit.
-It is intentionally disabled outside `APP_ENV=local` until the configurable
-access model is ready.
+It remains intentionally local-only; production account provisioning requires
+the reviewed account-management flow rather than this bootstrap command.
 
 Authenticated local routes: `GET /employees?limit=50&offset=0` returns
 `{items,total,limit,offset}`; `GET /employees/:id` returns a candidate card and

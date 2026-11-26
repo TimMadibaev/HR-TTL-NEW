@@ -1,5 +1,4 @@
-import { BadRequestException,Body,Controller,ForbiddenException,Get,HttpCode,Param,ParseUUIDPipe,Post,Req,
-  ServiceUnavailableException,UseGuards } from '@nestjs/common';
+import { BadRequestException,Body,Controller,ForbiddenException,Get,HttpCode,Param,ParseUUIDPipe,Post,Req,UseGuards } from '@nestjs/common';
 import { createOrganizationChangeRequestSchema,organizationChangeRequestSchema,organizationChangeRequestsSchema,
   organizationTreeSchema,staffingChangeDecisionSchema,type OrganizationTree } from '@ttl-hr/contracts';
 import { AuthService } from '../auth/auth.service';
@@ -7,6 +6,7 @@ import type { AuthenticatedRequest } from '../auth/session.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { getConfig } from '../config';
 import { OrganizationService } from './organization.service';
+import { assertCoreModulesEnabled } from '../release-gates';
 
 @Controller('organization')
 @UseGuards(SessionGuard)
@@ -15,22 +15,20 @@ export class OrganizationController {
 
   @Get('tree')
   async tree(): Promise<OrganizationTree> {
-    if (getConfig().appEnv !== 'local') {
-      throw new ServiceUnavailableException('Публикация структуры в production ещё не включена');
-    }
+    assertCoreModulesEnabled();
     return organizationTreeSchema.parse(await this.organization.tree());
   }
 
   @Get('change-requests')
   async requests(@Req() req:AuthenticatedRequest){
-    if(getConfig().appEnv!=='local')throw new ServiceUnavailableException('Изменения структуры пока доступны только локально');
+    assertCoreModulesEnabled();
     return organizationChangeRequestsSchema.parse(await this.organization.requests(req.auth.user));
   }
 
   @Post('change-requests')
   @HttpCode(201)
   async createRequest(@Req() req:AuthenticatedRequest,@Body() body:unknown){
-    if(getConfig().appEnv!=='local')throw new ServiceUnavailableException('Изменения структуры пока доступны только локально');
+    assertCoreModulesEnabled();
     if(req.headers.origin!==getConfig().appOrigin||!this.auth.verifyCsrf(req.auth.rawToken,req.headers['x-csrf-token']))
       throw new ForbiddenException('Недопустимый источник запроса');
     const parsed=createOrganizationChangeRequestSchema.safeParse(body);
@@ -41,7 +39,7 @@ export class OrganizationController {
   @Post('change-requests/:id/director-decision')
   @HttpCode(200)
   async decide(@Req() req:AuthenticatedRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:unknown){
-    if(getConfig().appEnv!=='local')throw new ServiceUnavailableException('Изменения структуры пока доступны только локально');
+    assertCoreModulesEnabled();
     if(req.headers.origin!==getConfig().appOrigin||!this.auth.verifyCsrf(req.auth.rawToken,req.headers['x-csrf-token']))
       throw new ForbiddenException('Недопустимый источник запроса');
     await this.auth.requireFreshReauth(req.auth);

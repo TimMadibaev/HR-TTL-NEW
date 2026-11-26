@@ -31,7 +31,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly db:DatabaseService,private readonly access:AccessService) {}
 
   onModuleInit():void {
-    if (getConfig().appEnv!=='local') return;
+    if (!getConfig().backgroundJobsEnabled) return;
     this.timer=setInterval(()=>{void this.retryDue().catch((error:unknown)=>process.stderr.write(
       `Document retry failed: ${error instanceof Error ? error.message : 'unknown'}\n`));},60_000);
     this.timer.unref();
@@ -164,7 +164,7 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async retryDue():Promise<number> {
-    if (getConfig().appEnv!=='local' || this.retryRunning) return 0;
+    if (!getConfig().backgroundJobsEnabled || this.retryRunning) return 0;
     this.retryRunning=true;
     let processed=0;
     try {

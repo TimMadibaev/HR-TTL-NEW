@@ -1,5 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Post,
-  Req, ServiceUnavailableException, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { createContractDraftRequestSchema, hireDraftResponseSchema, laborContractsSchema,
   type HireDraftResponse, type LaborContract } from '@ttl-hr/contracts';
 import { z } from 'zod';
@@ -7,10 +6,9 @@ import { AuthService } from '../auth/auth.service';
 import { type AuthenticatedRequest, SessionGuard } from '../auth/session.guard';
 import { getConfig } from '../config';
 import { ContractsService } from './contracts.service';
+import { assertCoreModulesEnabled } from '../release-gates';
 
-function localOnly():void {
-  if (getConfig().appEnv!=='local') throw new ServiceUnavailableException('Модуль договоров пока доступен только локально');
-}
+function localOnly():void { assertCoreModulesEnabled(); }
 
 @Controller()
 @UseGuards(SessionGuard)

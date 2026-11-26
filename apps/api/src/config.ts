@@ -20,12 +20,22 @@ export interface AppConfig {
   clamdPort: number;
   apiRateLimitRequests: number;
   apiRateLimitWindowSeconds: number;
+  coreModulesEnabled: boolean;
+  backgroundJobsEnabled: boolean;
 }
 
 function required(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is required`);
   return value;
+}
+
+export function booleanFlag(name:string,fallback:boolean):boolean {
+  const value=process.env[name];
+  if(value===undefined||value==='')return fallback;
+  if(value==='true')return true;
+  if(value==='false')return false;
+  throw new Error(`${name} must be true or false`);
 }
 
 function key(name: string): Buffer {
@@ -78,6 +88,8 @@ export function getConfig(): AppConfig {
   if (!Number.isInteger(apiRateLimitWindowSeconds) || apiRateLimitWindowSeconds<1 || apiRateLimitWindowSeconds>3600) {
     throw new Error('API_RATE_LIMIT_WINDOW_SECONDS must be between 1 and 3600');
   }
+  const coreModulesEnabled=booleanFlag('CORE_MODULES_ENABLED',appEnv==='local');
+  const backgroundJobsEnabled=booleanFlag('BACKGROUND_JOBS_ENABLED',appEnv==='local');
   return {
     appEnv,
     appOrigin,
@@ -93,5 +105,7 @@ export function getConfig(): AppConfig {
     clamdPort,
     apiRateLimitRequests,
     apiRateLimitWindowSeconds,
+    coreModulesEnabled,
+    backgroundJobsEnabled,
   };
 }

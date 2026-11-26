@@ -72,6 +72,8 @@ services:
       CLAMD_PORT: 3310
       API_RATE_LIMIT_REQUESTS: ${API_RATE_LIMIT_REQUESTS:-600}
       API_RATE_LIMIT_WINDOW_SECONDS: ${API_RATE_LIMIT_WINDOW_SECONDS:-60}
+      CORE_MODULES_ENABLED: ${TTL_HR_CORE_MODULES_ENABLED:-false}
+      BACKGROUND_JOBS_ENABLED: ${TTL_HR_BACKGROUND_JOBS_ENABLED:-false}
     secrets:
       - source: database_password_app
         target: database_password

@@ -1,5 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Req,
-  ServiceUnavailableException, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { personnelDecisionSchema, personnelDraftDetailSchema, personnelDraftsSchema } from '@ttl-hr/contracts';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service';
@@ -7,10 +6,9 @@ import type { AuthenticatedRequest } from '../auth/session.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { getConfig } from '../config';
 import { ApprovalService } from './approval.service';
+import { assertCoreModulesEnabled } from '../release-gates';
 
-function localOnly():void {
-  if (getConfig().appEnv!=='local') throw new ServiceUnavailableException('Кадровые согласования пока доступны только локально');
-}
+function localOnly():void { assertCoreModulesEnabled(); }
 function assertId(id:string):void { if (!z.uuid().safeParse(id).success) throw new BadRequestException('Неверный идентификатор проекта'); }
 
 @Controller('personnel-change-drafts')

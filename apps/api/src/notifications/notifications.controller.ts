@@ -1,5 +1,4 @@
-import { BadRequestException, Controller, ForbiddenException, Get, HttpCode, Param, Post, Query, Req,
-  ServiceUnavailableException, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, ForbiddenException, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { notificationSchema, notificationsSchema, notificationUnreadCountSchema } from '@ttl-hr/contracts';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service';
@@ -7,8 +6,9 @@ import type { AuthenticatedRequest } from '../auth/session.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { getConfig } from '../config';
 import { NotificationsService } from './notifications.service';
+import { assertCoreModulesEnabled } from '../release-gates';
 
-function localOnly():void {if(getConfig().appEnv!=='local')throw new ServiceUnavailableException('Уведомления пока доступны только локально');}
+function localOnly():void { assertCoreModulesEnabled(); }
 @Controller('notifications')
 @UseGuards(SessionGuard)
 export class NotificationsController {

@@ -1,5 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Post, Req,
-  ServiceUnavailableException, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
 import { createStaffingChangeRequestSchema,staffingChangeDecisionSchema,staffingChangeRequestSchema,
   staffingChangeRequestsSchema,staffingSummarySchema } from '@ttl-hr/contracts';
 import { AuthService } from '../auth/auth.service';
@@ -7,10 +6,9 @@ import type { AuthenticatedRequest } from '../auth/session.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { getConfig } from '../config';
 import { StaffingService } from './staffing.service';
+import { assertCoreModulesEnabled } from '../release-gates';
 
-function localOnly():void {
-  if(getConfig().appEnv!=='local')throw new ServiceUnavailableException('Штатное расписание пока доступно только локально');
-}
+function localOnly():void { assertCoreModulesEnabled(); }
 
 @Controller('staffing')
 @UseGuards(SessionGuard)

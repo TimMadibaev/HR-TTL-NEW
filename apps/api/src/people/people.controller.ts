@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Query, Req, ServiceUnavailableException, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { appointmentHistorySchema, employeeDetailSchema, employeeListSchema, endSecondaryDraftRequestSchema, hireDraftRequestSchema,
   transferPrimaryDraftRequestSchema,
   terminateEmployeeDraftRequestSchema,
@@ -10,10 +10,9 @@ import { AuthService } from '../auth/auth.service';
 import { getConfig } from '../config';
 import { PeopleService } from './people.service';
 import { AccessService } from '../access/access.service';
+import { assertCoreModulesEnabled } from '../release-gates';
 
-function localOnly(): void {
-  if (getConfig().appEnv !== 'local') throw new ServiceUnavailableException('Кадровый модуль пока доступен только локально');
-}
+function localOnly(): void { assertCoreModulesEnabled(); }
 
 @Controller()
 @UseGuards(SessionGuard)

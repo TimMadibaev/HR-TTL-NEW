@@ -56,6 +56,14 @@ must not appear anywhere in the inspection output.
 выданного receiver-токена и HTTPS endpoint. Это позволяет развернуть приложение
 на VPS2, не выдавая локальный контейнер на том же сервере за независимый контур.
 
+Основные кадровые маршруты по умолчанию fail-closed. После успешных миграций,
+health-check, проверки входа и прав доступа установите для API
+`TTL_HR_CORE_MODULES_ENABLED=true`. Фоновые применения кадровых решений,
+повторные антивирусные проверки и формирование уведомлений включаются отдельным
+`TTL_HR_BACKGROUND_JOBS_ENABLED=true` только после проверки идемпотентности и
+наблюдаемости. Откат любого флага в `false` не удаляет данные и снова закрывает
+соответствующее выполнение.
+
 Rotation is a separate maintenance operation: take a verified backup, define
 the data re-encryption or database-password transition, deploy sequentially,
 and retain rollback material until the new version is accepted. Do not rerun

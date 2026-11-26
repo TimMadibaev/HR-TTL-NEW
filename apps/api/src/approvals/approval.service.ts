@@ -33,7 +33,7 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
     private readonly organization:OrganizationService) {}
 
   onModuleInit():void {
-    if (getConfig().appEnv!=='local') return;
+    if (!getConfig().backgroundJobsEnabled) return;
     void this.runDueApplication().catch((error)=>process.stderr.write(`Due personnel application failed: ${error instanceof Error ? error.message : 'unknown'}\n`));
     this.timer=setInterval(()=>{ void this.runDueApplication().catch((error)=>process.stderr.write(
       `Due personnel application failed: ${error instanceof Error ? error.message : 'unknown'}\n`)); },60_000);
@@ -268,7 +268,7 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
   }
 
   async applyDue(nowOverride?:string):Promise<void> {
-    if (getConfig().appEnv!=='local') return;
+    if (!getConfig().backgroundJobsEnabled) return;
     const client=await this.db.pool.connect();
     try {
       await client.query('BEGIN');

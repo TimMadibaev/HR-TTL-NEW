@@ -33,7 +33,7 @@ export class NotificationsService implements OnModuleInit,OnModuleDestroy {
   constructor(private readonly db:DatabaseService,private readonly access:AccessService) {}
 
   async onModuleInit():Promise<void> {
-    if (getConfig().appEnv!=='local') return;
+    if (!getConfig().backgroundJobsEnabled) return;
     this.timer=setInterval(()=>{void this.generateDue().catch((error:unknown)=>process.stderr.write(
       `Notification generation failed: ${error instanceof Error?error.message:'unknown'}\n`));},60*60*1000);
     this.timer.unref();
@@ -103,7 +103,7 @@ export class NotificationsService implements OnModuleInit,OnModuleDestroy {
   }
 
   async generateDue():Promise<number> {
-    if(getConfig().appEnv!=='local'||this.generating)return 0;
+    if(!getConfig().backgroundJobsEnabled||this.generating)return 0;
     this.generating=true;let created=0;
     const client=await this.db.pool.connect();
     try {

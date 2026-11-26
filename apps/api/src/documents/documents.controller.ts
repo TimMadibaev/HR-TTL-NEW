@@ -1,5 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Req, Res,
-  ServiceUnavailableException, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { documentScanAlertsSchema, employeeDocumentSchema, employeeDocumentsSchema } from '@ttl-hr/contracts';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
@@ -8,13 +7,12 @@ import type { AuthenticatedRequest } from '../auth/session.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { getConfig } from '../config';
 import { DocumentsService } from './documents.service';
+import { assertCoreModulesEnabled } from '../release-gates';
 
 const typeSchema=z.enum(['contract','order','identity','photo','other']);
 const archiveSchema=z.strictObject({reason:z.string().trim().min(3).max(500)});
 const MAX_BYTES=20*1024*1024;
-function localOnly():void {
-  if (getConfig().appEnv!=='local') throw new ServiceUnavailableException('Документы пока доступны только локально');
-}
+function localOnly():void { assertCoreModulesEnabled(); }
 function uuid(value:string):void { if (!z.uuid().safeParse(value).success) throw new BadRequestException('Неверный идентификатор'); }
 
 @Controller('employees/:employeeId/documents')
