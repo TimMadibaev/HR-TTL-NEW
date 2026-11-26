@@ -11,6 +11,7 @@
     "migrate": "node dist/scripts/migrate.js",
     "backfill:pii": "node dist/scripts/backfill-pii.js",
     "bootstrap:admin": "node dist/scripts/bootstrap-admin.js",
+    "rotate:mfa": "node dist/scripts/rotate-mfa.js",
     "reset:password": "node dist/scripts/reset-password.js",
     "provision:hr": "node dist/scripts/provision-hr.js hr_specialist",
     "provision:hr-admin": "node dist/scripts/provision-hr.js hr_admin",

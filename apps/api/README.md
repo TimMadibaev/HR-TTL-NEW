@@ -22,6 +22,10 @@ The bootstrap command requires a private interactive terminal. It creates an
 administrator only when the database has no users, asks for a password without
 echoing it, displays a one-time authenticator URI, and requires a valid TOTP code
 before saving the account. Do not paste the URI or password into chat or logs.
+If an authenticator secret is exposed, run `pnpm --filter @ttl-hr/api rotate:mfa`
+in a private interactive terminal. The command verifies the current password and
+TOTP, enrolls and verifies a replacement secret, revokes existing sessions, and
+records `mfa_rotated` in the authentication audit.
 
 Required environment variables: `APP_ENV=local`, `APP_ORIGIN`, `API_PORT`,
 `DATABASE_URL`, `MFA_ENCRYPTION_KEY`, `PII_ENCRYPTION_KEY`, `CSRF_SECRET`. Generate each key
