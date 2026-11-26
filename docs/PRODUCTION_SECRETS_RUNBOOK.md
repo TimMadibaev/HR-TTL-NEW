@@ -28,6 +28,9 @@ On the VPS, verify metadata without printing file contents:
 ```sh
 sudo find /srv/ttl-hr/secrets -type f -printf '%u:%g %m %p\n'
 docker compose -f infra/compose/production.yml config --quiet
+# Coolify runs Compose with the repository as its project directory, so its
+# deployment uses repository-root build contexts from this dedicated file.
+docker compose --project-directory . -f infra/compose/coolify-production.yml config --quiet
 TTL_HR_AUDIT_ANCHOR_ENDPOINT=https://audit.example.invalid/v1/audit-anchors \
   docker compose -f infra/compose/production.yml -f infra/compose/production-operations.yml \
   --profile operations config --quiet
