@@ -14,6 +14,7 @@
     "test:docker-runtime": "node scripts/check-docker-runtime.mjs",
     "test:restore-drill": "node scripts/test-restore-drill.mjs",
     "test:release-rollback": "node scripts/test-release-rollback.mjs",
+    "test:load": "node scripts/test-hr-load.mjs",
     "test:production-secrets": "node scripts/check-production-secrets.mjs",
     "secrets:local": "node scripts/prepare-local-secrets.mjs",
     "test:web:e2e": "playwright test",

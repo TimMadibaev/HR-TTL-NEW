@@ -48,6 +48,8 @@
 
 Практический rollback двух immutable Git-образов выполняется командой `pnpm test:release-rollback`. Drill переключает API, worker и web на предыдущий принятый commit, не откатывает схему и подтверждает сохранность контрольных данных и документа. Инструкция: [`docs/runbooks/release-rollback.md`](docs/runbooks/release-rollback.md), протокол: [`docs/reports/ROLLBACK_DRILL_2026-11-23.md`](docs/reports/ROLLBACK_DRILL_2026-11-23.md).
 
+Для проверки нагрузки соберите актуальный образ командой `docker build -f Dockerfile.app -t ttl-hr-app:local .` и запустите `pnpm test:load`. Сценарий использует отдельный Compose-проект со своими томами и временным портом на loopback. Он измеряет p95 для списка сотрудников, карточки и сохранения черновика и сохраняет результат в `artifacts/load-test/load-report.json`.
+
 ## Проверка контейнера
 
 Полную локальную систему в Docker Desktop можно запустить одной командой:

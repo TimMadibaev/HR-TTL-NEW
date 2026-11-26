@@ -32,7 +32,7 @@ services:
     user: "1000:1000"
     environment:
       APP_ENV: local
-      APP_ORIGIN: http://localhost:53100
+      APP_ORIGIN: ${TTL_HR_DRILL_ORIGIN:-http://localhost:53100}
       API_HOST: 0.0.0.0
       API_PORT: 3001
       DATABASE_HOST: postgres
@@ -98,7 +98,7 @@ services:
       api:
         condition: service_healthy
     ports:
-      - 127.0.0.1:53100:3000
+      - 127.0.0.1:${TTL_HR_DRILL_PORT:-53100}:3000
     healthcheck:
       test: [CMD, curl, -fsS, "http://127.0.0.1:3000/login"]
       interval: 2s
