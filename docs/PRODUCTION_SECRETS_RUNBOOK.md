@@ -28,12 +28,30 @@ On the VPS, verify metadata without printing file contents:
 ```sh
 sudo find /srv/ttl-hr/secrets -type f -printf '%u:%g %m %p\n'
 docker compose -f infra/compose/production.yml config --quiet
+TTL_HR_AUDIT_ANCHOR_ENDPOINT=https://audit.example.invalid/v1/audit-anchors \
+  docker compose -f infra/compose/production.yml -f infra/compose/production-operations.yml \
+  --profile operations config --quiet
+```
+
+Полная проверка владельцев, режимов, совпадения двух копий пароля БД,
+закрытого каталога документов, свободного места и основного Compose выполняется
+без вывода значений:
+
+```sh
+sudo env TTL_HR_APP_ORIGIN=https://hr.madibaev.online \
+  TTL_HR_TRUSTED_PROXY_IPS=<literal-traefik-ip> \
+  sh infra/scripts/check-production-host.sh
 ```
 
 Expected owners are UID 70 for the PostgreSQL copy and UID 1000 for application
 secrets; every file must have mode `400`. After startup, inspect the containers
 and confirm that only variables ending in `_FILE` are present. Secret values
 must not appear anywhere in the inspection output.
+
+Основной HR-стек не зависит от ещё не подключённого внешнего audit receiver.
+Операционный файл `production-operations.yml` добавляется только после установки
+выданного receiver-токена и HTTPS endpoint. Это позволяет развернуть приложение
+на VPS2, не выдавая локальный контейнер на том же сервере за независимый контур.
 
 Rotation is a separate maintenance operation: take a verified backup, define
 the data re-encryption or database-password transition, deploy sequentially,

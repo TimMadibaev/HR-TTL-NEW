@@ -63,6 +63,17 @@ docker compose --env-file .env -f infra/compose/local.yml -f infra/compose/docke
 значения. Контейнеры получают только пути `*_FILE`; значения не попадают в
 `docker inspect`. Проверка: `pnpm test:docker-runtime`.
 
+## Подготовка production VPS2
+
+На VPS2 домен `hr.madibaev.online` пока обслуживает отдельный bootstrap из
+ветки `main`. Перед переключением на полный стек необходимо из утверждённого
+release checkout один раз выполнить `sudo sh infra/scripts/install-production-secrets.sh`,
+затем production-gate из [`docs/PRODUCTION_SECRETS_RUNBOOK.md`](docs/PRODUCTION_SECRETS_RUNBOOK.md).
+Отсутствующий внешний audit receiver не блокирует основной запуск: он подключается
+отдельным файлом `infra/compose/production-operations.yml`. Текущая проверка VPS2
+и безопасная последовательность cutover зафиксированы в
+[`docs/reports/VPS2_PRODUCTION_PREFLIGHT_2026-11-26.md`](docs/reports/VPS2_PRODUCTION_PREFLIGHT_2026-11-26.md).
+
 После запуска интерфейс доступен на `http://localhost:3000`. API не публикуется
 на хост и доступен web-контейнеру только во внутренней сети Compose. Состояние
 всех сервисов проверяется командой с теми же параметрами и подкомандой `ps`.

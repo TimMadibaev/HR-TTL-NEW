@@ -7,7 +7,8 @@ const environment = {
   TTL_HR_AUDIT_ANCHOR_ENDPOINT: 'https://audit.example.invalid/v1/anchors',
 };
 const output = execFileSync('docker', [
-  'compose', '-f', 'infra/compose/production.yml', '--profile', 'operations', 'config', '--format', 'json',
+  'compose', '-f', 'infra/compose/production.yml', '-f', 'infra/compose/production-operations.yml',
+  '--profile', 'operations', 'config', '--format', 'json',
 ], { encoding: 'utf8', env: environment, stdio: ['ignore', 'pipe', 'pipe'] });
 const configuration = JSON.parse(output);
 const forbidden = new Set([

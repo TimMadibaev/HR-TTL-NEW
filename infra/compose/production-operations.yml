@@ -1,0 +1,28 @@
+services:
+  audit-anchor:
+    profiles: [operations]
+    image: ttl-hr-app:production
+    user: "1000:1000"
+    environment:
+      APP_ENV: production
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: ttl_hr
+      DATABASE_USER: ttl_hr
+      DATABASE_PASSWORD_FILE: /run/secrets/database_password
+      AUDIT_ANCHOR_ENDPOINT: ${TTL_HR_AUDIT_ANCHOR_ENDPOINT:?Set the external HTTPS append-only receiver}
+      AUDIT_ANCHOR_TOKEN_FILE: /run/secrets/audit_anchor_token
+    secrets:
+      - source: database_password_app
+        target: database_password
+      - source: audit_anchor_token
+        target: audit_anchor_token
+    command: ["pnpm", "--filter", "@ttl-hr/api", "anchor:audit"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+secrets:
+  audit_anchor_token:
+    file: /srv/ttl-hr/secrets/app/audit_anchor_token

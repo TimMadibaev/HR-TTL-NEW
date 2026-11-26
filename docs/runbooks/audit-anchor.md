@@ -54,7 +54,8 @@ Receiver необходимо развернуть на отдельном се�
 3. Выполнить пробный запуск из каталога production Compose:
 
    ```sh
-   docker compose --profile operations -f infra/compose/production.yml run --rm audit-anchor
+   docker compose -f infra/compose/production.yml -f infra/compose/production-operations.yml \
+     --profile operations run --rm audit-anchor
    ```
 
 4. Убедиться, что `audit_anchor_deliveries.status='delivered'`, `receipt_id` заполнен, а на внешнем сервере появился ровно один новый JSON-файл. Повторить команду и убедиться, что новая запись не создаётся и возвращается та же квитанция.
