@@ -43,8 +43,9 @@ test('target dry-run detects imported source keys and target identity/name match
     const base = buildLegacyImportDryRun(inputRaw, mappingRaw, '2026-11-27T03:00:00.000Z');
     assert.equal(base.result, 'ready_for_target_check');
     await client.query(`INSERT INTO legacy_import_runs
-      (id,source_system,input_sha256,mapping_sha256,status,report,created_by)
-      VALUES ($1,'ttl-legacy-php',$2,$3,'applied','{}'::jsonb,$4)`, [runId, base.inputSha256, base.mappingSha256, actorId]);
+      (id,source_system,input_sha256,mapping_sha256,status,report,created_by,approved_by,approved_at,order_number,order_date)
+      VALUES ($1,'ttl-legacy-php',$2,$3,'applied','{}'::jsonb,$4,$4,now(),'TEST-1','2026-11-27')`,
+    [runId, base.inputSha256, base.mappingSha256, actorId]);
     await client.query(`INSERT INTO legacy_import_records
       (run_id,source_system,source_key_lookup,employee_id,payload_sha256) VALUES ($1,'ttl-legacy-php',$2,$3,$4)`,
     [runId, legacySourceKeyLookup(config.piiKey, 'ttl-legacy-php', 'ALREADY-1'), employeeId, '0'.repeat(64)]);

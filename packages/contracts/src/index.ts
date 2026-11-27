@@ -480,4 +480,49 @@ export type BreakGlassRequest=z.infer<typeof breakGlassRequestSchema>;
 export type BreakGlassRequests=z.infer<typeof breakGlassRequestsSchema>;
 export type CreateBreakGlassRequest=z.infer<typeof createBreakGlassRequestSchema>;
 export type BreakGlassDecision=z.infer<typeof breakGlassDecisionSchema>;
+
+export const legacyImportRunStatusSchema=z.enum([
+  'dry_run','pending_approval','approved','rejected','applying','applied','failed','rolled_back',
+]);
+export const legacyImportReportSummarySchema=z.strictObject({
+  reportVersion:z.literal('ttl-legacy-import-report-v1'),generatedAt:z.iso.datetime(),
+  sourceSystem:z.string().regex(/^[a-z0-9][a-z0-9._-]+$/),inputSha256:z.string().regex(/^[a-f0-9]{64}$/),
+  mappingSha256:z.string().regex(/^[a-f0-9]{64}$/),reportSha256:z.string().regex(/^[a-f0-9]{64}$/),
+  totalRecords:z.number().int().nonnegative(),validRecords:z.number().int().nonnegative(),
+  applicableRecords:z.number().int().nonnegative(),mappedRecords:z.number().int().nonnegative(),
+  blockedRecords:z.literal(0),alreadyImportedRecords:z.number().int().nonnegative(),warnings:z.number().int().nonnegative(),
+  targetCheck:z.literal('completed'),result:z.literal('ready_for_review'),
+  issueCounts:z.record(z.string().regex(/^[A-Z0-9_]+$/),z.number().int().nonnegative()),
+}).superRefine((value,context)=>{
+  if(value.validRecords!==value.totalRecords)context.addIssue({code:'custom',path:['validRecords'],message:'Все записи должны пройти проверку'});
+  if(value.applicableRecords+value.alreadyImportedRecords!==value.totalRecords)
+    context.addIssue({code:'custom',path:['applicableRecords'],message:'Количество записей не сходится'});
+  if(value.mappedRecords!==value.totalRecords)context.addIssue({code:'custom',path:['mappedRecords'],message:'Не все должности сопоставлены'});
+  const warningCount=Object.values(value.issueCounts).reduce((sum,count)=>sum+count,0);
+  if(value.warnings!==warningCount)context.addIssue({code:'custom',path:['warnings'],message:'Количество предупреждений не сходится'});
+  if(value.alreadyImportedRecords!==(value.issueCounts.SOURCE_ALREADY_IMPORTED??0))
+    context.addIssue({code:'custom',path:['alreadyImportedRecords'],message:'Количество ранее импортированных записей не сходится'});
+});
+export const createLegacyImportRunSchema=legacyImportReportSummarySchema;
+export const legacyImportDecisionSchema=z.strictObject({
+  decision:z.enum(['approve','reject']),reason:z.string().trim().min(3).max(1000).optional(),
+  orderNumber:z.string().trim().min(1).max(100).optional(),orderDate:z.iso.date().optional(),
+}).superRefine((value,context)=>{
+  if(value.decision==='approve'&&(!value.orderNumber||!value.orderDate))
+    context.addIssue({code:'custom',path:['orderNumber'],message:'Для утверждения нужны номер и дата приказа'});
+  if(value.decision==='reject'&&!value.reason)
+    context.addIssue({code:'custom',path:['reason'],message:'Для отклонения укажите причину'});
+});
+export const legacyImportRunSchema=z.object({
+  id:z.uuid(),status:legacyImportRunStatusSchema,report:legacyImportReportSummarySchema,
+  createdById:z.uuid(),createdByName:z.string().min(1),createdAt:z.iso.datetime(),
+  decidedByName:z.string().nullable(),decidedAt:z.iso.datetime().nullable(),rejectionReason:z.string().nullable(),
+  orderNumber:z.string().nullable(),orderDate:z.iso.date().nullable(),appliedAt:z.iso.datetime().nullable(),
+  canDecide:z.boolean(),
+});
+export const legacyImportRunsSchema=z.object({items:z.array(legacyImportRunSchema)});
+export type LegacyImportReportSummary=z.infer<typeof legacyImportReportSummarySchema>;
+export type CreateLegacyImportRun=z.infer<typeof createLegacyImportRunSchema>;
+export type LegacyImportDecision=z.infer<typeof legacyImportDecisionSchema>;
+export type LegacyImportRun=z.infer<typeof legacyImportRunSchema>;
 export { approvedStructure } from './approved-structure';
