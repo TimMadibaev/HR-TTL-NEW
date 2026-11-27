@@ -68,4 +68,3 @@ const output=execFileSync('docker',['run','--rm','-v',`${mount}:/repo:ro`,'debia
   cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe'],windowsHide:true
 });
 process.stdout.write(output);
-

@@ -92,4 +92,3 @@ if ! $usermod_bin -U -s /bin/bash "$account" ||
 fi
 
 echo "Break-glass account $account enabled until $approved_until for request $request_id."
-

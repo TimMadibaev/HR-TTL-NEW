@@ -45,4 +45,3 @@ mv "$unit_tmp" /etc/systemd/system/ttl-hr-break-glass-expire@.service
 trap - EXIT HUP INT TERM
 systemctl daemon-reload
 echo "TTL HR break-glass VPS guard installed. No account or secret was created."
-

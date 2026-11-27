@@ -46,4 +46,3 @@ rm -f "$unit_dir/$timer_name"
 $systemctl_bin daemon-reload >/dev/null 2>&1 || true
 $logger_bin -t ttl-hr-break-glass "disabled account=$account request=$request_id at=$disabled_at"
 echo "Break-glass account $account disabled for request $request_id."
-
