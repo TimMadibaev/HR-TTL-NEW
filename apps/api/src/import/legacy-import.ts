@@ -10,6 +10,18 @@ const date = z.string().regex(datePattern, 'expected YYYY-MM-DD').refine((value)
 }, 'invalid calendar date');
 
 const optionalText = (max: number) => z.string().trim().min(1).max(max).optional();
+const legacyAssignmentSchema = z.object({
+  sourceDepartmentKey: z.string().trim().min(1).max(128),
+  sourceDepartmentName: z.string().trim().min(1).max(255),
+  sourcePositionName: z.string().trim().min(1).max(255),
+  fte: z.number().positive().max(1).multipleOf(0.01),
+  effectiveFrom: date,
+  effectiveTo: date.optional(),
+}).strict().superRefine((assignment, context) => {
+  if (assignment.effectiveTo && assignment.effectiveTo < assignment.effectiveFrom) {
+    context.addIssue({ code: 'custom', path: ['effectiveTo'], message: 'assignment end cannot precede its start' });
+  }
+});
 
 export const legacyStaffRecordSchema = z.object({
   sourceKey: z.string().trim().min(1).max(128),
@@ -28,6 +40,7 @@ export const legacyStaffRecordSchema = z.object({
   sourceDepartmentName: z.string().trim().min(1).max(255),
   sourcePositionName: z.string().trim().min(1).max(255),
   fte: z.number().positive().max(1).multipleOf(0.01).default(1),
+  secondaryAssignments: z.array(legacyAssignmentSchema).max(20).default([]),
   status: z.enum(['active', 'on_leave', 'suspended', 'terminated']),
   terminationDate: date.optional(),
 }).strict().superRefine((record, context) => {
@@ -45,6 +58,23 @@ export const legacyStaffRecordSchema = z.object({
   }
   if (record.terminationDate && record.terminationDate < record.hireDate) {
     context.addIssue({ code: 'custom', path: ['terminationDate'], message: 'termination date cannot precede hire date' });
+  }
+  for (const [index, assignment] of record.secondaryAssignments.entries()) {
+    if (assignment.effectiveFrom < record.hireDate) context.addIssue({ code: 'custom',
+      path: ['secondaryAssignments', index, 'effectiveFrom'], message: 'secondary assignment cannot precede hire date' });
+    if (record.terminationDate && (!assignment.effectiveTo || assignment.effectiveTo > record.terminationDate)) {
+      context.addIssue({ code: 'custom', path: ['secondaryAssignments', index, 'effectiveTo'],
+        message: 'secondary assignment must end no later than termination date' });
+    }
+  }
+  const boundaries = new Set([record.hireDate, ...record.secondaryAssignments.map((item) => item.effectiveFrom)]);
+  for (const boundary of boundaries) {
+    const primaryActive = boundary >= record.hireDate && (!record.terminationDate || boundary <= record.terminationDate);
+    const total = (primaryActive ? Math.round(record.fte * 100) : 0) + record.secondaryAssignments
+      .filter((item) => item.effectiveFrom <= boundary && (!item.effectiveTo || item.effectiveTo >= boundary))
+      .reduce((sum, item) => sum + Math.round(item.fte * 100), 0);
+    if (total > 200) context.addIssue({ code: 'custom', path: ['secondaryAssignments'],
+      message: 'total employment cannot exceed 2.0 FTE' });
   }
 });
 
@@ -66,7 +96,7 @@ export const legacyPositionMappingSchema = z.object({
 }).strict();
 
 export type LegacyStaffExport = z.infer<typeof legacyStaffExportSchema>;
-type LegacyPositionMapping = z.infer<typeof legacyPositionMappingSchema>;
+export type LegacyPositionMapping = z.infer<typeof legacyPositionMappingSchema>;
 export type LegacyStaffRecord = z.infer<typeof legacyStaffRecordSchema>;
 
 export type LegacyImportIssue = {
@@ -95,6 +125,7 @@ export type LegacyImportDryRunReport = {
   issueCounts: Record<string, number>;
   issues: LegacyImportIssue[];
 };
+export type LegacyImportDryRunFile = LegacyImportDryRunReport & { reportSha256: string };
 
 function normalized(value: string): string {
   return value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru');
@@ -102,6 +133,22 @@ function normalized(value: string): string {
 
 function mappingKey(department: string, position: string): string {
   return `${normalized(department)}\u0000${normalized(position)}`;
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`;
+}
+
+export function legacyImportReportDigest(report: LegacyImportDryRunReport | LegacyImportDryRunFile): string {
+  const { reportSha256: _ignored, ...unsigned } = report as LegacyImportDryRunFile;
+  return createHash('sha256').update(canonicalJson(unsigned), 'utf8').digest('hex');
+}
+
+export function finalizeLegacyImportReport(report: LegacyImportDryRunReport): LegacyImportDryRunFile {
+  return { ...report, reportSha256: legacyImportReportDigest(report) };
 }
 
 export function legacyRecordRef(sourceSystem: string, sourceKey: string, index: number): string {
@@ -201,10 +248,21 @@ function validateParsed(input: LegacyStaffExport, mapping: LegacyPositionMapping
         'source key is repeated in the export');
     } else sourceKeys.set(record.sourceKey, { index, ref });
 
-    const target = mappings.get(mappingKey(record.sourceDepartmentKey, record.sourcePositionName));
-    if (!target) add(record, index, 'error', 'POSITION_NOT_MAPPED', `$.records.${index}.sourcePositionName`,
-      'legacy department and position pair has no approved target mapping');
-    else if (positions.has(target)) mappedRecords += 1;
+    let fullyMapped = true;
+    const assignments = [{ sourceDepartmentKey: record.sourceDepartmentKey, sourcePositionName: record.sourcePositionName,
+      path: `$.records.${index}.sourcePositionName` }, ...record.secondaryAssignments.map((assignment, assignmentIndex) => ({
+      sourceDepartmentKey: assignment.sourceDepartmentKey, sourcePositionName: assignment.sourcePositionName,
+      path: `$.records.${index}.secondaryAssignments.${assignmentIndex}.sourcePositionName`,
+    }))];
+    for (const assignment of assignments) {
+      const target = mappings.get(mappingKey(assignment.sourceDepartmentKey, assignment.sourcePositionName));
+      if (!target) {
+        fullyMapped = false;
+        add(record, index, 'error', 'POSITION_NOT_MAPPED', assignment.path,
+          'legacy department and position pair has no approved target mapping');
+      } else if (!positions.has(target)) fullyMapped = false;
+    }
+    if (fullyMapped) mappedRecords += 1;
 
     const inn = record.inn ? normalized(record.inn) : null;
     if (inn) {
@@ -256,6 +314,18 @@ function finishReport(inputRaw: string, mappingRaw: string, sourceSystem: string
 
 export function parseLegacyStaffExport(inputRaw: string): LegacyStaffExport {
   return legacyStaffExportSchema.parse(JSON.parse(inputRaw) as unknown);
+}
+
+export function parseLegacyPositionMapping(mappingRaw: string): LegacyPositionMapping {
+  return legacyPositionMappingSchema.parse(JSON.parse(mappingRaw) as unknown);
+}
+
+export function createLegacyPositionResolver(mapping: LegacyPositionMapping):
+  (assignment: Pick<LegacyStaffRecord, 'sourceDepartmentKey' | 'sourcePositionName'>) => string | null {
+  const targets = new Map(mapping.mappings.map((item) => [
+    mappingKey(item.sourceDepartmentKey, item.sourcePositionName), item.targetPositionId,
+  ]));
+  return (assignment) => targets.get(mappingKey(assignment.sourceDepartmentKey, assignment.sourcePositionName)) ?? null;
 }
 
 export function completeLegacyTargetCheck(report: LegacyImportDryRunReport, targetIssues: LegacyImportIssue[],

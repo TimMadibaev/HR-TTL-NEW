@@ -8,11 +8,12 @@ import { DatabaseService } from '../database.service';
 type RunRow={id:string;status:LegacyImportRun['status'];source_system:string;input_sha256:string;mapping_sha256:string;
   report_sha256:string;report:unknown;created_by:string;created_by_name:string;created_at:Date;approved_by:string|null;
   approved_by_name:string|null;approved_at:Date|null;rejection_reason:string|null;order_number:string|null;
-  order_date:string|null;applied_at:Date|null};
+  order_date:string|null;applied_at:Date|null;failure_reason:string|null;failed_at:Date|null;restore_point_reference:string|null};
 
 const selectRun=`SELECT r.id,r.status,r.source_system,r.input_sha256,r.mapping_sha256,r.report_sha256,r.report,
   r.created_by,creator.display_name created_by_name,r.created_at,r.approved_by,decider.display_name approved_by_name,
-  r.approved_at,r.rejection_reason,r.order_number,r.order_date::text,r.applied_at
+  r.approved_at,r.rejection_reason,r.order_number,r.order_date::text,r.applied_at,r.failure_reason,r.failed_at,
+  r.restore_point_reference
   FROM legacy_import_runs r JOIN users creator ON creator.id=r.created_by
   LEFT JOIN users decider ON decider.id=r.approved_by`;
 
@@ -21,6 +22,7 @@ function publicRun(row:RunRow,user:AuthUser):LegacyImportRun{
     createdById:row.created_by,createdByName:row.created_by_name,createdAt:row.created_at.toISOString(),
     decidedByName:row.approved_by_name,decidedAt:row.approved_at?.toISOString()??null,rejectionReason:row.rejection_reason,
     orderNumber:row.order_number,orderDate:row.order_date,appliedAt:row.applied_at?.toISOString()??null,
+    failureReason:row.failure_reason,failedAt:row.failed_at?.toISOString()??null,restorePointReference:row.restore_point_reference,
     canDecide:user.role==='general_director'&&row.status==='pending_approval'&&row.created_by!==user.id});
 }
 

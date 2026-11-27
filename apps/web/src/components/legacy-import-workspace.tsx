@@ -288,6 +288,10 @@ function ImportCenter({ session }: { session: AuthSession }) {
               </dl></details>
               {item.decidedByName && <p className="import-decision-note"><strong>{item.status === 'rejected' ? 'Отклонил' : 'Утвердил'}: </strong>{item.decidedByName}{item.decidedAt ? ` · ${dateTime(item.decidedAt)}` : ''}
                 {item.orderNumber && item.orderDate ? ` · приказ № ${item.orderNumber} от ${date(item.orderDate)}` : ''}{item.rejectionReason ? ` · ${item.rejectionReason}` : ''}</p>}
+              {item.status === 'applied' && item.appliedAt && <p className="import-decision-note"><strong>Перенос завершён: </strong>{dateTime(item.appliedAt)}
+                {item.restorePointReference ? ` · точка восстановления ${item.restorePointReference}` : ''}</p>}
+              {item.status === 'failed' && item.failureReason && <p className="import-failure-note" role="alert"><strong>Применение остановлено: </strong>{item.failureReason}
+                {item.failedAt ? ` · ${dateTime(item.failedAt)}` : ''}</p>}
             </div>
             {item.canDecide && <DecisionForm item={item} csrfToken={session.csrfToken} verified={verified}
               onError={setError} onDone={decisionDone} />}

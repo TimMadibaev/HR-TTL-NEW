@@ -503,6 +503,13 @@ export const legacyImportReportSummarySchema=z.strictObject({
   if(value.alreadyImportedRecords!==(value.issueCounts.SOURCE_ALREADY_IMPORTED??0))
     context.addIssue({code:'custom',path:['alreadyImportedRecords'],message:'Количество ранее импортированных записей не сходится'});
 });
+export const legacyImportIssueSchema=z.strictObject({
+  recordRef:z.string().regex(/^[a-f0-9]{16}$/).nullable(),severity:z.enum(['error','warning']),
+  code:z.string().regex(/^[A-Z0-9_]+$/),path:z.string().min(1).max(500),message:z.string().min(1).max(1000),
+});
+export const legacyImportReportFileSchema=legacyImportReportSummarySchema.safeExtend({
+  issues:z.array(legacyImportIssueSchema).max(200_000),
+});
 export const createLegacyImportRunSchema=legacyImportReportSummarySchema;
 export const legacyImportDecisionSchema=z.strictObject({
   decision:z.enum(['approve','reject']),reason:z.string().trim().min(3).max(1000).optional(),
@@ -518,10 +525,12 @@ export const legacyImportRunSchema=z.object({
   createdById:z.uuid(),createdByName:z.string().min(1),createdAt:z.iso.datetime(),
   decidedByName:z.string().nullable(),decidedAt:z.iso.datetime().nullable(),rejectionReason:z.string().nullable(),
   orderNumber:z.string().nullable(),orderDate:z.iso.date().nullable(),appliedAt:z.iso.datetime().nullable(),
+  failureReason:z.string().nullable(),failedAt:z.iso.datetime().nullable(),restorePointReference:z.string().nullable(),
   canDecide:z.boolean(),
 });
 export const legacyImportRunsSchema=z.object({items:z.array(legacyImportRunSchema)});
 export type LegacyImportReportSummary=z.infer<typeof legacyImportReportSummarySchema>;
+export type LegacyImportReportFile=z.infer<typeof legacyImportReportFileSchema>;
 export type CreateLegacyImportRun=z.infer<typeof createLegacyImportRunSchema>;
 export type LegacyImportDecision=z.infer<typeof legacyImportDecisionSchema>;
 export type LegacyImportRun=z.infer<typeof legacyImportRunSchema>;

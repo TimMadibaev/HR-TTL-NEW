@@ -1045,6 +1045,7 @@ button:disabled { cursor: not-allowed; }
 .import-hashes dd { margin: 0; min-width: 0; }
 .import-hashes code { color: var(--color-text); font-family: var(--font-mono); font-size: 10px; overflow-wrap: anywhere; word-break: break-all; }
 .import-decision-note { margin: 0; padding: 11px 13px; border-radius: 10px; background: var(--color-background); color: var(--color-muted-foreground); font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
+.import-failure-note { margin: 0; padding: 11px 13px; border: 1px solid var(--color-danger-border); border-radius: 11px; color: var(--color-danger-deep); background: var(--color-danger-subtle); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
 .import-decision { display: grid; align-self: start; gap: 13px; padding: 16px; border: 1px solid var(--color-border-strong); border-radius: 14px; background: var(--color-background); }
 .import-decision-head { display: grid; gap: 4px; }
 .import-decision-head strong { font-size: 13px; }

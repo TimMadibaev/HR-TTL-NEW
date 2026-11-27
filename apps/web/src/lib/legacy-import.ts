@@ -1,5 +1,6 @@
 import {
   createLegacyImportRunSchema,
+  legacyImportReportFileSchema,
   legacyImportRunSchema,
   legacyImportRunsSchema,
   type CreateLegacyImportRun,
@@ -34,7 +35,15 @@ async function call(path: string, init?: RequestInit, csrfToken?: string): Promi
 }
 
 export function parseLegacyImportReport(value: unknown): CreateLegacyImportRun {
-  const result = createLegacyImportRunSchema.safeParse(value);
+  const file = legacyImportReportFileSchema.safeParse(value);
+  if (!file.success) {
+    const issue = file.error.issues[0];
+    const field = issue?.path.length ? ` (${issue.path.join('.')})` : '';
+    throw new Error(`${issue?.message ?? 'Некорректный отчёт импорта'}${field}`);
+  }
+  const summary: Record<string, unknown> = { ...file.data };
+  delete summary.issues;
+  const result = createLegacyImportRunSchema.safeParse(summary);
   if (!result.success) {
     const issue = result.error.issues[0];
     const field = issue?.path.length ? ` (${issue.path.join('.')})` : '';

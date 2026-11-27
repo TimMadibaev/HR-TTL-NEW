@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { stderr, stdout } from 'node:process';
 import { Pool } from 'pg';
 import { getConfig } from '../config';
-import { buildLegacyImportDryRun, parseLegacyStaffExport } from '../import/legacy-import';
+import { buildLegacyImportDryRun, finalizeLegacyImportReport, parseLegacyStaffExport } from '../import/legacy-import';
 import { checkLegacyImportTarget } from '../import/legacy-import-target';
 
 function option(name: string): string {
@@ -41,7 +41,7 @@ async function main(): Promise<void> {
     } finally { await pool.end(); }
   }
   try {
-    await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`,
+    await writeFile(reportPath, `${JSON.stringify(finalizeLegacyImportReport(report), null, 2)}\n`,
       { encoding: 'utf8', mode: 0o600, flag: overwrite ? 'w' : 'wx' });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') {

@@ -32,8 +32,11 @@ export function decodeIntegrationCursor(value:string,context:IntegrationCursorCo
   if(value.length>2048||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value))throw new BadRequestException('Неверный cursor');
   const [payload,providedText]=value.split('.',2) as [string,string];
   const provided=Buffer.from(providedText,'base64url');const expected=signature(payload);
-  if(provided.length!==expected.length||!timingSafeEqual(provided,expected))throw new BadRequestException('Неверный cursor');
-  let decoded:unknown;try{decoded=JSON.parse(Buffer.from(payload,'base64url').toString('utf8'));}
+  if(provided.toString('base64url')!==providedText||provided.length!==expected.length||!timingSafeEqual(provided,expected))
+    throw new BadRequestException('Неверный cursor');
+  const payloadBytes=Buffer.from(payload,'base64url');
+  if(payloadBytes.toString('base64url')!==payload)throw new BadRequestException('Неверный cursor');
+  let decoded:unknown;try{decoded=JSON.parse(payloadBytes.toString('utf8'));}
   catch{throw new BadRequestException('Неверный cursor');}
   const parsed=cursorSchema.safeParse(decoded);if(!parsed.success)throw new BadRequestException('Неверный cursor');
   const now=Math.floor(Date.now()/1000);const cursor=parsed.data;
