@@ -1,0 +1,11 @@
+{
+  "formatVersion": "ttl-legacy-position-map-v1",
+  "sourceSystem": "ttl-legacy-php",
+  "mappings": [
+    {
+      "sourceDepartmentKey": "SYN-DEPT",
+      "sourcePositionName": "Тестовая должность",
+      "targetPositionId": "first-deputy"
+    }
+  ]
+}

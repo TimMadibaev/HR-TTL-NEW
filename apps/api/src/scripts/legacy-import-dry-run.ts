@@ -1,8 +1,10 @@
-import { constants } from 'node:fs';
-import { access, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { stderr, stdout } from 'node:process';
-import { buildLegacyImportDryRun } from '../import/legacy-import';
+import { Pool } from 'pg';
+import { getConfig } from '../config';
+import { buildLegacyImportDryRun, parseLegacyStaffExport } from '../import/legacy-import';
+import { checkLegacyImportTarget } from '../import/legacy-import-target';
 
 function option(name: string): string {
   const index = process.argv.indexOf(name);
@@ -16,17 +18,38 @@ async function main(): Promise<void> {
   const inputPath = option('--input');
   const mappingPath = option('--mapping');
   const reportPath = option('--report');
-  if (reportPath === inputPath || reportPath === mappingPath) {
+  const comparable = (value: string) => process.platform === 'win32' ? value.toLocaleLowerCase('en-US') : value;
+  if (comparable(reportPath) === comparable(inputPath) || comparable(reportPath) === comparable(mappingPath)) {
     throw new Error('report path must differ from input and mapping paths');
   }
-  if (!process.argv.includes('--overwrite')) {
-    try { await access(reportPath, constants.F_OK); throw new Error('report already exists; use a new path or --overwrite'); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-  }
+  const overwrite = process.argv.includes('--overwrite');
   const [inputRaw, mappingRaw] = await Promise.all([readFile(inputPath, 'utf8'), readFile(mappingPath, 'utf8')]);
-  const report = buildLegacyImportDryRun(inputRaw, mappingRaw);
-  await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-  stdout.write(`Legacy import dry-run: ${report.result}; records=${report.totalRecords}; blocked=${report.blockedRecords}; warnings=${report.warnings}\n`);
+  let report = buildLegacyImportDryRun(inputRaw, mappingRaw);
+  if (process.argv.includes('--check-target') && report.result !== 'blocked') {
+    const config = getConfig();
+    const pool = new Pool({ connectionString: config.databaseUrl, max: 1, connectionTimeoutMillis: 3000 });
+    try {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN TRANSACTION READ ONLY');
+        report = await checkLegacyImportTarget(client, parseLegacyStaffExport(inputRaw), config.piiKey, report);
+        await client.query('ROLLBACK');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally { client.release(); }
+    } finally { await pool.end(); }
+  }
+  try {
+    await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`,
+      { encoding: 'utf8', mode: 0o600, flag: overwrite ? 'w' : 'wx' });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      throw new Error('report already exists; use a new path or --overwrite');
+    }
+    throw error;
+  }
+  stdout.write(`Legacy import dry-run: ${report.result}; target=${report.targetCheck}; records=${report.totalRecords}; applicable=${report.applicableRecords}; blocked=${report.blockedRecords}; warnings=${report.warnings}\n`);
   stdout.write(`Report: ${reportPath}\n`);
   if (report.result === 'blocked') process.exitCode = 2;
 }

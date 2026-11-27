@@ -65,9 +65,9 @@ export const legacyPositionMappingSchema = z.object({
   }).strict()).max(20_000),
 }).strict();
 
-type LegacyStaffExport = z.infer<typeof legacyStaffExportSchema>;
+export type LegacyStaffExport = z.infer<typeof legacyStaffExportSchema>;
 type LegacyPositionMapping = z.infer<typeof legacyPositionMappingSchema>;
-type LegacyStaffRecord = z.infer<typeof legacyStaffRecordSchema>;
+export type LegacyStaffRecord = z.infer<typeof legacyStaffRecordSchema>;
 
 export type LegacyImportIssue = {
   recordRef: string | null;
@@ -85,10 +85,13 @@ export type LegacyImportDryRunReport = {
   sourceSystem: string | null;
   totalRecords: number;
   validRecords: number;
+  applicableRecords: number;
   mappedRecords: number;
   blockedRecords: number;
+  alreadyImportedRecords: number;
   warnings: number;
-  result: 'ready_for_review' | 'blocked';
+  targetCheck: 'not_run' | 'completed';
+  result: 'ready_for_target_check' | 'ready_for_review' | 'blocked';
   issueCounts: Record<string, number>;
   issues: LegacyImportIssue[];
 };
@@ -101,7 +104,7 @@ function mappingKey(department: string, position: string): string {
   return `${normalized(department)}\u0000${normalized(position)}`;
 }
 
-function recordRef(sourceSystem: string, sourceKey: string, index: number): string {
+export function legacyRecordRef(sourceSystem: string, sourceKey: string, index: number): string {
   return createHash('sha256').update(`${sourceSystem}\u0000${sourceKey}\u0000${index}`, 'utf8').digest('hex').slice(0, 16);
 }
 
@@ -178,7 +181,7 @@ function validateParsed(input: LegacyStaffExport, mapping: LegacyPositionMapping
   const blocked = new Set<string>();
   let mappedRecords = 0;
   const add = (record: LegacyStaffRecord, index: number, severity: 'error' | 'warning', code: string, path: string, message: string) => {
-    const ref = recordRef(input.sourceSystem, record.sourceKey, index);
+    const ref = legacyRecordRef(input.sourceSystem, record.sourceKey, index);
     issues.push({ recordRef: ref, severity, code, path, message });
     if (severity === 'error') blocked.add(ref);
   };
@@ -190,7 +193,7 @@ function validateParsed(input: LegacyStaffExport, mapping: LegacyPositionMapping
   };
 
   for (const [index, record] of input.records.entries()) {
-    const ref = recordRef(input.sourceSystem, record.sourceKey, index);
+    const ref = legacyRecordRef(input.sourceSystem, record.sourceKey, index);
     const existingSource = sourceKeys.get(record.sourceKey);
     if (existingSource) {
       add(record, index, 'error', 'DUPLICATE_SOURCE_KEY', `$.records.${index}.sourceKey`, 'source key is repeated in the export');
@@ -243,8 +246,30 @@ function finishReport(inputRaw: string, mappingRaw: string, sourceSystem: string
   return {
     reportVersion: 'ttl-legacy-import-report-v1', generatedAt,
     inputSha256: fingerprint(inputRaw), mappingSha256: fingerprint(mappingRaw), sourceSystem,
-    totalRecords, validRecords: globalError ? 0 : Math.max(0, validRecords), mappedRecords: globalError ? 0 : mappedRecords,
-    blockedRecords, warnings: issues.filter((issue) => issue.severity === 'warning').length,
-    result: issues.some((issue) => issue.severity === 'error') ? 'blocked' : 'ready_for_review', issueCounts, issues,
+    totalRecords, validRecords: globalError ? 0 : Math.max(0, validRecords),
+    applicableRecords: globalError ? 0 : Math.max(0, validRecords), mappedRecords: globalError ? 0 : mappedRecords,
+    blockedRecords, alreadyImportedRecords: 0,
+    warnings: issues.filter((issue) => issue.severity === 'warning').length, targetCheck: 'not_run',
+    result: issues.some((issue) => issue.severity === 'error') ? 'blocked' : 'ready_for_target_check', issueCounts, issues,
   };
+}
+
+export function parseLegacyStaffExport(inputRaw: string): LegacyStaffExport {
+  return legacyStaffExportSchema.parse(JSON.parse(inputRaw) as unknown);
+}
+
+export function completeLegacyTargetCheck(report: LegacyImportDryRunReport, targetIssues: LegacyImportIssue[],
+  alreadyImportedRecords: number): LegacyImportDryRunReport {
+  if (report.result === 'blocked') return report;
+  const issues = [...report.issues, ...targetIssues];
+  const issueCounts: Record<string, number> = {};
+  for (const issue of issues) issueCounts[issue.code] = (issueCounts[issue.code] ?? 0) + 1;
+  const blockedRefs = new Set(issues.filter((issue) => issue.severity === 'error' && issue.recordRef).map((issue) => issue.recordRef));
+  const globalError = issues.some((issue) => issue.severity === 'error' && issue.recordRef === null);
+  const blockedRecords = globalError ? report.totalRecords : blockedRefs.size;
+  const validRecords = globalError ? 0 : Math.max(0, report.totalRecords - blockedRecords);
+  return { ...report, validRecords, applicableRecords: Math.max(0, validRecords - alreadyImportedRecords), blockedRecords,
+    alreadyImportedRecords, warnings: issues.filter((issue) => issue.severity === 'warning').length,
+    targetCheck: 'completed', result: issues.some((issue) => issue.severity === 'error') ? 'blocked' : 'ready_for_review',
+    issueCounts, issues };
 }

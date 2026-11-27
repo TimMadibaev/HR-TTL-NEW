@@ -32,7 +32,8 @@ function mapping(targetPositionId = firstPosition()): string {
 
 test('dry run accepts a fully mapped synthetic record without exposing identity fields', () => {
   const report = buildLegacyImportDryRun(input([baseRecord]), mapping(), '2026-11-27T03:00:00.000Z');
-  assert.equal(report.result, 'ready_for_review');
+  assert.equal(report.result, 'ready_for_target_check');
+  assert.equal(report.targetCheck, 'not_run');
   assert.equal(report.totalRecords, 1);
   assert.equal(report.validRecords, 1);
   assert.equal(report.mappedRecords, 1);
