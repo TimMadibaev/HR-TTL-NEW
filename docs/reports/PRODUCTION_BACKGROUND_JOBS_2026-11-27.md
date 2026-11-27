@@ -3,9 +3,11 @@
 ## Объём
 
 На production-контуре `hr.madibaev.online` включены фоновые задачи API и
-отдельный worker. Использован уже принятый production-образ commit
-`a138d0e3f494ad14ab3371bb651e3d7e94d03ef5`; прикладной код и схема БД не
-изменялись.
+отдельный worker. Первичное включение выполнено на production-образе commit
+`a138d0e3f494ad14ab3371bb651e3d7e94d03ef5`; после восстановления Docker
+штатный deploy успешно перевёл контур на commit
+`cac1788825cd4ee73403c4ee816e8d18b8731d00`. Прикладной код и схема БД в этих
+двух эксплуатационных изменениях не менялись.
 
 ## Применение настройки
 
@@ -21,7 +23,7 @@
 
 | Проверка | Результат |
 |---|---|
-| Production-контейнеры | PostgreSQL, Redis, ClamAV, API, worker и web — `healthy` |
+| Production-контейнеры | PostgreSQL, Redis, ClamAV, API, worker и web — `healthy` до и после deploy |
 | Публичный login | HTTP 200 |
 | Публичный health endpoint | HTTP 200, `status=ok` |
 | Worker heartbeat | `ready`, возраст 1 с |
@@ -46,8 +48,31 @@ ClamAV автоматически восстановился и вернулся
 до 1,6 GiB, новых OOM-событий не возникло, а все production-контейнеры и
 публичные проверки оставались healthy/HTTP 200.
 
-Повторный deploy не завершился из-за отдельного сбоя Docker 29.9.3/BuildKit:
-`session healthcheck failed fatally: only one connection allowed`. Зависшая
-сборка отменена без изменения работающего release. Перед следующим полным
-deploy нужен контролируемый restart Docker daemon и повторная проверка всех
-контейнеров VPS2.
+Повторный deploy сначала не завершился из-за отдельного сбоя Docker
+29.9.3/BuildKit: `session healthcheck failed fatally: only one connection
+allowed`. Зависшая сборка была отменена без изменения работающего release.
+
+## Восстановление Docker и итоговый deploy
+
+- 27.11.2026 выполнен контролируемый restart только Docker daemon; VPS2 не
+  перезагружался.
+- После restart: Docker `active`, 39 контейнеров запущены, `unhealthy=0`,
+  `starting=0`; все контейнеры Coolify, HR и почтового контура восстановились.
+- Swap активен, после restart использовалось около 16 MiB; новых OOM-событий
+  не зарегистрировано.
+- Зависшие процессы Buildx исчезли; новые ошибки `only one connection allowed`
+  и `session healthcheck failed fatally` не появились.
+- Deployment `j8ke1626dkax5gggnugtb4tj` commit
+  `cac1788825cd4ee73403c4ee816e8d18b8731d00` завершился со статусом
+  `finished`.
+- Coolify сообщает `running:healthy`; production-переменная
+  `TTL_HR_BACKGROUND_JOBS_ENABLED=true` сохранена.
+- После deploy публичные `/login` и `/api/v1/health` вернули HTTP 200;
+  health-ответ — `status=ok`.
+- Финальный runtime gate подтвердил 39 запущенных контейнеров,
+  `unhealthy=0`, `starting=0`; все шесть HR-контейнеров имеют статус `healthy`.
+- В runtime API и worker установлено
+  `TTL_HR_BACKGROUND_JOBS_ENABLED=true`.
+- Монтирования `/run/secrets/*` в API доступны только для чтения, а
+  `/data/documents` остаётся доступным для записи; предупреждения Docker
+  Compose на этапе создания не повлияли на фактические secret mounts.
