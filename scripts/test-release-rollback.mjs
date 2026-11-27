@@ -10,10 +10,11 @@ const checkout=mkdtempSync(resolve(artifactsRoot,'checkout-'));
 if(!checkout.startsWith(`${artifactsRoot}${sep}`))throw new Error('Unsafe temporary checkout path');
 const composeFile=resolve(root,'infra/compose/rollback-drill.yml');
 const project='ttl-hr-rollback-drill';
-const rollbackRef=process.env.TTL_HR_ROLLBACK_REF??'d9d7cb7';
-if(!/^[0-9a-f]{7,40}$/.test(rollbackRef))throw new Error('TTL_HR_ROLLBACK_REF must be a Git commit hash');
+const configuredRollbackRef=process.env.TTL_HR_ROLLBACK_REF;
+if(configuredRollbackRef!==undefined&&!/^[0-9a-f]{40}$/.test(configuredRollbackRef))
+  throw new Error('TTL_HR_ROLLBACK_REF must be a full Git commit hash');
 const startedAt=Date.now();
-const report={status:'running',startedAt:new Date(startedAt).toISOString(),rollbackRef};
+const report={status:'running',startedAt:new Date(startedAt).toISOString()};
 let candidateImage='';let previousImage='';let composeImage='ttl-hr-app:rollback-placeholder';
 
 function run(command,args,{cwd=root,allowFailure=false,quiet=false,env={}}={}){
@@ -54,7 +55,10 @@ async function waitForService(service,attempts=90){
 const cleanup=['--profile','tools','down','--volumes','--remove-orphans'];
 try{
   const candidateRef=run('git',['rev-parse','HEAD'],{quiet:true}).stdout;
-  const previousRef=run('git',['rev-parse',rollbackRef],{quiet:true}).stdout;
+  const previousRef=configuredRollbackRef??run('git',['rev-parse','HEAD^'],{quiet:true}).stdout;
+  if(!/^[0-9a-f]{40}$/.test(candidateRef)||!/^[0-9a-f]{40}$/.test(previousRef))
+    throw new Error('Candidate and rollback refs must resolve to full Git commit hashes');
+  if(candidateRef===previousRef)throw new Error('Rollback ref must differ from the candidate ref');
   candidateImage=`ttl-hr-app:rollback-${candidateRef.slice(0,12)}`;
   previousImage=`ttl-hr-app:rollback-${previousRef.slice(0,12)}`;
   report.candidateRef=candidateRef;report.previousRef=previousRef;
@@ -73,9 +77,15 @@ try{
   compose(['up','--detach','postgres','redis','api','worker','web']);
   await waitForUrl('http://127.0.0.1:53100/login',[200]);
   await waitForService('worker');
-  const candidateRouteStatus=await waitForUrl('http://127.0.0.1:53100/api/v1/break-glass',[401]);
+  const candidateHealthStatus=await waitForUrl('http://127.0.0.1:53100/api/v1/health',[200]);
+  const candidateApplyScript=compose(['exec','-T','api','test','-f','/app/apps/api/dist/scripts/legacy-import-apply.js'],
+    {quiet:true}).status===0;
+  if(!candidateApplyScript)throw new Error('Candidate legacy import application script is missing');
   sql("CREATE TABLE rollback_probe(id text PRIMARY KEY,created_at timestamptz NOT NULL DEFAULT now()); INSERT INTO rollback_probe(id) VALUES ('must-survive-release-rollback');");
   const migrationBefore=sql("SELECT max(version) FROM schema_migrations");
+  if(migrationBefore!=='036')throw new Error(`Candidate did not apply expected migration 036 (found ${migrationBefore})`);
+  const migrationColumnsBefore=sql("SELECT string_agg(column_name,',' ORDER BY column_name) FROM information_schema.columns WHERE table_name='legacy_import_runs' AND column_name IN ('failed_at','failure_reason','restore_point_reference')");
+  if(migrationColumnsBefore!=='failed_at,failure_reason,restore_point_reference')throw new Error('Migration 036 columns are incomplete');
   const documentHashBefore=compose(['--profile','tools','run','--rm','volume-tools','-ec','sha256sum /documents/rollback-proof.txt'],{quiet:true}).stdout.split(/\s+/)[0];
 
   const rollbackStarted=Date.now();
@@ -84,18 +94,21 @@ try{
   compose(['up','--detach','--no-deps','api','worker','web']);
   await waitForUrl('http://127.0.0.1:53100/login',[200]);
   await waitForService('worker');
-  const previousRouteStatus=await waitForUrl('http://127.0.0.1:53100/api/v1/break-glass',[404]);
+  const previousHealthStatus=await waitForUrl('http://127.0.0.1:53100/api/v1/health',[200]);
   const rollbackRtoSeconds=(Date.now()-rollbackStarted)/1000;
   const markerAfter=sql("SELECT id FROM rollback_probe");
   const migrationAfter=sql("SELECT max(version) FROM schema_migrations");
+  const migrationColumnsAfter=sql("SELECT string_agg(column_name,',' ORDER BY column_name) FROM information_schema.columns WHERE table_name='legacy_import_runs' AND column_name IN ('failed_at','failure_reason','restore_point_reference')");
   const documentHashAfter=compose(['--profile','tools','run','--rm','volume-tools','-ec','sha256sum /documents/rollback-proof.txt'],{quiet:true}).stdout.split(/\s+/)[0];
   if(markerAfter!=='must-survive-release-rollback')throw new Error('Database marker was lost during release rollback');
-  if(migrationBefore!=='032'||migrationAfter!=='032')throw new Error(`Unexpected migration state ${migrationBefore}/${migrationAfter}`);
+  if(migrationBefore!=='036'||migrationAfter!=='036')throw new Error(`Unexpected migration state ${migrationBefore}/${migrationAfter}`);
+  if(migrationColumnsAfter!==migrationColumnsBefore)throw new Error('Migration 036 schema changed during rollback');
   if(documentHashBefore!==documentHashAfter)throw new Error('Document changed during release rollback');
 
   report.status='passed';report.completedAt=new Date().toISOString();report.totalDurationSeconds=(Date.now()-startedAt)/1000;
-  report.result={candidateImage,previousImage,candidateRouteStatus,previousRouteStatus,rollbackRtoSeconds,
-    markerAfter,migrationBefore,migrationAfter,documentSha256:documentHashAfter,apiHealthy:true,workerHealthy:true,webHealthy:true};
+  report.result={candidateImage,previousImage,candidateHealthStatus,previousHealthStatus,candidateApplyScript,
+    rollbackRtoSeconds,markerAfter,migrationBefore,migrationAfter,migrationColumns:migrationColumnsAfter,
+    documentSha256:documentHashAfter,apiHealthy:true,workerHealthy:true,webHealthy:true};
   console.log(`Release rollback drill passed in ${rollbackRtoSeconds.toFixed(3)}s; database migration ${migrationAfter} and document ${documentHashAfter.slice(0,12)}… were preserved.`);
 }catch(error){
   report.status='failed';report.completedAt=new Date().toISOString();report.totalDurationSeconds=(Date.now()-startedAt)/1000;
