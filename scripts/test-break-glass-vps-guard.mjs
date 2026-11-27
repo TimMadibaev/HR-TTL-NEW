@@ -43,6 +43,7 @@ until=$(date -u -d '+15 minutes' +%Y-%m-%dT%H:%M:%SZ)
 sh -n /repo/infra/scripts/activate-break-glass-vps.sh
 sh -n /repo/infra/scripts/expire-break-glass-vps.sh
 sh -n /repo/infra/scripts/install-break-glass-vps-guard.sh
+sh -n /repo/infra/scripts/uninstall-break-glass-vps-guard.sh
 sh /repo/infra/scripts/activate-break-glass-vps.sh "$request" ttlbg-ops "$until"
 test -f "$work/state/$request.env"
 test -f "$work/units/ttl-hr-break-glass-expire-$request.timer"
@@ -62,6 +63,28 @@ sh /repo/infra/scripts/expire-break-glass-vps.sh "$request"
 test ! -e "$work/units/ttl-hr-break-glass-expire-$request.timer"
 grep -F 'usermod -L -s /usr/sbin/nologin ttlbg-ops' "$log"
 grep -F 'DISABLED_AT=' "$work/state/$request.env"
+rm -f "$work/state/$request.env"
+install_root=/tmp/install-test
+mkdir -p "$install_root/bin"
+cat >"$install_root/bin/systemctl" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+chmod +x "$install_root/bin/systemctl"
+PATH="$install_root/bin:$PATH" sh /repo/infra/scripts/install-break-glass-vps-guard.sh
+test -x /usr/local/sbin/ttl-hr-break-glass-activate
+test -x /usr/local/sbin/ttl-hr-break-glass-expire
+test -f /etc/systemd/system/ttl-hr-break-glass-expire@.service
+touch /etc/systemd/system/ttl-hr-break-glass-expire-123e4567-e89b-42d3-a456-426614174000.timer
+if PATH="$install_root/bin:$PATH" sh /repo/infra/scripts/uninstall-break-glass-vps-guard.sh 2>/dev/null; then exit 95; fi
+rm -f /etc/systemd/system/ttl-hr-break-glass-expire-123e4567-e89b-42d3-a456-426614174000.timer
+touch /var/lib/ttl-hr-break-glass/123e4567-e89b-42d3-a456-426614174000.env
+if PATH="$install_root/bin:$PATH" sh /repo/infra/scripts/uninstall-break-glass-vps-guard.sh 2>/dev/null; then exit 96; fi
+rm -f /var/lib/ttl-hr-break-glass/123e4567-e89b-42d3-a456-426614174000.env
+PATH="$install_root/bin:$PATH" sh /repo/infra/scripts/uninstall-break-glass-vps-guard.sh
+test ! -e /usr/local/sbin/ttl-hr-break-glass-activate
+test ! -e /usr/local/sbin/ttl-hr-break-glass-expire
+test ! -e /etc/systemd/system/ttl-hr-break-glass-expire@.service
 echo BREAK_GLASS_VPS_GUARD_OK`;
 
 const output=execFileSync('docker',['run','--rm','-v',`${mount}:/repo:ro`,'debian:bookworm-slim','sh','-c',script],{
