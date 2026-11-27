@@ -1,0 +1,250 @@
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import type { OrganizationNode } from '@ttl-hr/contracts';
+import { approvedStructure } from '../organization/approved-structure';
+
+const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const date = z.string().regex(datePattern, 'expected YYYY-MM-DD').refine((value) => {
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
+}, 'invalid calendar date');
+
+const optionalText = (max: number) => z.string().trim().min(1).max(max).optional();
+
+export const legacyStaffRecordSchema = z.object({
+  sourceKey: z.string().trim().min(1).max(128),
+  lastName: z.string().trim().min(1).max(100),
+  firstName: z.string().trim().min(1).max(100),
+  middleName: optionalText(100),
+  lastNameTg: optionalText(100),
+  firstNameTg: optionalText(100),
+  middleNameTg: optionalText(100),
+  birthDate: date,
+  hireDate: date,
+  inn: optionalText(64),
+  passportSeries: optionalText(32),
+  passportNumber: optionalText(64),
+  sourceDepartmentKey: z.string().trim().min(1).max(128),
+  sourceDepartmentName: z.string().trim().min(1).max(255),
+  sourcePositionName: z.string().trim().min(1).max(255),
+  fte: z.number().positive().max(1).multipleOf(0.01).default(1),
+  status: z.enum(['active', 'on_leave', 'suspended', 'terminated']),
+  terminationDate: date.optional(),
+}).strict().superRefine((record, context) => {
+  if (Boolean(record.passportSeries) !== Boolean(record.passportNumber)) {
+    context.addIssue({ code: 'custom', path: ['passportSeries'], message: 'passport series and number must be supplied together' });
+  }
+  if (record.birthDate >= record.hireDate) {
+    context.addIssue({ code: 'custom', path: ['hireDate'], message: 'hire date must be after birth date' });
+  }
+  if (record.status === 'terminated' && !record.terminationDate) {
+    context.addIssue({ code: 'custom', path: ['terminationDate'], message: 'termination date is required for terminated staff' });
+  }
+  if (record.status !== 'terminated' && record.terminationDate) {
+    context.addIssue({ code: 'custom', path: ['terminationDate'], message: 'termination date is allowed only for terminated staff' });
+  }
+  if (record.terminationDate && record.terminationDate < record.hireDate) {
+    context.addIssue({ code: 'custom', path: ['terminationDate'], message: 'termination date cannot precede hire date' });
+  }
+});
+
+export const legacyStaffExportSchema = z.object({
+  formatVersion: z.literal('ttl-legacy-staff-v1'),
+  sourceSystem: z.string().trim().min(2).max(64).regex(/^[a-z0-9][a-z0-9._-]+$/),
+  exportedAt: z.iso.datetime({ offset: true }),
+  records: z.array(legacyStaffRecordSchema).max(100_000),
+}).strict();
+
+export const legacyPositionMappingSchema = z.object({
+  formatVersion: z.literal('ttl-legacy-position-map-v1'),
+  sourceSystem: z.string().trim().min(2).max(64),
+  mappings: z.array(z.object({
+    sourceDepartmentKey: z.string().trim().min(1).max(128),
+    sourcePositionName: z.string().trim().min(1).max(255),
+    targetPositionId: z.string().trim().min(1).max(255),
+  }).strict()).max(20_000),
+}).strict();
+
+type LegacyStaffExport = z.infer<typeof legacyStaffExportSchema>;
+type LegacyPositionMapping = z.infer<typeof legacyPositionMappingSchema>;
+type LegacyStaffRecord = z.infer<typeof legacyStaffRecordSchema>;
+
+export type LegacyImportIssue = {
+  recordRef: string | null;
+  severity: 'error' | 'warning';
+  code: string;
+  path: string;
+  message: string;
+};
+
+export type LegacyImportDryRunReport = {
+  reportVersion: 'ttl-legacy-import-report-v1';
+  generatedAt: string;
+  inputSha256: string;
+  mappingSha256: string;
+  sourceSystem: string | null;
+  totalRecords: number;
+  validRecords: number;
+  mappedRecords: number;
+  blockedRecords: number;
+  warnings: number;
+  result: 'ready_for_review' | 'blocked';
+  issueCounts: Record<string, number>;
+  issues: LegacyImportIssue[];
+};
+
+function normalized(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru');
+}
+
+function mappingKey(department: string, position: string): string {
+  return `${normalized(department)}\u0000${normalized(position)}`;
+}
+
+function recordRef(sourceSystem: string, sourceKey: string, index: number): string {
+  return createHash('sha256').update(`${sourceSystem}\u0000${sourceKey}\u0000${index}`, 'utf8').digest('hex').slice(0, 16);
+}
+
+function identityKey(record: LegacyStaffRecord): string {
+  return normalized([record.lastName, record.firstName, record.middleName ?? '', record.birthDate].join('|'));
+}
+
+function flattenPositions(nodes: OrganizationNode[] = approvedStructure.roots, result = new Set<string>()): Set<string> {
+  for (const node of nodes) {
+    if (node.kind === 'position') result.add(node.id);
+    flattenPositions(node.children, result);
+  }
+  return result;
+}
+
+function issueCode(path: (string | number | symbol)[], prefix: string): string {
+  const field = path.map(String).filter((part) => !/^\d+$/.test(part)).at(-1);
+  return `${prefix}_${(field ?? 'payload').replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase()}`;
+}
+
+function fingerprint(raw: string): string {
+  return createHash('sha256').update(raw, 'utf8').digest('hex');
+}
+
+export function buildLegacyImportDryRun(inputRaw: string, mappingRaw: string, generatedAt = new Date().toISOString()): LegacyImportDryRunReport {
+  const issues: LegacyImportIssue[] = [];
+  let inputJson: unknown;
+  let mappingJson: unknown;
+  try { inputJson = JSON.parse(inputRaw) as unknown; }
+  catch { issues.push({ recordRef: null, severity: 'error', code: 'INPUT_JSON', path: '$', message: 'input is not valid JSON' }); }
+  try { mappingJson = JSON.parse(mappingRaw) as unknown; }
+  catch { issues.push({ recordRef: null, severity: 'error', code: 'MAPPING_JSON', path: '$', message: 'mapping is not valid JSON' }); }
+
+  const input = legacyStaffExportSchema.safeParse(inputJson);
+  const mapping = legacyPositionMappingSchema.safeParse(mappingJson);
+  if (!input.success) {
+    for (const problem of input.error.issues) issues.push({
+      recordRef: null, severity: 'error', code: issueCode(problem.path, 'INPUT'),
+      path: problem.path.length ? `$.${problem.path.join('.')}` : '$', message: problem.message,
+    });
+  }
+  if (!mapping.success) {
+    for (const problem of mapping.error.issues) issues.push({
+      recordRef: null, severity: 'error', code: issueCode(problem.path, 'MAPPING'),
+      path: problem.path.length ? `$.${problem.path.join('.')}` : '$', message: problem.message,
+    });
+  }
+
+  if (!input.success || !mapping.success) return finishReport(inputRaw, mappingRaw, null, 0, 0, 0, issues, generatedAt);
+  return validateParsed(input.data, mapping.data, inputRaw, mappingRaw, issues, generatedAt);
+}
+
+function validateParsed(input: LegacyStaffExport, mapping: LegacyPositionMapping, inputRaw: string, mappingRaw: string,
+  issues: LegacyImportIssue[], generatedAt: string): LegacyImportDryRunReport {
+  if (input.sourceSystem !== mapping.sourceSystem) {
+    issues.push({ recordRef: null, severity: 'error', code: 'SOURCE_SYSTEM_MISMATCH', path: '$.sourceSystem',
+      message: 'input and mapping source systems differ' });
+  }
+  const positions = flattenPositions();
+  const mappings = new Map<string, string>();
+  for (const entry of mapping.mappings) {
+    const key = mappingKey(entry.sourceDepartmentKey, entry.sourcePositionName);
+    if (mappings.has(key)) issues.push({ recordRef: null, severity: 'error', code: 'DUPLICATE_MAPPING', path: '$.mappings',
+      message: 'mapping contains a duplicate department and position pair' });
+    mappings.set(key, entry.targetPositionId);
+    if (!positions.has(entry.targetPositionId)) issues.push({ recordRef: null, severity: 'error', code: 'UNKNOWN_TARGET_POSITION',
+      path: '$.mappings', message: 'mapping refers to a target position outside the approved structure' });
+  }
+
+  const sourceKeys = new Map<string, { index: number; ref: string }>();
+  const innKeys = new Map<string, { index: number; ref: string }>();
+  const passportKeys = new Map<string, { index: number; ref: string }>();
+  const nameBirthKeys = new Map<string, string>();
+  const blocked = new Set<string>();
+  let mappedRecords = 0;
+  const add = (record: LegacyStaffRecord, index: number, severity: 'error' | 'warning', code: string, path: string, message: string) => {
+    const ref = recordRef(input.sourceSystem, record.sourceKey, index);
+    issues.push({ recordRef: ref, severity, code, path, message });
+    if (severity === 'error') blocked.add(ref);
+  };
+  const addPrevious = (entry: { index: number; ref: string }, code: string, path: string, message: string) => {
+    if (!issues.some((issue) => issue.recordRef === entry.ref && issue.code === code)) {
+      issues.push({ recordRef: entry.ref, severity: 'error', code, path, message });
+    }
+    blocked.add(entry.ref);
+  };
+
+  for (const [index, record] of input.records.entries()) {
+    const ref = recordRef(input.sourceSystem, record.sourceKey, index);
+    const existingSource = sourceKeys.get(record.sourceKey);
+    if (existingSource) {
+      add(record, index, 'error', 'DUPLICATE_SOURCE_KEY', `$.records.${index}.sourceKey`, 'source key is repeated in the export');
+      addPrevious(existingSource, 'DUPLICATE_SOURCE_KEY', `$.records.${existingSource.index}.sourceKey`,
+        'source key is repeated in the export');
+    } else sourceKeys.set(record.sourceKey, { index, ref });
+
+    const target = mappings.get(mappingKey(record.sourceDepartmentKey, record.sourcePositionName));
+    if (!target) add(record, index, 'error', 'POSITION_NOT_MAPPED', `$.records.${index}.sourcePositionName`,
+      'legacy department and position pair has no approved target mapping');
+    else if (positions.has(target)) mappedRecords += 1;
+
+    const inn = record.inn ? normalized(record.inn) : null;
+    if (inn) {
+      const previous = innKeys.get(inn);
+      if (previous && previous.ref !== ref) {
+        add(record, index, 'error', 'DUPLICATE_INN_IN_EXPORT', `$.records.${index}.inn`, 'INN is repeated in another export record');
+        addPrevious(previous, 'DUPLICATE_INN_IN_EXPORT', `$.records.${previous.index}.inn`,
+          'INN is repeated in another export record');
+      } else innKeys.set(inn, { index, ref });
+    }
+    const passport = record.passportSeries && record.passportNumber
+      ? `${normalized(record.passportSeries)}:${normalized(record.passportNumber)}` : null;
+    if (passport) {
+      const previous = passportKeys.get(passport);
+      if (previous && previous.ref !== ref) {
+        add(record, index, 'error', 'DUPLICATE_PASSPORT_IN_EXPORT', `$.records.${index}.passportNumber`,
+          'passport is repeated in another export record');
+        addPrevious(previous, 'DUPLICATE_PASSPORT_IN_EXPORT', `$.records.${previous.index}.passportNumber`,
+          'passport is repeated in another export record');
+      } else passportKeys.set(passport, { index, ref });
+    }
+    const nameBirth = identityKey(record);
+    const previousName = nameBirthKeys.get(nameBirth);
+    if (previousName && previousName !== ref) add(record, index, 'warning', 'NAME_BIRTH_MATCH_IN_EXPORT', `$.records.${index}`,
+      'another export record has the same name and birth date');
+    else nameBirthKeys.set(nameBirth, ref);
+  }
+  return finishReport(inputRaw, mappingRaw, input.sourceSystem, input.records.length,
+    input.records.length - blocked.size, mappedRecords, issues, generatedAt);
+}
+
+function finishReport(inputRaw: string, mappingRaw: string, sourceSystem: string | null, totalRecords: number,
+  validRecords: number, mappedRecords: number, issues: LegacyImportIssue[], generatedAt: string): LegacyImportDryRunReport {
+  const issueCounts: Record<string, number> = {};
+  for (const issue of issues) issueCounts[issue.code] = (issueCounts[issue.code] ?? 0) + 1;
+  const blockedRefs = new Set(issues.filter((issue) => issue.severity === 'error' && issue.recordRef).map((issue) => issue.recordRef));
+  const globalError = issues.some((issue) => issue.severity === 'error' && issue.recordRef === null);
+  const blockedRecords = globalError ? totalRecords : blockedRefs.size;
+  return {
+    reportVersion: 'ttl-legacy-import-report-v1', generatedAt,
+    inputSha256: fingerprint(inputRaw), mappingSha256: fingerprint(mappingRaw), sourceSystem,
+    totalRecords, validRecords: globalError ? 0 : Math.max(0, validRecords), mappedRecords: globalError ? 0 : mappedRecords,
+    blockedRecords, warnings: issues.filter((issue) => issue.severity === 'warning').length,
+    result: issues.some((issue) => issue.severity === 'error') ? 'blocked' : 'ready_for_review', issueCounts, issues,
+  };
+}
