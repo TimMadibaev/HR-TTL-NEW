@@ -21,6 +21,37 @@ Offline-проверка возвращает `ready_for_target_check`; толь
 
 ## Dry-run
 
+### Подготовка выгрузки старого ID-card API
+
+Если исходные данные получены из `id_card_api.php`, сначала нормализовать даты и
+отделить записи с обязательными пропусками. Файлы с ФИО создаются только вне
+репозитория, в защищённом каталоге:
+
+```powershell
+node scripts/prepare-legacy-id-card-export.mjs `
+  --input C:\secure\legacy-id-card-api.json `
+  --output C:\secure\legacy-staff-ready.json `
+  --review C:\secure\legacy-source-review.json
+```
+
+`legacy-source-review.json` не содержит ФИО и идентификаторов сотрудников. В нём
+есть только агрегированные причины блокировки и пары «подразделение + должность».
+Сформировать mapping разрешено только по точному совпадению названия с уже
+утверждённой структурой:
+
+```powershell
+pnpm --filter @ttl-hr/contracts build
+node scripts/build-legacy-position-map.mjs `
+  --review C:\secure\legacy-source-review.json `
+  --output C:\secure\legacy-position-map-exact.json `
+  --unresolved C:\secure\legacy-position-unresolved.json
+```
+
+Неразрешённые пары не сопоставляются автоматически по похожему тексту. Их должен
+утвердить владелец структуры. Записи без даты рождения или даты приёма, а также
+уволенные без даты увольнения, не попадают в готовый пакет и остаются в отчёте
+для уточнения — вымышленные даты запрещены.
+
 1. Экспортировать согласованную выборку в защищённом контуре.
 2. Составить mapping на основании актуальной утверждённой структуры.
 3. Запустить:
