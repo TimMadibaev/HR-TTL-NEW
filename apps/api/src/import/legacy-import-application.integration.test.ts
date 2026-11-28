@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { legacyImportReportSummarySchema } from '@ttl-hr/contracts';
 import { Pool } from 'pg';
@@ -25,6 +28,8 @@ test('approved legacy import applies atomically with encrypted identity and an a
   }
   const pool = new Pool({ connectionString: config.databaseUrl });
   const client = await pool.connect();
+  const privateRoot=await mkdtemp(join(tmpdir(),'ttl-legacy-import-private-'));
+  const photoRoot=await mkdtemp(join(tmpdir(),'ttl-legacy-import-photos-'));
   await client.query('BEGIN');
   try {
     const runId = randomUUID(); const hrId = randomUUID(); const directorId = randomUUID();
@@ -34,11 +39,14 @@ test('approved legacy import applies atomically with encrypted identity and an a
         VALUES ($1,$2,$3,$4,'test','test')`, [id, `${role}-${suffix}@example.invalid`, role, role]);
     }
     const sourceSystem = `legacy-${suffix}`;
+    const photo=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
+    const photoName=`${suffix}.png`;await writeFile(join(photoRoot,photoName),photo);
     const inputRaw = JSON.stringify({ formatVersion: 'ttl-legacy-staff-v1', sourceSystem,
       exportedAt: '2026-11-27T08:00:00+05:00', records: [{ sourceKey: `SRC-${suffix}`, lastName: `Импорт-${suffix}`,
         firstName: 'Синтетический', birthDate: '1990-01-01', hireDate: '2020-01-10', inn,
         sourceDepartmentKey: 'SYN-DEPT', sourceDepartmentName: 'Тестовый отдел',
-        sourcePositionName: 'Тестовая должность', fte: 1, status: 'active', secondaryAssignments: [{
+        sourcePositionName: 'Тестовая должность', fte: 1, status: 'active', photo:{fileName:photoName,
+          mime:'image/png',byteSize:photo.length,sha256:createHash('sha256').update(photo).digest('hex')}, secondaryAssignments: [{
           sourceDepartmentKey: 'SYN-SECONDARY', sourceDepartmentName: 'Второй отдел',
           sourcePositionName: 'Совмещаемая должность', fte: 0.5, effectiveFrom: '2021-01-01',
         }] }] });
@@ -58,8 +66,10 @@ test('approved legacy import applies atomically with encrypted identity and an a
     [runId, sourceSystem, report.inputSha256, report.mappingSha256, report.reportSha256, summary, hrId, directorId]);
 
     const result = await applyApprovedLegacyImport(client, { runId, inputRaw, mappingRaw,
-      reportRaw: JSON.stringify(report), restorePointReference: `local-test-${suffix}`, piiKey: config.piiKey });
-    assert.deepEqual(result, { appliedRecords: 1, skippedRecords: 0 });
+      reportRaw: JSON.stringify(report), restorePointReference: `local-test-${suffix}`, piiKey: config.piiKey,
+      photoRoot,privateDocumentRoot:privateRoot });
+    assert.equal(result.appliedRecords,1);assert.equal(result.skippedRecords,0);assert.equal(result.stagedPhotos,1);
+    assert.equal(result.stagedPhotoPaths.length,1);assert.equal((await stat(result.stagedPhotoPaths[0]!)).size,photo.length);
     const run = await client.query<{status:string;restore_point_reference:string;applied_at:Date|null}>(
       'SELECT status,restore_point_reference,applied_at FROM legacy_import_runs WHERE id=$1', [runId]);
     assert.equal(run.rows[0]!.status, 'applied'); assert.ok(run.rows[0]!.applied_at);
@@ -71,6 +81,9 @@ test('approved legacy import applies atomically with encrypted identity and an a
     const appointments = await client.query<{kind:string;fte:string}>(
       'SELECT kind,fte::text FROM appointments WHERE employee_id=$1 ORDER BY kind', [employee.rows[0]!.id]);
     assert.deepEqual(appointments.rows, [{ kind: 'primary', fte: '1.00' }, { kind: 'secondary', fte: '0.50' }]);
+    const importedPhoto=await client.query<{status:string;sha256:string}>(`SELECT status,sha256 FROM employee_documents
+      WHERE employee_id=$1 AND document_type='photo'`,[employee.rows[0]!.id]);
+    assert.deepEqual(importedPhoto.rows,[{status:'pending',sha256:createHash('sha256').update(photo).digest('hex')}]);
     const audit = await client.query<{event_type:string}>('SELECT event_type FROM legacy_import_audit_events WHERE run_id=$1 ORDER BY id',[runId]);
     assert.deepEqual(audit.rows.map((row) => row.event_type), ['application_started','applied']);
     await assert.rejects(applyApprovedLegacyImport(client, { runId, inputRaw, mappingRaw,
@@ -78,5 +91,6 @@ test('approved legacy import applies atomically with encrypted identity and an a
     /must be approved/);
   } finally {
     await client.query('ROLLBACK'); client.release(); await pool.end();
+    await Promise.all([rm(privateRoot,{recursive:true,force:true}),rm(photoRoot,{recursive:true,force:true})]);
   }
 });

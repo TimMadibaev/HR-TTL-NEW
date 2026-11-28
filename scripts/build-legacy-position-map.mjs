@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { approvedStructure } from '../packages/contracts/dist/approved-structure.js';
+import { initialPositionCatalog } from '../packages/contracts/dist/initial-position-catalog.js';
 
 function option(name) {
   const index = process.argv.indexOf(name);
@@ -36,6 +37,13 @@ if (review.reportVersion !== 'ttl-legacy-source-review-v1' || !Array.isArray(rev
 const mappings = [];
 const unresolved = [];
 for (const pair of review.positionPairs) {
+  const approved = initialPositionCatalog.find((entry) => entry.sourceDepartmentKey === pair.sourceDepartmentKey
+    && entry.sourcePositionName === pair.sourcePositionName);
+  if (approved) {
+    mappings.push({ sourceDepartmentKey: pair.sourceDepartmentKey, sourcePositionName: pair.sourcePositionName,
+      targetPositionId: approved.targetPositionId });
+    continue;
+  }
   const candidates = positionsByName.get(normalized(pair.sourcePositionName)) ?? [];
   if (candidates.length === 1) {
     mappings.push({

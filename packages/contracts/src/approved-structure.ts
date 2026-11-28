@@ -1,13 +1,22 @@
 import { organizationTreeSchema, type OrganizationNode, type OrganizationTree } from './index';
+import { initialPositionCatalog } from './initial-position-catalog';
 
 const position = (id: string, name: string, children: OrganizationNode[] = []): OrganizationNode =>
   ({ id, name, kind: 'position', status: 'active', effectiveStatus: 'active', children });
 const unit = (id: string, name: string, children: OrganizationNode[] = []): OrganizationNode =>
   ({ id, name, kind: 'unit', status: 'active', effectiveStatus: 'active', children });
 
+function attachInitialPositions(nodes: OrganizationNode[]): OrganizationNode[] {
+  return nodes.map((node) => ({ ...node, children: [
+    ...attachInitialPositions(node.children),
+    ...initialPositionCatalog.filter((entry) => entry.targetParentId === node.id)
+      .map((entry) => position(entry.targetPositionId, entry.targetPositionName)),
+  ] }));
+}
+
 // Approved PDF snapshot, 19.05.2026. These are structure labels, not employee records.
 export const approvedStructure: OrganizationTree = organizationTreeSchema.parse({
-  snapshotVersion: '2026-05-19', source: 'approved-company-structure', roots: [
+  snapshotVersion: '2026-05-19', source: 'approved-company-structure', roots: attachInitialPositions([
     position('ceo', 'Генеральный директор', [
       position('first-deputy', 'Первый заместитель генерального директора', [
         unit('regions', 'Регионы', [
@@ -43,5 +52,5 @@ export const approvedStructure: OrganizationTree = organizationTreeSchema.parse(
         unit('admin-household', 'Административно-хозяйственный отдел'), unit('general', 'Общий отдел'),
       ]),
     ]),
-  ],
+  ]),
 });

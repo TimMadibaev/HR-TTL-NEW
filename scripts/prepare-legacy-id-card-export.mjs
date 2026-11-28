@@ -9,6 +9,7 @@ function option(name) {
 const inputPath = option('--input');
 const outputPath = option('--output');
 const reviewPath = option('--review');
+const photosManifestPath = option('--photos-manifest');
 const overwrite = process.argv.includes('--overwrite');
 if (!inputPath || !outputPath || !reviewPath) {
   throw new Error('Usage: node scripts/prepare-legacy-id-card-export.mjs --input <json> --output <json> --review <json> [--overwrite]');
@@ -17,6 +18,18 @@ if (!inputPath || !outputPath || !reviewPath) {
 const source = JSON.parse(await readFile(resolve(inputPath), 'utf8'));
 if (!Array.isArray(source.employees) || source.total !== source.employees.length) {
   throw new Error('Invalid legacy ID-card API export');
+}
+const photos = new Map();
+let photoCounts = {};
+if (photosManifestPath) {
+  const manifest = JSON.parse(await readFile(resolve(photosManifestPath), 'utf8'));
+  if (manifest.formatVersion !== 'ttl-legacy-photo-manifest-v1' || !Array.isArray(manifest.items)) {
+    throw new Error('Invalid legacy photo manifest');
+  }
+  for (const item of manifest.items) {
+    photoCounts[item.status] = (photoCounts[item.status] ?? 0) + 1;
+    if (item.status === 'downloaded') photos.set(String(item.sourceKey), item);
+  }
 }
 
 function isoDate(value) {
@@ -69,6 +82,7 @@ for (const employee of source.employees) {
   if (!birthDate || !hireDate || !position || !department || status === 'fired') continue;
   const sourceKey = clean(employee.public_id) ?? clean(employee.nn);
   if (!sourceKey) continue;
+  const photo = photos.get(sourceKey);
   records.push({
     sourceKey,
     lastName: clean(employee.last_name),
@@ -84,6 +98,7 @@ for (const employee of source.employees) {
     sourcePositionName: position,
     fte: 1,
     secondaryAssignments: [],
+    ...(photo ? { photo: { fileName: photo.fileName, mime: photo.mime, byteSize: photo.byteSize, sha256: photo.sha256 } } : {}),
     status: status === 'absent' ? 'on_leave' : 'active',
   });
 }
@@ -106,6 +121,8 @@ const review = {
   requiresClarification: source.employees.length - records.length,
   issueCounts,
   statusCounts,
+  photoCounts,
+  preparedPhotos: records.filter((record) => record.photo).length,
   positionPairs: [...pairCounts.values()].sort((a, b) => a.sourceDepartmentName.localeCompare(b.sourceDepartmentName, 'ru') || a.sourcePositionName.localeCompare(b.sourcePositionName, 'ru')),
 };
 

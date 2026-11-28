@@ -36,6 +36,29 @@ node scripts/prepare-legacy-id-card-export.mjs `
 
 `legacy-source-review.json` не содержит ФИО и идентификаторов сотрудников. В нём
 есть только агрегированные причины блокировки и пары «подразделение + должность».
+
+Фотографии выгружаются в отдельный закрытый каталог и сверяются по magic bytes,
+размеру и SHA-256. Повторяющиеся заглушки должны получить статус `placeholder`
+после визуальной проверки и не включаются в карточки:
+
+```powershell
+node scripts/fetch-legacy-employee-photos.mjs `
+  --input C:\secure\legacy-id-card-api.json `
+  --output-dir C:\secure\legacy-photos `
+  --manifest C:\secure\legacy-photo-manifest.json
+
+node scripts/prepare-legacy-id-card-export.mjs `
+  --input C:\secure\legacy-id-card-api.json `
+  --photos-manifest C:\secure\legacy-photo-manifest.json `
+  --output C:\secure\legacy-staff-ready.json `
+  --review C:\secure\legacy-source-review.json
+```
+
+Метаданные фотографии входят в подписываемую исходную выгрузку. При применении
+команда повторно проверяет путь, размер, тип и SHA-256, помещает файл в карантин
+закрытого тома и создаёт документ со статусом `pending`. Background worker
+перед использованием проверяет его через ClamAV. Импорт фотографии никогда не
+создаёт согласие на публикацию или печать — его кадровик фиксирует отдельно.
 Сформировать mapping разрешено только по точному совпадению названия с уже
 утверждённой структурой:
 
@@ -123,6 +146,8 @@ append-only цепочку аудита.
 pnpm --filter @ttl-hr/api build
 pnpm --filter @ttl-hr/api import:legacy:apply -- --run 00000000-0000-4000-8000-000000000000 --confirm-run 00000000-0000-4000-8000-000000000000 --input C:\secure\legacy-staff.json --mapping C:\secure\legacy-map.json --report C:\secure\legacy-target-report.json --restore-point pg-before-legacy-20261127T150000
 ```
+
+Если выгрузка содержит `photo`, добавить `--photos-root C:\secure\legacy-photos`.
 
 Команда fail-closed:
 

@@ -1,9 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { legacyImportReportFileSchema, legacyImportReportSummarySchema, type OrganizationNode } from '@ttl-hr/contracts';
 import type { PoolClient } from 'pg';
 import { approvedStructure } from '../organization/approved-structure';
 import { encryptPii, piiLookup } from '../people/pii.crypto';
 import { availableStaffingSlot } from '../staffing/staffing-capacity';
+import { validateUpload } from '../documents/file-validation';
 import {
   buildLegacyImportDryRun,
   createLegacyPositionResolver,
@@ -30,7 +33,12 @@ type RunRow = {
   order_date: string | null;
 };
 
-export type LegacyImportApplicationResult = { appliedRecords: number; skippedRecords: number };
+export type LegacyImportApplicationResult = {
+  appliedRecords: number;
+  skippedRecords: number;
+  stagedPhotos: number;
+  stagedPhotoPaths: string[];
+};
 
 function clean(value: string | undefined): string | null { return value?.trim() || null; }
 function nameKey(record: LegacyStaffRecord): string {
@@ -61,7 +69,7 @@ export function legacyImportFailureMessage(error: unknown): string {
   const safePrefixes = ['Approved import run','Import run must be approved','Restore point reference',
     'Import report fingerprint','Import report content','Input or mapping fingerprint','Source system does not match',
     'Target state changed','Approved mapping is unavailable','Approved staffing capacity is unavailable',
-    'Applied record count mismatch'];
+    'Applied record count mismatch','Legacy photo bundle','Legacy photo file'];
   return safePrefixes.some((prefix) => message.startsWith(prefix)) ? message.slice(0, 1000)
     : 'Import application failed validation; generate and approve a new report';
 }
@@ -73,6 +81,8 @@ export async function applyApprovedLegacyImport(client: PoolClient, input: {
   reportRaw: string;
   restorePointReference: string;
   piiKey: Buffer;
+  photoRoot?: string;
+  privateDocumentRoot?: string;
 }): Promise<LegacyImportApplicationResult> {
   const runResult = await client.query<RunRow>(`SELECT id,status,source_system,input_sha256,mapping_sha256,report_sha256,
     report,created_by,approved_by,approved_at,order_number,order_date::text
@@ -103,6 +113,10 @@ export async function applyApprovedLegacyImport(client: PoolClient, input: {
     throw new Error('Input or mapping fingerprint does not match the approved run');
   }
   const staff = parseLegacyStaffExport(input.inputRaw);
+  const hasPhotos = staff.records.some((record) => Boolean(record.photo));
+  if (hasPhotos && (!input.photoRoot || !input.privateDocumentRoot)) {
+    throw new Error('Legacy photo bundle paths are required for records with photos');
+  }
   const mapping = parseLegacyPositionMapping(input.mappingRaw);
   if (staff.sourceSystem !== run.source_system || mapping.sourceSystem !== run.source_system) {
     throw new Error('Source system does not match the approved run');
@@ -118,7 +132,8 @@ export async function applyApprovedLegacyImport(client: PoolClient, input: {
     [run.id, input.restorePointReference]);
   await client.query(`INSERT INTO legacy_import_audit_events(run_id,actor_id,event_type,details)
     VALUES ($1,$2,'application_started',$3)`, [run.id, run.approved_by,
-    { restorePointReference: input.restorePointReference, applicableRecords: currentReport.applicableRecords }]);
+    { restorePointReference: input.restorePointReference, applicableRecords: currentReport.applicableRecords,
+      photosExpected: staff.records.filter((record)=>Boolean(record.photo)).length }]);
 
   const resolvePosition = createLegacyPositionResolver(mapping);
   const skipped = new Set(currentReport.issues.filter((issue) => issue.code === 'SOURCE_ALREADY_IMPORTED' && issue.recordRef)
@@ -128,7 +143,12 @@ export async function applyApprovedLegacyImport(client: PoolClient, input: {
   const today = (await client.query<{today:string}>(
     "SELECT (now() AT TIME ZONE 'Asia/Dushanbe')::date::text AS today")).rows[0]!.today;
   let appliedRecords = 0;
-  for (const [index, record] of staff.records.entries()) {
+  const stagedPhotoPaths: string[] = [];
+  let stagedPhotos = 0;
+  const photoRoot = input.photoRoot ? await realpath(resolve(input.photoRoot)) : null;
+  const quarantine = input.privateDocumentRoot ? join(resolve(input.privateDocumentRoot),'quarantine') : null;
+  if (hasPhotos && quarantine) await mkdir(quarantine,{recursive:true,mode:0o700});
+  try { for (const [index, record] of staff.records.entries()) {
     const recordRef = legacyRecordRef(staff.sourceSystem, record.sourceKey, index);
     if (skipped.has(recordRef)) continue;
     const employeeId = randomUUID();
@@ -190,7 +210,41 @@ export async function applyApprovedLegacyImport(client: PoolClient, input: {
       (run_id,source_system,source_key_lookup,employee_id,payload_sha256) VALUES ($1,$2,$3,$4,$5)`,
     [run.id, staff.sourceSystem, legacySourceKeyLookup(input.piiKey, staff.sourceSystem, record.sourceKey), employeeId,
       createHash('sha256').update(JSON.stringify(record), 'utf8').digest('hex')]);
+    if (record.photo && photoRoot && quarantine) {
+      const candidate=resolve(photoRoot,record.photo.fileName);
+      const rel=relative(photoRoot,candidate);
+      if (!rel || rel.startsWith('..') || isAbsolute(rel) || basename(candidate)!==record.photo.fileName) {
+        throw new Error(`Legacy photo file path is invalid for record ${recordRef}`);
+      }
+      let content:Buffer;
+      try {
+        const actual=await realpath(candidate);
+        const actualRel=relative(photoRoot,actual);
+        if (!actualRel || actualRel.startsWith('..') || isAbsolute(actualRel)) throw new Error('outside root');
+        content=await readFile(actual);
+      } catch { throw new Error(`Legacy photo file is unavailable for record ${recordRef}`); }
+      if (content.length!==record.photo.byteSize || createHash('sha256').update(content).digest('hex')!==record.photo.sha256) {
+        throw new Error(`Legacy photo file fingerprint does not match for record ${recordRef}`);
+      }
+      const extension=record.photo.mime==='image/png'?'png':'jpg';
+      const originalName=`employee-photo.${extension}`;
+      const detected=validateUpload(originalName,record.photo.mime,content);
+      if (detected!==record.photo.mime) throw new Error(`Legacy photo file type does not match for record ${recordRef}`);
+      const documentId=randomUUID(),storageName=randomUUID(),quarantinePath=join(quarantine,storageName);
+      await writeFile(quarantinePath,content,{flag:'wx',mode:0o600});
+      stagedPhotoPaths.push(quarantinePath);
+      await client.query(`INSERT INTO employee_documents
+        (id,employee_id,document_type,original_name,mime_type,byte_size,sha256,storage_name,status,uploaded_by)
+        VALUES ($1,$2,'photo',$3,$4,$5,$6,$7,'pending',$8)`,[documentId,employeeId,originalName,
+        record.photo.mime,record.photo.byteSize,record.photo.sha256,storageName,run.created_by]);
+      await client.query(`INSERT INTO document_audit_events(document_id,actor_id,event_type)
+        VALUES ($1,$2,'uploaded')`,[documentId,run.created_by]);
+      stagedPhotos+=1;
+    }
     appliedRecords += 1;
+  }} catch(error) {
+    await Promise.all(stagedPhotoPaths.map((path)=>unlink(path).catch(()=>undefined)));
+    throw error;
   }
   if (appliedRecords !== currentReport.applicableRecords) {
     throw new Error(`Applied record count mismatch: expected ${currentReport.applicableRecords}, received ${appliedRecords}`);
@@ -198,8 +252,9 @@ export async function applyApprovedLegacyImport(client: PoolClient, input: {
   await client.query(`UPDATE legacy_import_runs SET status='applied',applied_at=now() WHERE id=$1`, [run.id]);
   await client.query(`INSERT INTO legacy_import_audit_events(run_id,actor_id,event_type,details)
     VALUES ($1,$2,'applied',$3)`, [run.id, run.approved_by,
-    { appliedRecords, skippedRecords: skipped.size, restorePointReference: input.restorePointReference }]);
-  return { appliedRecords, skippedRecords: skipped.size };
+    { appliedRecords, skippedRecords: skipped.size, stagedPhotos,
+      restorePointReference: input.restorePointReference }]);
+  return { appliedRecords, skippedRecords: skipped.size, stagedPhotos, stagedPhotoPaths };
 }
 
 export async function markLegacyImportFailed(client: PoolClient, runId: string, error: unknown): Promise<void> {

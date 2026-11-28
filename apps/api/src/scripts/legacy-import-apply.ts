@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { stderr, stdout } from 'node:process';
 import { Pool } from 'pg';
@@ -22,6 +22,10 @@ async function main(): Promise<void> {
   const mappingPath = resolve(option('--mapping'));
   const reportPath = resolve(option('--report'));
   const restorePointReference = option('--restore-point');
+  const photoRootIndex=process.argv.indexOf('--photos-root');
+  const photoRootValue=photoRootIndex>=0 ? process.argv[photoRootIndex+1] : undefined;
+  if(photoRootIndex>=0&&(!photoRootValue||photoRootValue.startsWith('--')))throw new Error('--photos-root requires a path');
+  const photoRoot=photoRootValue ? resolve(photoRootValue) : undefined;
   if (new Set([inputPath, mappingPath, reportPath].map((value) => process.platform === 'win32'
     ? value.toLocaleLowerCase('en-US') : value)).size !== 3) {
     throw new Error('input, mapping and report must be different files');
@@ -32,16 +36,20 @@ async function main(): Promise<void> {
   const config = getConfig();
   const pool = new Pool({ connectionString: config.databaseUrl, max: 1, connectionTimeoutMillis: 3000 });
   try {
+    let stagedPhotoPaths:string[]=[];
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`legacy-import-apply:${runId}`]);
       const result = await applyApprovedLegacyImport(client,
-        { runId, inputRaw, mappingRaw, reportRaw, restorePointReference, piiKey: config.piiKey });
+        { runId, inputRaw, mappingRaw, reportRaw, restorePointReference, piiKey: config.piiKey,
+          photoRoot, privateDocumentRoot: config.privateDocumentRoot });
+      stagedPhotoPaths=result.stagedPhotoPaths;
       await client.query('COMMIT');
-      stdout.write(`Legacy import applied: run=${runId}; applied=${result.appliedRecords}; skipped=${result.skippedRecords}\n`);
+      stdout.write(`Legacy import applied: run=${runId}; applied=${result.appliedRecords}; skipped=${result.skippedRecords}; photos=${result.stagedPhotos}\n`);
     } catch (error) {
       await client.query('ROLLBACK');
+      await Promise.all(stagedPhotoPaths.map((path)=>unlink(path).catch(()=>undefined)));
       try {
         await client.query('BEGIN');
         await markLegacyImportFailed(client, runId, error);

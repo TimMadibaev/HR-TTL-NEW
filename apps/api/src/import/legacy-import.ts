@@ -10,6 +10,12 @@ const date = z.string().regex(datePattern, 'expected YYYY-MM-DD').refine((value)
 }, 'invalid calendar date');
 
 const optionalText = (max: number) => z.string().trim().min(1).max(max).optional();
+const legacyPhotoSchema = z.object({
+  fileName: z.string().trim().min(1).max(255).regex(/^[A-Za-z0-9._-]+$/),
+  mime: z.enum(['image/jpeg', 'image/png']),
+  byteSize: z.number().int().positive().max(5 * 1024 * 1024),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
 const legacyAssignmentSchema = z.object({
   sourceDepartmentKey: z.string().trim().min(1).max(128),
   sourceDepartmentName: z.string().trim().min(1).max(255),
@@ -41,6 +47,7 @@ export const legacyStaffRecordSchema = z.object({
   sourcePositionName: z.string().trim().min(1).max(255),
   fte: z.number().positive().max(1).multipleOf(0.01).default(1),
   secondaryAssignments: z.array(legacyAssignmentSchema).max(20).default([]),
+  photo: legacyPhotoSchema.optional(),
   status: z.enum(['active', 'on_leave', 'suspended', 'terminated']),
   terminationDate: date.optional(),
 }).strict().superRefine((record, context) => {
