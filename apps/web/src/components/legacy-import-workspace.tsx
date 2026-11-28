@@ -122,7 +122,7 @@ function ImportCenter({ session }: { session: AuthSession }) {
   const [report, setReport] = useState<CreateLegacyImportRun | null>(null);
   const [fileName, setFileName] = useState('');
   const [fileError, setFileError] = useState<string | null>(null);
-  const canRegister = ['hr_admin', 'hr_specialist'].includes(session.user.role);
+  const canRegister = ['platform_admin', 'hr_admin', 'hr_specialist'].includes(session.user.role);
   const verified = Boolean(verifiedUntil && new Date(verifiedUntil) > new Date());
 
   const load = useCallback(async () => {

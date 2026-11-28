@@ -47,7 +47,8 @@ export class LegacyImportService{
     return {items:result.rows.map((row)=>publicRun(row,user))};
   }
   async create(input:CreateLegacyImportRun,user:AuthUser):Promise<LegacyImportRun>{
-    if(!['hr_admin','hr_specialist'].includes(user.role))throw new ForbiddenException('Запуск импорта регистрирует кадровый специалист');
+    if(!['platform_admin','hr_admin','hr_specialist'].includes(user.role))
+      throw new ForbiddenException('Запуск импорта регистрирует администратор или кадровый специалист');
     const id=randomUUID();const client=await this.db.pool.connect();
     try{await client.query('BEGIN');await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',
       [`legacy-import:${input.sourceSystem}:${input.inputSha256}:${input.mappingSha256}`]);

@@ -9,7 +9,7 @@ import type { DatabaseService } from '../database.service';
 import { getConfig } from '../config';
 import { LegacyImportService } from './legacy-import.service';
 
-test('HR registers a hashed import report and only the general director approves it',async(context)=>{
+test('HR or platform admin registers a hashed import report and only the general director approves it',async(context)=>{
   const config=getConfig();if(config.appEnv!=='local'||!['localhost','127.0.0.1','[::1]'].includes(new URL(config.databaseUrl).hostname)){
     context.skip('Local PostgreSQL only');return;
   }
@@ -33,8 +33,7 @@ test('HR registers a hashed import report and only the general director approves
       mappingSha256:'b'.repeat(64),reportSha256:'c'.repeat(64),totalRecords:4,validRecords:4,
       applicableRecords:3,mappedRecords:4,blockedRecords:0,alreadyImportedRecords:1,warnings:1,
       targetCheck:'completed',result:'ready_for_review',issueCounts:{SOURCE_ALREADY_IMPORTED:1}};
-    await assert.rejects(service.create(input,admin),(error:unknown)=>error instanceof ForbiddenException);
-    const created=legacyImportRunSchema.parse(await service.create(input,hr));assert.equal(created.status,'pending_approval');
+    const created=legacyImportRunSchema.parse(await service.create(input,admin));assert.equal(created.status,'pending_approval');
     assert.equal(created.canDecide,false);assert.deepEqual(created.report,input);
     await assert.rejects(service.decide(created.id,{decision:'approve',orderNumber:'1',orderDate:'2026-11-27'},hr),
       (error:unknown)=>error instanceof ForbiddenException);
