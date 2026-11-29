@@ -70,6 +70,7 @@ test('approved legacy import applies atomically with encrypted identity and an a
       photoRoot,privateDocumentRoot:privateRoot });
     assert.equal(result.appliedRecords,1);assert.equal(result.skippedRecords,0);assert.equal(result.stagedPhotos,1);
     assert.equal(result.stagedPhotoPaths.length,1);assert.equal((await stat(result.stagedPhotoPaths[0]!)).size,photo.length);
+    assert.equal((await stat(join(privateRoot,'clean'))).isDirectory(),true);
     const run = await client.query<{status:string;restore_point_reference:string;applied_at:Date|null}>(
       'SELECT status,restore_point_reference,applied_at FROM legacy_import_runs WHERE id=$1', [runId]);
     assert.equal(run.rows[0]!.status, 'applied'); assert.ok(run.rows[0]!.applied_at);

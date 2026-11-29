@@ -28,6 +28,11 @@ Offline-проверка возвращает `ready_for_target_check`; толь
 репозитория, в защищённом каталоге:
 
 ```powershell
+$env:TTL_LEGACY_API_KEY = (Get-Content -Raw C:\secure\legacy-api-key.txt).Trim()
+node scripts/fetch-legacy-id-card-export.mjs `
+  --output C:\secure\legacy-id-card-api.json
+Remove-Item Env:TTL_LEGACY_API_KEY
+
 node scripts/prepare-legacy-id-card-export.mjs `
   --input C:\secure\legacy-id-card-api.json `
   --output C:\secure\legacy-staff-ready.json `

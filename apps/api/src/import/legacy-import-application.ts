@@ -147,7 +147,11 @@ export async function applyApprovedLegacyImport(client: PoolClient, input: {
   let stagedPhotos = 0;
   const photoRoot = input.photoRoot ? await realpath(resolve(input.photoRoot)) : null;
   const quarantine = input.privateDocumentRoot ? join(resolve(input.privateDocumentRoot),'quarantine') : null;
-  if (hasPhotos && quarantine) await mkdir(quarantine,{recursive:true,mode:0o700});
+  const cleanDir = input.privateDocumentRoot ? join(resolve(input.privateDocumentRoot),'clean') : null;
+  if (hasPhotos && quarantine && cleanDir) await Promise.all([
+    mkdir(quarantine,{recursive:true,mode:0o700}),
+    mkdir(cleanDir,{recursive:true,mode:0o700}),
+  ]);
   try { for (const [index, record] of staff.records.entries()) {
     const recordRef = legacyRecordRef(staff.sourceSystem, record.sourceKey, index);
     if (skipped.has(recordRef)) continue;
