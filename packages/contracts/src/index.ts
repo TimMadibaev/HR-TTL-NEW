@@ -71,7 +71,7 @@ export type CreateOrganizationChangeRequest=z.infer<typeof createOrganizationCha
 export const healthSchema = z.object({ status: z.literal('ok') });
 export type Health = z.infer<typeof healthSchema>;
 
-export const employeeStatusSchema = z.enum(['candidate', 'active', 'on_leave', 'suspended', 'terminated']);
+export const employeeStatusSchema = z.enum(['incomplete','candidate', 'active', 'on_leave', 'suspended', 'terminated']);
 export const employeeSummarySchema = z.object({
   id: z.uuid(), fullName: z.string(), status: employeeStatusSchema,
   primaryPositionName: z.string().nullable(), totalFte: z.number(), secondaryCount: z.number().int(),
@@ -113,6 +113,10 @@ export const employeeDetailSchema = z.object({
   actions: z.object({ updateProfile: z.boolean(), manageDocuments: z.boolean() }),
   photo: z.object({ documentId: z.uuid(), url: z.string().min(1) }).nullable(),
   profile: employeeProfileSchema,
+  legacyIncomplete: z.object({
+    departmentName:z.string().nullable(),positionName:z.string().nullable(),photoPath:z.string().nullable(),
+    hireDate:z.iso.date().nullable(),employmentStatus:z.string().nullable(),missingFields:z.array(z.string()),
+  }).nullable(),
   assignments: z.array(appointmentSchema),
 });
 export type EmployeeDetail = z.infer<typeof employeeDetailSchema>;

@@ -75,7 +75,8 @@ export class PeopleService {
         max(a.position_name) FILTER (WHERE a.kind='primary' AND a.status='planned'
           AND appointment_draft.type='hire' AND appointment_draft.status<>'rejected'),
         (array_agg(a.position_name ORDER BY a.effective_from DESC,a.id DESC)
-          FILTER (WHERE e.status='terminated' AND a.kind='primary' AND a.status='ended'))[1]
+          FILTER (WHERE e.status='terminated' AND a.kind='primary' AND a.status='ended'))[1],
+        incomplete.source_position_name
       ) AS primary_position_name,
       coalesce(sum(a.fte) FILTER (WHERE a.status='active'),peak.total_fte,0)::text AS total_fte,
       (CASE WHEN e.status='candidate'
@@ -85,6 +86,7 @@ export class PeopleService {
         OR (a.status='planned' AND appointment_draft.type='hire' AND appointment_draft.status<>'rejected')
         OR (e.status='terminated' AND a.status='ended')),NULL),ARRAY[]::text[]) AS position_ids
       FROM employees e LEFT JOIN appointments a ON a.employee_id=e.id
+      LEFT JOIN legacy_incomplete_employees incomplete ON incomplete.employee_id=e.id AND incomplete.completed_at IS NULL
       LEFT JOIN personnel_change_drafts appointment_draft ON appointment_draft.id=a.draft_id
       LEFT JOIN LATERAL (
         SELECT max(at_start.fte_at_date) AS total_fte FROM (
@@ -100,7 +102,7 @@ export class PeopleService {
           GROUP BY start_date.effective_from
         ) at_start
       ) peak ON true
-      GROUP BY e.id,peak.total_fte ORDER BY e.last_name,e.first_name,e.id`);
+      GROUP BY e.id,peak.total_fte,incomplete.source_position_name ORDER BY e.last_name,e.first_name,e.id`);
     const visible = result.rows.filter((row) => this.access.canView(access,'work',row.position_ids,false,
       !(row.status==='terminated' && user.role==='department_manager')));
     return { items: visible.slice(offset,offset+limit).map((r) => ({ id: r.id, fullName: r.full_name, status: r.status,
@@ -119,14 +121,20 @@ export class PeopleService {
       birth_place_ciphertext:string|null;phone_mobile_ciphertext:string|null;phone_mobile2_ciphertext:string|null;
       telegram_ciphertext:string|null;address_ciphertext:string|null;sin_ciphertext:string|null;
       children_ciphertext:string|null;driver_license_ciphertext:string|null;marital_status:string|null;military_duty:boolean|null;
+      source_department_name:string|null;source_position_name:string|null;source_photo_path:string|null;
+      source_hire_date:string|null;source_employment_status:string|null;missing_fields:string[]|null;
     }>(`SELECT e.id,e.last_name,e.first_name,e.middle_name,
       concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS full_name,e.status,
       e.birth_date::text,e.inn_ciphertext,e.passport_series_ciphertext,e.passport_number_ciphertext,
       p.last_name_tg,p.first_name_tg,p.middle_name_tg,p.position_name_tg,p.phone_office,p.phone_short,p.work_email,
       p.work_city,p.work_office,p.contract_until::text,p.badge_issue_date::text,p.badge_valid_until::text,
       p.birth_place_ciphertext,p.phone_mobile_ciphertext,p.phone_mobile2_ciphertext,p.telegram_ciphertext,
-      p.address_ciphertext,p.sin_ciphertext,p.children_ciphertext,p.driver_license_ciphertext,p.marital_status,p.military_duty
-      FROM employees e LEFT JOIN employee_profiles p ON p.employee_id=e.id WHERE e.id=$1`, [id]);
+      p.address_ciphertext,p.sin_ciphertext,p.children_ciphertext,p.driver_license_ciphertext,p.marital_status,p.military_duty,
+      incomplete.source_department_name,incomplete.source_position_name,incomplete.source_photo_path,
+      incomplete.source_hire_date::text,incomplete.source_employment_status,incomplete.missing_fields
+      FROM employees e LEFT JOIN employee_profiles p ON p.employee_id=e.id
+      LEFT JOIN legacy_incomplete_employees incomplete ON incomplete.employee_id=e.id AND incomplete.completed_at IS NULL
+      WHERE e.id=$1`, [id]);
     const row = result.rows[0];
     if (!row) throw new NotFoundException('Сотрудник не найден');
     const appointments = await this.db.pool.query<{id:string;kind:'primary'|'secondary';position_id:string;position_name:string;
@@ -179,6 +187,9 @@ export class PeopleService {
         badgeIssueDate:sensitive?row.badge_issue_date:null,badgeValidUntil:sensitive?row.badge_valid_until:null,
       }},actions:{updateProfile,manageDocuments},photo:photo.rows[0]
         ?{documentId:photo.rows[0].id,url:`/api/v1/employees/${id}/documents/photo`}:null,
+      legacyIncomplete:row.missing_fields?{departmentName:row.source_department_name,positionName:row.source_position_name,
+        photoPath:row.source_photo_path,hireDate:row.source_hire_date,employmentStatus:row.source_employment_status,
+        missingFields:row.missing_fields}:null,
       assignments: appointments.rows.map((a) => ({ id:a.id, kind:a.kind, positionId:a.position_id,
         positionName:a.position_name,organizationPath:organizationPath(a.position_id), fte:Number(a.fte), effectiveFrom:a.effective_from,
         effectiveTo:a.effective_to, status:a.status })) };

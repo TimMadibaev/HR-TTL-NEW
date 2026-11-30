@@ -25,7 +25,7 @@ export function EmployeeProfileEditor({record,session,onSaved}:{record:EmployeeD
     const request:UpdateEmployeeProfileRequest={reason:String(data.get('reason')??'').trim(),employee:{
       lastName:String(data.get('lastName')??'').trim(),firstName:String(data.get('firstName')??'').trim(),
       middleName:value(data.get('middleName')),
-      ...(record.visibility.personal?{birthDate:String(data.get('birthDate')??'')}:{}),
+      ...(record.visibility.personal&&String(data.get('birthDate')??'')?{birthDate:String(data.get('birthDate'))}:{}),
       ...(record.visibility.sensitive?{inn:value(data.get('inn')),passportSeries:value(data.get('passportSeries')),
         passportNumber:value(data.get('passportNumber'))}:{}),
     },profile:{
@@ -65,7 +65,8 @@ export function EmployeeProfileEditor({record,session,onSaved}:{record:EmployeeD
           <label>Фамилия<input name="lastName" required maxLength={120} defaultValue={record.employee.lastName}/></label>
           <label>Имя<input name="firstName" required maxLength={120} defaultValue={record.employee.firstName}/></label>
           <label>Отчество<input name="middleName" maxLength={120} defaultValue={record.employee.middleName??''}/></label>
-          {record.visibility.personal&&<label>Дата рождения<input name="birthDate" type="date" required defaultValue={record.employee.birthDate??''}/></label>}
+          {record.visibility.personal&&<label>Дата рождения<input name="birthDate" type="date"
+            required={record.employee.status!=='incomplete'} defaultValue={record.employee.birthDate??''}/></label>}
         </div></fieldset>
         <fieldset><legend>Рабочие сведения</legend><div className="employee-editor-grid">
           <label>Фамилия на таджикском<input name="lastNameTg" maxLength={120} defaultValue={record.profile.nameTg.lastName??''}/></label>
