@@ -41,7 +41,8 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy():void { if(this.timer) clearInterval(this.timer); }
 
   private async authorize(employeeId:string,user:AuthUser,write=false):Promise<void> {
-    if (write && !['hr_admin','hr_specialist'].includes(user.role)) throw new ForbiddenException('Загрузка доступна кадровику');
+    if (write) await this.access.assertCanPerform(user,'employee_documents.manage',
+      'Нет права добавлять и изменять документы сотрудника');
     const employee=await this.db.pool.query<{status:string}>('SELECT status FROM employees WHERE id=$1',[employeeId]);
     if (!employee.rowCount) throw new NotFoundException('Сотрудник не найден');
     const assignments=await this.db.pool.query<{position_id:string}>(`SELECT a.position_id FROM appointments a
@@ -124,7 +125,23 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
       await scanClient.query('COMMIT');
     } catch(error) { await scanClient.query('ROLLBACK'); throw error; }
     finally { scanClient.release(); }
+    if (status==='clean' && input.type==='photo') await this.archivePreviousPhotos(employeeId,id,user.id);
     return publicDocument(await this.row(employeeId,id));
+  }
+
+  private async archivePreviousPhotos(employeeId:string,currentId:string,actorId:string):Promise<void> {
+    const client=await this.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const archived=await client.query<{id:string}>(`UPDATE employee_documents SET status='archived',
+        archived_at=now(),archived_by=$3 WHERE employee_id=$1 AND document_type='photo' AND id<>$2
+        AND status='clean' RETURNING id`,[employeeId,currentId,actorId]);
+      for(const photo of archived.rows) await client.query(`INSERT INTO document_audit_events
+        (document_id,actor_id,event_type,reason) VALUES ($1,$2,'archived','Заменена новой фотографией')`,
+      [photo.id,actorId]);
+      await client.query('COMMIT');
+    } catch(error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
   }
 
   private async recordScan(client:PoolClient,id:string,status:'clean'|'infected'|'error',attempt:number):Promise<void> {
@@ -240,6 +257,16 @@ export class DocumentsService implements OnModuleInit, OnModuleDestroy {
       if(!['image/jpeg','image/png'].includes(mime))throw new Error('Photo type mismatch');
     }catch{throw new ServiceUnavailableException('Фотография недоступна; требуется проверка целостности');}
     return {content,mime:row.mime_type,sha256:row.sha256,extension:row.mime_type==='image/png'?'png':'jpg'};
+  }
+
+  async latestPhoto(employeeId:string,user:AuthUser):Promise<{id:string;content:Buffer;mime:string}|null>{
+    await this.assertPhotoAccess(employeeId,user);
+    const result=await this.db.pool.query<{id:string}>(`SELECT id FROM employee_documents
+      WHERE employee_id=$1 AND document_type='photo' AND status='clean'
+      ORDER BY created_at DESC,id DESC LIMIT 1`,[employeeId]);
+    const row=result.rows[0];if(!row)return null;
+    const photo=await this.readCleanPhoto(employeeId,row.id);
+    return {id:row.id,content:photo.content,mime:photo.mime};
   }
 
   async archive(employeeId:string,id:string,user:AuthUser,reason:string):Promise<EmployeeDocument> {

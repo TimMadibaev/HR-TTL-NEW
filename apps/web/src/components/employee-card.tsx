@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -18,6 +19,7 @@ import { EmployeeShell } from './employee-shell';
 import { EmployeeDocuments } from './employee-documents';
 import { EmployeePhotoConsent } from './employee-photo-consent';
 import { EmployeeProfileSections } from './employee-profile-sections';
+import { EmployeeProfileEditor } from './employee-profile-editor';
 import { EmployeeEmployment } from './employee-employment';
 import { EmployeeAppointmentHistory } from './employee-appointment-history';
 
@@ -67,6 +69,10 @@ function Card({id,session}:{id:string;session:AuthSession}) {
   const actionErrorRef=useRef<HTMLDivElement>(null);
   const [busy,setBusy]=useState(false);
   const [createdDraft,setCreatedDraft]=useState<{id:string;label:string}|null>(null);
+
+  const refreshRecord=useCallback(async()=>{
+    const value=await getEmployee(id);setRecord(value);return value;
+  },[id]);
 
   useEffect(()=>{
     let active=true;
@@ -180,8 +186,13 @@ function Card({id,session}:{id:string;session:AuthSession}) {
     <Link className="employee-back" href="/employees"><FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" /> К реестру</Link>
     {error ? <div className="employee-empty" role="alert"><FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" /><h1>Карточка недоступна</h1><p>{error}</p></div>
       : !record ? <div className="employee-empty" aria-live="polite">Загружаем карточку…</div> : <>
-        <div className="employee-card-header"><span className="employee-card-avatar"><FontAwesomeIcon icon={faUser} aria-hidden="true" /></span><div className="employee-card-headline"><div className="section-eyebrow">КАРТОЧКА СОТРУДНИКА</div><h1>{record.employee.fullName}</h1><div className="employee-card-summary"><span className="employee-status">{employeeStatusLabels[record.employee.status]}</span><span>{primary ? `${record.employee.status==='candidate'?'Планируется: ':''}${primary.positionName}` : 'Основная должность не назначена'}</span><span>Совмещений: {secondaryCount}</span><span>{record.employee.status==='candidate'?'План: ':''}Ставка: {totalFte.toLocaleString('ru-RU')}</span></div></div></div>
-        {canTerminate && !terminating && !closingId && !transferringId && <div className="employee-card-actions"><button className="secondary-button termination-trigger" type="button" disabled={busy} onClick={openTermination}><FontAwesomeIcon icon={faUserMinus} aria-hidden="true" /> Подготовить увольнение</button></div>}
+        <div className="employee-card-header"><span className={`employee-card-avatar ${record.photo?'has-photo':''}`}>{record.photo
+          ?<Image src={`${record.photo.url}?v=${encodeURIComponent(record.photo.documentId)}`} alt={`Фотография сотрудника ${record.employee.fullName}`} width={112} height={112} unoptimized/>
+          :<FontAwesomeIcon icon={faUser} aria-hidden="true" />}</span><div className="employee-card-headline"><div className="section-eyebrow">КАРТОЧКА СОТРУДНИКА</div><h1>{record.employee.fullName}</h1><div className="employee-card-summary"><span className="employee-status">{employeeStatusLabels[record.employee.status]}</span><span>{primary ? `${record.employee.status==='candidate'?'Планируется: ':''}${primary.positionName}` : 'Основная должность не назначена'}</span><span>Совмещений: {secondaryCount}</span><span>{record.employee.status==='candidate'?'План: ':''}Ставка: {totalFte.toLocaleString('ru-RU')}</span></div></div></div>
+        {(record.actions.updateProfile||canTerminate)&&!terminating&&!closingId&&!transferringId&&<div className="employee-card-actions">
+          {record.actions.updateProfile&&<EmployeeProfileEditor record={record} session={session} onSaved={setRecord}/>}
+          {canTerminate&&<button className="secondary-button termination-trigger" type="button" disabled={busy} onClick={openTermination}><FontAwesomeIcon icon={faUserMinus} aria-hidden="true" /> Подготовить увольнение</button>}
+        </div>}
         {record.employee.status==='candidate' && <div className="employee-note" role="note">Проект приёма сохранён и ещё не отправлен на согласование. Назначения пока не действуют.</div>}
         {actionError && <div className="form-error approval-feedback" role="alert" tabIndex={-1} ref={actionErrorRef}><FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" /> {actionError}</div>}
         {createdDraft && <div className="approval-success approval-feedback" role="status"><FontAwesomeIcon icon={faCircleCheck} aria-hidden="true" /> {createdDraft.label} <Link href={`/approvals/${encodeURIComponent(createdDraft.id)}`}>Открыть и отправить на согласование</Link></div>}
@@ -194,7 +205,8 @@ function Card({id,session}:{id:string;session:AuthSession}) {
             {closingId===assignment.id && <form className="assignment-end-form" onSubmit={(event)=>void endSecondary(event,assignment.id)}><p>Совмещение останется действующим до окончательного решения генерального директора.</p><label>Дата завершения<input required type="date" min={assignment.effectiveFrom} value={closingDate} onChange={(event)=>setClosingDate(event.target.value)} /></label><label>Основание<textarea required minLength={3} maxLength={2000} rows={3} value={closingBasis} onChange={(event)=>setClosingBasis(event.target.value)} /></label><div><button className="primary-button" type="submit" disabled={busy}>{busy?'Сохраняем…':'Создать проект'}</button><button className="secondary-button" type="button" disabled={busy} onClick={()=>setClosingId(null)}>Отмена</button></div></form>}
           </li>)}</ul>}</section></div>
         <EmployeeAppointmentHistory employeeId={id} />
-        <EmployeeDocuments employeeId={id} session={session} visible={record.visibility?.sensitive??false} />
+        <EmployeeDocuments employeeId={id} session={session} visible={record.visibility?.sensitive??false}
+          canWrite={record.actions.manageDocuments} onPhotoChanged={()=>void refreshRecord().catch(()=>undefined)} />
         <EmployeePhotoConsent employeeId={id} session={session} visible={record.visibility?.sensitive??false} />
         <EmployeeEmployment employeeId={id} employeeStatus={record.employee.status} session={session}
           onDraft={(draft)=>setCreatedDraft(draft)} />

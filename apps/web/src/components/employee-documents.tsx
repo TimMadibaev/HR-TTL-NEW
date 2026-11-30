@@ -11,7 +11,8 @@ const statuses:Record<EmployeeDocument['status'],string>={pending:'Ожидае�
 const allowed=['application/pdf','image/jpeg','image/png'];
 const date=(value:string)=>new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeZone:'Asia/Dushanbe'}).format(new Date(value));
 
-export function EmployeeDocuments({employeeId,session,visible}:{employeeId:string;session:AuthSession;visible:boolean}) {
+export function EmployeeDocuments({employeeId,session,visible,canWrite,onPhotoChanged}:{employeeId:string;
+  session:AuthSession;visible:boolean;canWrite:boolean;onPhotoChanged:()=>void}) {
   const [items,setItems]=useState<EmployeeDocument[]|null>(null);
   const [error,setError]=useState<string|null>(null);
   const [notice,setNotice]=useState<string|null>(null);
@@ -23,7 +24,6 @@ export function EmployeeDocuments({employeeId,session,visible}:{employeeId:strin
   const [archiveReason,setArchiveReason]=useState('');
   const [refresh,setRefresh]=useState(0);
   const input=useRef<HTMLInputElement>(null);
-  const canWrite=session.user.role==='hr_specialist' || session.user.role==='hr_admin';
   useEffect(()=>{
     if (!visible) return;
     let active=true;
@@ -54,6 +54,7 @@ export function EmployeeDocuments({employeeId,session,visible}:{employeeId:strin
       setNotice(saved.status==='clean' ? 'Документ проверен и доступен для скачивания.' :
         saved.status==='infected' ? 'Антивирус заблокировал файл. Он не доступен для скачивания.' :
         'Файл сохранён в карантине. Проверка недоступна; скачивание закрыто.');
+      if(photo&&saved.status==='clean')onPhotoChanged();
     } catch(cause) { setError(cause instanceof Error ? cause.message : 'Не удалось загрузить документ.'); }
     finally { setBusy(false); }
   }
@@ -82,7 +83,7 @@ export function EmployeeDocuments({employeeId,session,visible}:{employeeId:strin
         <label>{type==='photo'?'Фотография JPG или PNG до 5 МБ':'Файл PDF, JPG или PNG'}<input ref={input} type="file" accept={type==='photo'?'.jpg,.jpeg,.png,image/jpeg,image/png':'.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png'} required onChange={(event)=>setFile(event.target.files?.[0] ?? null)} /></label>
         <label>Тип документа<select value={type} onChange={(event)=>{setType(event.target.value as EmployeeDocument['documentType']);setFile(null);if(input.current)input.current.value='';}}>{Object.entries(types).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
         <label>Срок действия, если есть<input type="date" disabled={type==='photo'} value={type==='photo'?'':expiresOn} onChange={(event)=>setExpiresOn(event.target.value)} /></label>
-        <button className="primary-button" type="submit" disabled={!file || busy}><FontAwesomeIcon icon={faFileArrowUp} aria-hidden="true" /> {busy?'Загружаем…':'Загрузить документ'}</button>
+        <button className="primary-button" type="submit" disabled={!file || busy}><FontAwesomeIcon icon={faFileArrowUp} aria-hidden="true" /> {busy?'Загружаем…':type==='photo'?'Загрузить / заменить фото':'Загрузить документ'}</button>
       </form>}
       {!items ? <p className="detail-muted" aria-live="polite">Загружаем список документов…</p> : !items.length ? <p className="detail-muted">Документов пока нет.</p> :
         <ul className="documents-list">{items.map((item)=><li key={item.id}>

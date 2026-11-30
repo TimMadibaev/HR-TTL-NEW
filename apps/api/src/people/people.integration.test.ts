@@ -78,6 +78,19 @@ test('HR draft enforces roles, identity and 2.0 FTE while appointments stay plan
     assert.equal(employee.employee.inn,inn);
     assert.equal(employee.employee.passportSeries,'TEST');
     assert.equal(employee.employee.passportNumber,passportNumber);
+    const updated=await fetch(`${listUrl}/${result.employeeId}/profile`,{method:'PATCH',headers:{
+      'Content-Type':'application/json',Origin:config.appOrigin,Cookie:`ttl_hr_session=${adminToken}`,
+      'X-CSRF-Token':csrf(adminToken)},body:JSON.stringify({reason:'Сверка карточки системным администратором',
+        employee:{lastName:'Проверка',firstName:'Сотрудник',middleName:null,birthDate:'1990-01-02',
+          inn,passportSeries:'TEST',passportNumber},profile:{lastNameTg:null,firstNameTg:null,middleNameTg:null,
+          positionNameTg:null,phoneOffice:null,phoneShort:null,workEmail:'employee@example.invalid',workCity:'Душанбе',
+          workOffice:'101',contractUntil:null,personal:{birthPlace:'Душанбе',phoneMobile:null,phoneMobile2:null,
+            telegram:null,address:null,maritalStatus:null,children:null},restricted:{sin:null,militaryDuty:null,
+            driverLicense:null,badgeIssueDate:null,badgeValidUntil:null}}})});
+    assert.equal(updated.status,200,await updated.clone().text());
+    const updatedEmployee=employeeDetailSchema.parse(await updated.json());
+    assert.equal(updatedEmployee.employee.middleName,null);assert.equal(updatedEmployee.profile.work.office,'101');
+    assert.equal(updatedEmployee.actions.updateProfile,true);assert.equal(updatedEmployee.actions.manageDocuments,true);
     const stored=await pool.query<{inn:string|null;passport_series:string|null;passport_number:string|null;
       inn_ciphertext:string|null;inn_lookup:string|null;passport_series_ciphertext:string|null}>(
       `SELECT inn,passport_series,passport_number,inn_ciphertext,inn_lookup,passport_series_ciphertext
@@ -117,7 +130,7 @@ test('HR draft enforces roles, identity and 2.0 FTE while appointments stay plan
     assert.deepEqual(concurrentRows.rows[0],{employees:'1',appointments:'1'});
   } finally {
     await app?.close();
-    await pool.query('DELETE FROM access_audit_events WHERE actor_id=$1',[hrId]);
+    await pool.query('DELETE FROM access_audit_events WHERE actor_id=ANY($1::uuid[])',[[hrId,adminId]]);
     await pool.query(`DELETE FROM personnel_audit_events WHERE actor_id=$1`,[hrId]);
     await pool.query(`DELETE FROM appointments WHERE created_by=$1`,[hrId]);
     await pool.query(`DELETE FROM personnel_change_drafts WHERE created_by=$1`,[hrId]);

@@ -1,7 +1,8 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { appointmentHistorySchema, employeeDetailSchema, employeeListSchema, endSecondaryDraftRequestSchema, hireDraftRequestSchema,
   transferPrimaryDraftRequestSchema,
   terminateEmployeeDraftRequestSchema,
+  updateEmployeeProfileRequestSchema,
   hireDraftResponseSchema, type AppointmentHistory, type EmployeeDetail, type EmployeeList, type HireDraftResponse } from '@ttl-hr/contracts';
 import { z } from 'zod';
 import type { AuthenticatedRequest } from '../auth/session.guard';
@@ -41,6 +42,20 @@ export class PeopleController {
   async detail(@Req() req: AuthenticatedRequest, @Param('id') id: string): Promise<EmployeeDetail> {
     localOnly();
     if (!z.uuid().safeParse(id).success) throw new BadRequestException('Неверный идентификатор');
+    return employeeDetailSchema.parse(await this.people.detail(id,req.auth.user));
+  }
+
+  @Patch('employees/:id/profile')
+  async updateProfile(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:unknown):Promise<EmployeeDetail> {
+    localOnly();
+    if (!z.uuid().safeParse(id).success) throw new BadRequestException('Неверный идентификатор');
+    if (req.headers.origin!==getConfig().appOrigin ||
+      !this.auth.verifyCsrf(req.auth.rawToken,req.headers['x-csrf-token'])) {
+      throw new ForbiddenException('Недопустимый источник запроса');
+    }
+    const parsed=updateEmployeeProfileRequestSchema.safeParse(body);
+    if(!parsed.success) throw new BadRequestException('Проверьте поля карточки и основание изменения');
+    await this.people.updateProfile(id,parsed.data,req.auth.user);
     return employeeDetailSchema.parse(await this.people.detail(id,req.auth.user));
   }
 

@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, NotFoundException, Param, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { documentScanAlertsSchema, employeeDocumentSchema, employeeDocumentsSchema } from '@ttl-hr/contracts';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
@@ -30,6 +30,17 @@ export class DocumentsController {
   async list(@Req() req:AuthenticatedRequest,@Param('employeeId') employeeId:string) {
     localOnly();uuid(employeeId);
     return employeeDocumentsSchema.parse(await this.documents.list(employeeId,req.auth.user));
+  }
+
+  @Get('photo')
+  async photo(@Req() req:AuthenticatedRequest,@Param('employeeId') employeeId:string,
+    @Res() res:Response):Promise<void> {
+    localOnly();uuid(employeeId);
+    const photo=await this.documents.latestPhoto(employeeId,req.auth.user);
+    if(!photo) throw new NotFoundException('Фотография не загружена или ещё не прошла проверку');
+    res.setHeader('Content-Type',photo.mime);res.setHeader('Content-Length',String(photo.content.length));
+    res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');
+    res.end(photo.content);
   }
 
   @Post()

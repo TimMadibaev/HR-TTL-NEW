@@ -67,9 +67,14 @@ test.afterAll(async()=>{
   await pool.end();
 });
 
-test.beforeEach(async({context,baseURL})=>{
+test.beforeEach(async({context,page,baseURL})=>{
   if (!baseURL) throw new Error('Playwright baseURL is missing');
   await context.addCookies([{name:'ttl_hr_session',value:fixture.token,url:baseURL,httpOnly:true,sameSite:'Lax'}]);
+  await page.route(`**/employees/${fixture.employeeId}/documents/photo**`,async(route)=>{
+    await route.fulfill({status:200,contentType:'image/png',body:Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64')});
+  });
 });
 
 async function assertPageQuality(page:Page,consoleErrors:string[]) {
@@ -93,8 +98,20 @@ test('employee dynamic route renders its complete protected card',async({page})=
   const errors=collectConsoleErrors(page);
   await page.goto(`/employees/${fixture.employeeId}`,{waitUntil:'networkidle'});
   await expect(page.getByRole('heading',{level:1,name:/Тестовый Сотрудник Экран/})).toBeVisible();
-  await expect(page.getByRole('heading',{name:'Назначения и совмещения'})).toBeVisible();
-  await expect(page.getByText('Инженер по техническому контролю качества',{exact:true})).toBeVisible();
+  await expect(page.getByAltText('Фотография сотрудника Тестовый Сотрудник Экран')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Редактировать'})).toBeVisible();
+  await page.getByRole('button',{name:'Редактировать'}).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Сведения о сотруднике'})).toBeVisible();
+  await expect(page.getByLabel('Основание изменения')).toBeVisible();
+  await page.getByRole('button',{name:'Закрыть'}).click();
+  const assignments=page.getByRole('region',{name:'Назначения и совмещения'});
+  await expect(assignments.getByRole('heading',{name:'Назначения и совмещения'})).toBeVisible();
+  await expect(assignments.getByText('Инженер по техническому контролю качества',{exact:true})).toBeVisible();
+  await expect(page.getByLabel('Файл PDF, JPG или PNG')).toBeVisible();
+  await page.getByLabel('Тип документа').selectOption('photo');
+  await expect(page.getByLabel('Фотография JPG или PNG до 5 МБ')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Загрузить / заменить фото'})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Согласие на использование'})).toBeVisible();
   await expect(page.getByText('Согласие не действует',{exact:true})).toBeVisible();
   await assertPageQuality(page,errors);

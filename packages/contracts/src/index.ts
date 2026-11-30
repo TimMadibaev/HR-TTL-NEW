@@ -87,6 +87,7 @@ export const appointmentSchema = z.object({
 });
 export const employeeProfileSchema = z.object({
   fullNameTg: z.string().nullable(),
+  nameTg:z.object({lastName:z.string().nullable(),firstName:z.string().nullable(),middleName:z.string().nullable()}),
   work: z.object({
     positionNameTg: z.string().nullable(), phoneOffice: z.string().nullable(), phoneShort: z.string().nullable(),
     email: z.string().nullable(), city: z.string().nullable(), office: z.string().nullable(),
@@ -104,14 +105,46 @@ export const employeeProfileSchema = z.object({
 });
 export const employeeDetailSchema = z.object({
   employee: z.object({
-    id: z.uuid(), fullName: z.string(), status: employeeStatusSchema, birthDate: z.iso.date().nullable(),
+    id: z.uuid(), fullName: z.string(), lastName:z.string(), firstName:z.string(), middleName:z.string().nullable(),
+    status: employeeStatusSchema, birthDate: z.iso.date().nullable(),
     inn: z.string().nullable(), passportSeries: z.string().nullable(), passportNumber: z.string().nullable(),
   }),
   visibility: z.object({ personal: z.boolean(), sensitive: z.boolean() }),
+  actions: z.object({ updateProfile: z.boolean(), manageDocuments: z.boolean() }),
+  photo: z.object({ documentId: z.uuid(), url: z.string().min(1) }).nullable(),
   profile: employeeProfileSchema,
   assignments: z.array(appointmentSchema),
 });
 export type EmployeeDetail = z.infer<typeof employeeDetailSchema>;
+
+export const updateEmployeeProfileRequestSchema=z.strictObject({
+  reason:z.string().trim().min(3).max(500),
+  employee:z.strictObject({
+    lastName:z.string().trim().min(1).max(120),firstName:z.string().trim().min(1).max(120),
+    middleName:z.string().trim().max(120).nullable(),birthDate:z.iso.date().optional(),
+    inn:z.string().trim().max(32).nullable().optional(),passportSeries:z.string().trim().max(32).nullable().optional(),
+    passportNumber:z.string().trim().max(32).nullable().optional(),
+  }),
+  profile:z.strictObject({
+    lastNameTg:z.string().trim().max(120).nullable(),firstNameTg:z.string().trim().max(120).nullable(),
+    middleNameTg:z.string().trim().max(120).nullable(),positionNameTg:z.string().trim().max(200).nullable(),
+    phoneOffice:z.string().trim().max(100).nullable(),phoneShort:z.string().trim().max(50).nullable(),
+    workEmail:z.union([z.email().max(254),z.literal('')]).nullable(),workCity:z.string().trim().max(160).nullable(),
+    workOffice:z.string().trim().max(160).nullable(),contractUntil:z.iso.date().nullable(),
+    personal:z.strictObject({
+      birthPlace:z.string().trim().max(500).nullable(),phoneMobile:z.string().trim().max(100).nullable(),
+      phoneMobile2:z.string().trim().max(100).nullable(),telegram:z.string().trim().max(100).nullable(),
+      address:z.string().trim().max(1000).nullable(),maritalStatus:z.enum(['single','married','divorced','widowed']).nullable(),
+      children:z.string().trim().max(1000).nullable(),
+    }).optional(),
+    restricted:z.strictObject({
+      sin:z.string().trim().max(100).nullable(),militaryDuty:z.boolean().nullable(),
+      driverLicense:z.string().trim().max(200).nullable(),badgeIssueDate:z.iso.date().nullable(),
+      badgeValidUntil:z.iso.date().nullable(),
+    }).optional(),
+  }),
+});
+export type UpdateEmployeeProfileRequest=z.infer<typeof updateEmployeeProfileRequestSchema>;
 
 export const integrationEmployeeFieldSchema=z.enum([
   'id','fullName','status','primaryPositionId','primaryPositionName','totalFte','secondaryCount',
@@ -291,6 +324,7 @@ export type AccessPolicy = z.infer<typeof accessPolicySchema>;
 export const actionCapabilitySchema=z.enum([
   'employee_export.create','employee_export.list_own','employee_export.list_all',
   'employee_export.download_own','employee_export.download_all',
+  'employee_profile.update','employee_documents.manage',
 ]);
 export type ActionCapability=z.infer<typeof actionCapabilitySchema>;
 export const actionPermissionSchema=z.object({

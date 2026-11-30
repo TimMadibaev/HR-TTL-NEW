@@ -3,6 +3,7 @@ import { appointmentHistorySchema, employeeDetailSchema, employeeListSchema, hir
   type AppointmentHistory, type EmployeeDetail, type EmployeeList,
   type EndSecondaryDraftRequest, type HireDraftRequest, type TerminateEmployeeDraftRequest,
   type TransferPrimaryDraftRequest } from '@ttl-hr/contracts';
+import { updateEmployeeProfileRequestSchema,type UpdateEmployeeProfileRequest } from '@ttl-hr/contracts';
 
 export type { EmployeeDetail } from '@ttl-hr/contracts';
 export type { AppointmentHistory } from '@ttl-hr/contracts';
@@ -29,6 +30,18 @@ export async function getEmployees(limit = 50, offset = 0): Promise<EmployeeList
 }
 export async function getEmployee(id: string): Promise<EmployeeDetail> {
   return employeeDetailSchema.parse(await get<unknown>(`/employees/${encodeURIComponent(id)}`));
+}
+export async function updateEmployeeProfile(id:string,input:UpdateEmployeeProfileRequest,
+  csrfToken:string):Promise<EmployeeDetail> {
+  const validated=updateEmployeeProfileRequestSchema.parse(input);let response:Response;
+  try {response=await fetch(`/api/v1/employees/${encodeURIComponent(id)}/profile`,{
+    method:'PATCH',credentials:'same-origin',cache:'no-store',
+    headers:{'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify(validated),
+  });} catch {throw new ApiError(0,'Нет соединения с сервером. Изменения не сохранены.');}
+  const body=await response.json().catch(()=>null) as {message?:string|string[]}|null;
+  if(!response.ok)throw new ApiError(response.status,Array.isArray(body?.message)?body.message.join('. '):
+    body?.message??'Не удалось сохранить карточку.');
+  return employeeDetailSchema.parse(body);
 }
 export async function getAppointmentHistory(id:string,date:string):Promise<AppointmentHistory> {
   return appointmentHistorySchema.parse(await get<unknown>(

@@ -84,6 +84,18 @@ test('documents remain private, scanned, integrity-checked and audited',async (c
     assert.equal(clean.status,'clean');
     assert.equal(clean.originalName,'Приказ.pdf');
     assert.equal(clean.sha256,createHash('sha256').update(pdf).digest('hex'));
+    assert.equal((await upload('admin',pdf,{'X-File-Name':encodeURIComponent('Администратор.pdf')})).status,201);
+    const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
+    const uploadPhoto=(name:string)=>fetch(base,{method:'POST',headers:{Cookie:`ttl_hr_session=${tokens.admin}`,
+      Origin:config.appOrigin,'X-CSRF-Token':csrf('admin'),'Content-Type':'image/png',
+      'X-File-Name':encodeURIComponent(name),'X-Document-Type':'photo'},body:png});
+    const firstPhoto=await uploadPhoto('photo-1.png');assert.equal(firstPhoto.status,201,await firstPhoto.clone().text());
+    const firstPhotoId=((await firstPhoto.json()) as {id:string}).id;
+    const visiblePhoto=await get('admin','/photo');assert.equal(visiblePhoto.status,200,await visiblePhoto.clone().text());
+    assert.deepEqual(Buffer.from(await visiblePhoto.arrayBuffer()),png);
+    const secondPhoto=await uploadPhoto('photo-2.png');assert.equal(secondPhoto.status,201,await secondPhoto.clone().text());
+    const replaced=await pool.query<{status:string}>('SELECT status FROM employee_documents WHERE id=$1',[firstPhotoId]);
+    assert.equal(replaced.rows[0]?.status,'archived');
     const metadata=await pool.query<{storage_name:string}>('SELECT storage_name FROM employee_documents WHERE id=$1',[clean.id]);
     assert.ok(metadata.rows[0]?.storage_name);
     const downloaded=await get('hr',`/${clean.id}/content`);

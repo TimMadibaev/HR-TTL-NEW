@@ -41,9 +41,11 @@ function publicActionPermission(row:ActionPermissionRow):ActionPermission {
 
 const roleActionDefaults:Record<AuthUser['role'],ReadonlySet<ActionCapability>>={
   platform_admin:new Set(['employee_export.create','employee_export.list_own','employee_export.list_all',
-    'employee_export.download_own','employee_export.download_all']),
-  hr_admin:new Set(['employee_export.create','employee_export.list_own','employee_export.download_own']),
-  hr_specialist:new Set(['employee_export.create','employee_export.list_own','employee_export.download_own']),
+    'employee_export.download_own','employee_export.download_all','employee_profile.update','employee_documents.manage']),
+  hr_admin:new Set(['employee_export.create','employee_export.list_own','employee_export.download_own',
+    'employee_profile.update','employee_documents.manage']),
+  hr_specialist:new Set(['employee_export.create','employee_export.list_own','employee_export.download_own',
+    'employee_profile.update','employee_documents.manage']),
   general_director:new Set(),department_manager:new Set(),
 };
 

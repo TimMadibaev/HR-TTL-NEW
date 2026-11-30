@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AppointmentHistory, AuthUser, EmployeeDetail, EmployeeList, EndSecondaryDraftRequest, HireDraftRequest, HireDraftResponse,
-  OrganizationNode, TerminateEmployeeDraftRequest, TransferPrimaryDraftRequest } from '@ttl-hr/contracts';
+  OrganizationNode, TerminateEmployeeDraftRequest, TransferPrimaryDraftRequest,UpdateEmployeeProfileRequest } from '@ttl-hr/contracts';
 import { DatabaseService } from '../database.service';
 import { AccessService } from '../access/access.service';
 import { approvedStructure } from '../organization/approved-structure';
@@ -110,7 +110,8 @@ export class PeopleService {
 
   async detail(id: string, user: AuthUser): Promise<EmployeeDetail> {
     const result = await this.db.pool.query<{
-      id: string; full_name: string; status: EmployeeDetail['employee']['status']; birth_date: string;
+      id:string;last_name:string;first_name:string;middle_name:string|null;full_name:string;
+      status:EmployeeDetail['employee']['status'];birth_date:string;
       inn_ciphertext: string | null; passport_series_ciphertext: string | null; passport_number_ciphertext: string | null;
       last_name_tg:string|null;first_name_tg:string|null;middle_name_tg:string|null;position_name_tg:string|null;
       phone_office:string|null;phone_short:string|null;work_email:string|null;work_city:string|null;work_office:string|null;
@@ -118,7 +119,8 @@ export class PeopleService {
       birth_place_ciphertext:string|null;phone_mobile_ciphertext:string|null;phone_mobile2_ciphertext:string|null;
       telegram_ciphertext:string|null;address_ciphertext:string|null;sin_ciphertext:string|null;
       children_ciphertext:string|null;driver_license_ciphertext:string|null;marital_status:string|null;military_duty:boolean|null;
-    }>(`SELECT e.id,concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS full_name,e.status,
+    }>(`SELECT e.id,e.last_name,e.first_name,e.middle_name,
+      concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS full_name,e.status,
       e.birth_date::text,e.inn_ciphertext,e.passport_series_ciphertext,e.passport_number_ciphertext,
       p.last_name_tg,p.first_name_tg,p.middle_name_tg,p.position_name_tg,p.phone_office,p.phone_short,p.work_email,
       p.work_city,p.work_office,p.contract_until::text,p.badge_issue_date::text,p.badge_valid_until::text,
@@ -144,14 +146,22 @@ export class PeopleService {
     if (!this.access.canView(access,'work',ids,false,managerScope)) throw new ForbiddenException('Нет доступа к карточке');
     const personal=this.access.canView(access,'personal',ids,false,managerScope);
     const sensitive=this.access.canView(access,'sensitive',ids,false,managerScope);
+    const [updateProfile,manageDocuments,photo]=await Promise.all([
+      this.access.canPerform(user,'employee_profile.update'),this.access.canPerform(user,'employee_documents.manage'),
+      sensitive ? this.db.pool.query<{id:string}>(`SELECT id FROM employee_documents
+        WHERE employee_id=$1 AND document_type='photo' AND status='clean'
+        ORDER BY created_at DESC,id DESC LIMIT 1`,[id]) : Promise.resolve({rows:[]} as {rows:Array<{id:string}>}),
+    ]);
     const piiKey=getConfig().piiKey;
     const inn=sensitive ? decryptPii(piiKey,id,'inn',row.inn_ciphertext) : null;
     const passportSeries=sensitive ? decryptPii(piiKey,id,'passport_series',row.passport_series_ciphertext) : null;
     const passportNumber=sensitive ? decryptPii(piiKey,id,'passport_number',row.passport_number_ciphertext) : null;
     if (sensitive) await this.access.auditSensitiveView(user.id,id);
     const fullNameTg=[row.last_name_tg,row.first_name_tg,row.middle_name_tg].filter(Boolean).join(' ')||null;
-    return { employee: { id: row.id, fullName: row.full_name, status: row.status, birthDate: personal ? row.birth_date : null,
-      inn,passportSeries,passportNumber }, visibility:{personal,sensitive}, profile:{fullNameTg,work:{
+    return { employee: { id:row.id,fullName:row.full_name,lastName:row.last_name,firstName:row.first_name,
+      middleName:row.middle_name,status:row.status,birthDate:personal ? row.birth_date : null,
+      inn,passportSeries,passportNumber }, visibility:{personal,sensitive}, profile:{fullNameTg,
+      nameTg:{lastName:row.last_name_tg,firstName:row.first_name_tg,middleName:row.middle_name_tg},work:{
         positionNameTg:row.position_name_tg,phoneOffice:row.phone_office,phoneShort:row.phone_short,email:row.work_email,
         city:row.work_city,office:row.work_office,contractUntil:row.contract_until,
       },personal:{
@@ -167,10 +177,108 @@ export class PeopleService {
         militaryDuty:sensitive?row.military_duty:null,
         driverLicense:sensitive?decryptPii(piiKey,id,'driver_license',row.driver_license_ciphertext):null,
         badgeIssueDate:sensitive?row.badge_issue_date:null,badgeValidUntil:sensitive?row.badge_valid_until:null,
-      }},
+      }},actions:{updateProfile,manageDocuments},photo:photo.rows[0]
+        ?{documentId:photo.rows[0].id,url:`/api/v1/employees/${id}/documents/photo`}:null,
       assignments: appointments.rows.map((a) => ({ id:a.id, kind:a.kind, positionId:a.position_id,
         positionName:a.position_name,organizationPath:organizationPath(a.position_id), fte:Number(a.fte), effectiveFrom:a.effective_from,
         effectiveTo:a.effective_to, status:a.status })) };
+  }
+
+  async updateProfile(id:string,input:UpdateEmployeeProfileRequest,user:AuthUser):Promise<void> {
+    await this.access.assertCanPerform(user,'employee_profile.update','Нет права редактировать карточку сотрудника');
+    const employee=await this.db.pool.query<{status:EmployeeDetail['employee']['status'];inn_ciphertext:string|null;
+      passport_series_ciphertext:string|null;passport_number_ciphertext:string|null}>(`SELECT status,inn_ciphertext,
+      passport_series_ciphertext,passport_number_ciphertext FROM employees WHERE id=$1`,[id]);
+    const current=employee.rows[0];if(!current)throw new NotFoundException('Сотрудник не найден');
+    const positions=await this.db.pool.query<{position_id:string}>(`SELECT a.position_id FROM appointments a
+      JOIN personnel_change_drafts d ON d.id=a.draft_id WHERE a.employee_id=$1 AND
+      (a.status='active' OR (a.status='planned' AND d.type='hire' AND d.status<>'rejected')
+        OR ($2::boolean AND a.status='ended'))`,[id,current.status==='terminated']);
+    const context=await this.access.context(user);const ids=positions.rows.map((row)=>row.position_id);
+    const managerScope=!(user.role==='department_manager'&&current.status==='terminated');
+    if(!this.access.canView(context,'work',ids,false,managerScope))throw new ForbiddenException('Нет доступа к карточке');
+    const personal=this.access.canView(context,'personal',ids,false,managerScope);
+    const sensitive=this.access.canView(context,'sensitive',ids,false,managerScope);
+    if(!personal&&(input.employee.birthDate!==undefined||input.profile.personal!==undefined))
+      throw new ForbiddenException('Нет доступа к изменению личных данных');
+    if(!sensitive&&(input.employee.inn!==undefined||input.employee.passportSeries!==undefined||
+      input.employee.passportNumber!==undefined||input.profile.restricted!==undefined))
+      throw new ForbiddenException('Нет доступа к изменению данных ограниченного доступа');
+    if(input.profile.restricted?.badgeIssueDate&&input.profile.restricted.badgeValidUntil&&
+      input.profile.restricted.badgeValidUntil<input.profile.restricted.badgeIssueDate)
+      throw new BadRequestException('Срок удостоверения не может завершаться раньше даты выдачи');
+
+    const piiKey=getConfig().piiKey;const client=await this.db.pool.connect();
+    const value=(inputValue:string|null|undefined)=>inputValue===undefined?undefined:clean(inputValue??undefined);
+    const ciphertext=(field:Parameters<typeof encryptPii>[2],inputValue:string|null|undefined)=>{
+      const normalized=value(inputValue);return normalized===undefined?undefined:normalized===null?null:encryptPii(piiKey,id,field,normalized);
+    };
+    try {
+      await client.query('BEGIN');await this.lockEmployee(client,id);
+      const currentInn=decryptPii(piiKey,id,'inn',current.inn_ciphertext);
+      const currentPassportSeries=decryptPii(piiKey,id,'passport_series',current.passport_series_ciphertext);
+      const currentPassportNumber=decryptPii(piiKey,id,'passport_number',current.passport_number_ciphertext);
+      const inn=value(input.employee.inn)??(input.employee.inn===null?null:currentInn);
+      const passportSeries=value(input.employee.passportSeries)??(input.employee.passportSeries===null?null:currentPassportSeries);
+      const passportNumber=value(input.employee.passportNumber)??(input.employee.passportNumber===null?null:currentPassportNumber);
+      if(Boolean(passportSeries)!==Boolean(passportNumber))throw new BadRequestException('Серия и номер паспорта указываются вместе');
+      const passportKey=passportSeries&&passportNumber
+        ?`${passportSeries.toLocaleUpperCase('ru').replace(/\s/g,'')}:${passportNumber.replace(/\s/g,'')}`:null;
+      await client.query(`UPDATE employees SET last_name=$2,first_name=$3,middle_name=$4,
+        birth_date=coalesce($5::date,birth_date),name_key=$6,
+        inn_ciphertext=$7,inn_lookup=$8,passport_series_ciphertext=$9,passport_number_ciphertext=$10,
+        passport_lookup=$11 WHERE id=$1`,[id,input.employee.lastName,input.employee.firstName,value(input.employee.middleName),
+        input.employee.birthDate??null,[input.employee.lastName,input.employee.firstName,value(input.employee.middleName)??'']
+          .join(' ').trim().replace(/\s+/g,' ').toLocaleLowerCase('ru'),
+        inn?encryptPii(piiKey,id,'inn',inn):null,inn?piiLookup(piiKey,'inn',inn):null,
+        passportSeries?encryptPii(piiKey,id,'passport_series',passportSeries):null,
+        passportNumber?encryptPii(piiKey,id,'passport_number',passportNumber):null,
+        passportKey?piiLookup(piiKey,'passport',passportKey):null]);
+      await client.query(`INSERT INTO employee_profiles (employee_id,last_name_tg,first_name_tg,middle_name_tg,
+        position_name_tg,phone_office,phone_short,work_email,work_city,work_office,contract_until,
+        birth_place_ciphertext,phone_mobile_ciphertext,phone_mobile2_ciphertext,telegram_ciphertext,address_ciphertext,
+        marital_status,children_ciphertext,sin_ciphertext,military_duty,driver_license_ciphertext,badge_issue_date,
+        badge_valid_until,source_system,source_payload_sha256,updated_at,updated_by)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,
+          'manual',NULL,now(),$24)
+        ON CONFLICT (employee_id) DO UPDATE SET last_name_tg=EXCLUDED.last_name_tg,first_name_tg=EXCLUDED.first_name_tg,
+          middle_name_tg=EXCLUDED.middle_name_tg,position_name_tg=EXCLUDED.position_name_tg,
+          phone_office=EXCLUDED.phone_office,phone_short=EXCLUDED.phone_short,work_email=EXCLUDED.work_email,
+          work_city=EXCLUDED.work_city,work_office=EXCLUDED.work_office,contract_until=EXCLUDED.contract_until,
+        birth_place_ciphertext=CASE WHEN $25 THEN EXCLUDED.birth_place_ciphertext ELSE employee_profiles.birth_place_ciphertext END,
+          phone_mobile_ciphertext=CASE WHEN $25 THEN EXCLUDED.phone_mobile_ciphertext ELSE employee_profiles.phone_mobile_ciphertext END,
+          phone_mobile2_ciphertext=CASE WHEN $25 THEN EXCLUDED.phone_mobile2_ciphertext ELSE employee_profiles.phone_mobile2_ciphertext END,
+          telegram_ciphertext=CASE WHEN $25 THEN EXCLUDED.telegram_ciphertext ELSE employee_profiles.telegram_ciphertext END,
+          address_ciphertext=CASE WHEN $25 THEN EXCLUDED.address_ciphertext ELSE employee_profiles.address_ciphertext END,
+          marital_status=CASE WHEN $25 THEN EXCLUDED.marital_status ELSE employee_profiles.marital_status END,
+          children_ciphertext=CASE WHEN $25 THEN EXCLUDED.children_ciphertext ELSE employee_profiles.children_ciphertext END,
+          sin_ciphertext=CASE WHEN $26 THEN EXCLUDED.sin_ciphertext ELSE employee_profiles.sin_ciphertext END,
+          military_duty=CASE WHEN $26 THEN EXCLUDED.military_duty ELSE employee_profiles.military_duty END,
+          driver_license_ciphertext=CASE WHEN $26 THEN EXCLUDED.driver_license_ciphertext ELSE employee_profiles.driver_license_ciphertext END,
+          badge_issue_date=CASE WHEN $26 THEN EXCLUDED.badge_issue_date ELSE employee_profiles.badge_issue_date END,
+          badge_valid_until=CASE WHEN $26 THEN EXCLUDED.badge_valid_until ELSE employee_profiles.badge_valid_until END,
+          source_system='manual',source_payload_sha256=NULL,updated_at=now(),updated_by=EXCLUDED.updated_by`,[
+        id,value(input.profile.lastNameTg),value(input.profile.firstNameTg),value(input.profile.middleNameTg),
+        value(input.profile.positionNameTg),value(input.profile.phoneOffice),value(input.profile.phoneShort),
+        value(input.profile.workEmail),value(input.profile.workCity),value(input.profile.workOffice),input.profile.contractUntil,
+        ciphertext('birth_place',input.profile.personal?.birthPlace),ciphertext('phone_mobile',input.profile.personal?.phoneMobile),
+        ciphertext('phone_mobile2',input.profile.personal?.phoneMobile2),ciphertext('telegram',input.profile.personal?.telegram),
+        ciphertext('address',input.profile.personal?.address),input.profile.personal?.maritalStatus,
+        ciphertext('children',input.profile.personal?.children),ciphertext('sin',input.profile.restricted?.sin),
+        input.profile.restricted?.militaryDuty,ciphertext('driver_license',input.profile.restricted?.driverLicense),
+        input.profile.restricted?.badgeIssueDate,input.profile.restricted?.badgeValidUntil,user.id,
+        input.profile.personal!==undefined,input.profile.restricted!==undefined]);
+      const changed=['employee.lastName','employee.firstName','employee.middleName','profile.work',
+        ...(personal?['employee.birthDate','profile.personal']:[]),...(sensitive?['employee.identity','profile.restricted']:[])];
+      await client.query(`INSERT INTO employee_profile_audit_events
+        (employee_id,actor_id,event_type,changed_fields,source_system,reference)
+        VALUES ($1,$2,'profile_updated',$3,'manual',$4)`,[id,user.id,changed,input.reason]);
+      await client.query('COMMIT');
+    } catch(error:unknown) {
+      await client.query('ROLLBACK');
+      if((error as {code?:string}).code==='23505')throw new ConflictException('ИНН или паспорт уже закреплён за другим сотрудником');
+      throw error;
+    } finally {client.release();}
   }
 
   async appointmentHistory(id:string,date:string,user:AuthUser,recordedAt?:string):Promise<AppointmentHistory> {
