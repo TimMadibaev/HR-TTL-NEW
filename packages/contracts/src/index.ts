@@ -81,8 +81,26 @@ export type EmployeeList = z.infer<typeof employeeListSchema>;
 
 export const appointmentSchema = z.object({
   id: z.uuid(), kind: z.enum(['primary', 'secondary']), positionId: z.string(), positionName: z.string(),
+  organizationPath: z.array(z.string()).optional(),
   fte: z.number(), effectiveFrom: z.iso.date(), effectiveTo: z.iso.date().nullable(),
   status: z.enum(['planned', 'active', 'ended', 'cancelled']),
+});
+export const employeeProfileSchema = z.object({
+  fullNameTg: z.string().nullable(),
+  work: z.object({
+    positionNameTg: z.string().nullable(), phoneOffice: z.string().nullable(), phoneShort: z.string().nullable(),
+    email: z.string().nullable(), city: z.string().nullable(), office: z.string().nullable(),
+    contractUntil: z.iso.date().nullable(),
+  }),
+  personal: z.object({
+    birthPlace: z.string().nullable(), phoneMobile: z.string().nullable(), phoneMobile2: z.string().nullable(),
+    telegram: z.string().nullable(), address: z.string().nullable(), maritalStatus: z.string().nullable(),
+    children: z.string().nullable(),
+  }),
+  restricted: z.object({
+    sin: z.string().nullable(), militaryDuty: z.boolean().nullable(), driverLicense: z.string().nullable(),
+    badgeIssueDate: z.iso.date().nullable(), badgeValidUntil: z.iso.date().nullable(),
+  }),
 });
 export const employeeDetailSchema = z.object({
   employee: z.object({
@@ -90,6 +108,7 @@ export const employeeDetailSchema = z.object({
     inn: z.string().nullable(), passportSeries: z.string().nullable(), passportNumber: z.string().nullable(),
   }),
   visibility: z.object({ personal: z.boolean(), sensitive: z.boolean() }),
+  profile: employeeProfileSchema,
   assignments: z.array(appointmentSchema),
 });
 export type EmployeeDetail = z.infer<typeof employeeDetailSchema>;

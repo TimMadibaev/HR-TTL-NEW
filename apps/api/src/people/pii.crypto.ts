@@ -1,13 +1,14 @@
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from 'node:crypto';
 
-type Field = 'inn' | 'passport_series' | 'passport_number';
+export type PiiField = 'inn' | 'passport_series' | 'passport_number' | 'birth_place' | 'phone_mobile'
+  | 'phone_mobile2' | 'telegram' | 'address' | 'sin' | 'children' | 'driver_license';
 
 function derived(key: Buffer, purpose: 'encrypt' | 'lookup'): Buffer {
   if (key.length !== 32) throw new Error('PII key must be 32 bytes');
   return Buffer.from(hkdfSync('sha256', key, Buffer.alloc(0), `ttl-hr-pii-v1:${purpose}`, 32));
 }
 
-export function encryptPii(key: Buffer, employeeId: string, field: Field, value: string): string {
+export function encryptPii(key: Buffer, employeeId: string, field: PiiField, value: string): string {
   const nonce = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', derived(key, 'encrypt'), nonce, { authTagLength: 16 });
   cipher.setAAD(Buffer.from(`ttl-hr:employee:${employeeId}:${field}`, 'utf8'));
@@ -15,7 +16,7 @@ export function encryptPii(key: Buffer, employeeId: string, field: Field, value:
   return `v1:${Buffer.concat([nonce, cipher.getAuthTag(), encrypted]).toString('base64')}`;
 }
 
-export function decryptPii(key: Buffer, employeeId: string, field: Field, encoded: string | null): string | null {
+export function decryptPii(key: Buffer, employeeId: string, field: PiiField, encoded: string | null): string | null {
   if (encoded === null) return null;
   if (!encoded.startsWith('v1:')) throw new Error('Unsupported PII ciphertext version');
   const payload = Buffer.from(encoded.slice(3), 'base64');

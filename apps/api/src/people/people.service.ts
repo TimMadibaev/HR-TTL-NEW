@@ -21,6 +21,16 @@ function position(id: string, nodes: OrganizationNode[] = approvedStructure.root
   }
   return null;
 }
+function findOrganizationPath(id:string,nodes:OrganizationNode[],parents:string[]):string[]|null {
+  for(const node of nodes){
+    if(node.id===id&&node.kind==='position')return parents;
+    const next=node.kind==='position'?parents:[...parents,node.name];
+    const found=findOrganizationPath(id,node.children,next);
+    if(found)return found;
+  }
+  return null;
+}
+function organizationPath(id:string):string[]{return findOrganizationPath(id,approvedStructure.roots,[])??[];}
 function validateAssignments(assignments: HireDraftRequest['assignments']): void {
   if (assignments.filter((item) => item.kind === 'primary').length !== 1) {
     throw new BadRequestException('Требуется ровно одно основное назначение');
@@ -102,8 +112,19 @@ export class PeopleService {
     const result = await this.db.pool.query<{
       id: string; full_name: string; status: EmployeeDetail['employee']['status']; birth_date: string;
       inn_ciphertext: string | null; passport_series_ciphertext: string | null; passport_number_ciphertext: string | null;
-    }>(`SELECT id,concat_ws(' ',last_name,first_name,middle_name) AS full_name,status,
-      birth_date::text,inn_ciphertext,passport_series_ciphertext,passport_number_ciphertext FROM employees WHERE id=$1`, [id]);
+      last_name_tg:string|null;first_name_tg:string|null;middle_name_tg:string|null;position_name_tg:string|null;
+      phone_office:string|null;phone_short:string|null;work_email:string|null;work_city:string|null;work_office:string|null;
+      contract_until:string|null;badge_issue_date:string|null;badge_valid_until:string|null;
+      birth_place_ciphertext:string|null;phone_mobile_ciphertext:string|null;phone_mobile2_ciphertext:string|null;
+      telegram_ciphertext:string|null;address_ciphertext:string|null;sin_ciphertext:string|null;
+      children_ciphertext:string|null;driver_license_ciphertext:string|null;marital_status:string|null;military_duty:boolean|null;
+    }>(`SELECT e.id,concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS full_name,e.status,
+      e.birth_date::text,e.inn_ciphertext,e.passport_series_ciphertext,e.passport_number_ciphertext,
+      p.last_name_tg,p.first_name_tg,p.middle_name_tg,p.position_name_tg,p.phone_office,p.phone_short,p.work_email,
+      p.work_city,p.work_office,p.contract_until::text,p.badge_issue_date::text,p.badge_valid_until::text,
+      p.birth_place_ciphertext,p.phone_mobile_ciphertext,p.phone_mobile2_ciphertext,p.telegram_ciphertext,
+      p.address_ciphertext,p.sin_ciphertext,p.children_ciphertext,p.driver_license_ciphertext,p.marital_status,p.military_duty
+      FROM employees e LEFT JOIN employee_profiles p ON p.employee_id=e.id WHERE e.id=$1`, [id]);
     const row = result.rows[0];
     if (!row) throw new NotFoundException('Сотрудник не найден');
     const appointments = await this.db.pool.query<{id:string;kind:'primary'|'secondary';position_id:string;position_name:string;
@@ -128,10 +149,27 @@ export class PeopleService {
     const passportSeries=sensitive ? decryptPii(piiKey,id,'passport_series',row.passport_series_ciphertext) : null;
     const passportNumber=sensitive ? decryptPii(piiKey,id,'passport_number',row.passport_number_ciphertext) : null;
     if (sensitive) await this.access.auditSensitiveView(user.id,id);
+    const fullNameTg=[row.last_name_tg,row.first_name_tg,row.middle_name_tg].filter(Boolean).join(' ')||null;
     return { employee: { id: row.id, fullName: row.full_name, status: row.status, birthDate: personal ? row.birth_date : null,
-      inn,passportSeries,passportNumber }, visibility:{personal,sensitive},
+      inn,passportSeries,passportNumber }, visibility:{personal,sensitive}, profile:{fullNameTg,work:{
+        positionNameTg:row.position_name_tg,phoneOffice:row.phone_office,phoneShort:row.phone_short,email:row.work_email,
+        city:row.work_city,office:row.work_office,contractUntil:row.contract_until,
+      },personal:{
+        birthPlace:personal?decryptPii(piiKey,id,'birth_place',row.birth_place_ciphertext):null,
+        phoneMobile:personal?decryptPii(piiKey,id,'phone_mobile',row.phone_mobile_ciphertext):null,
+        phoneMobile2:personal?decryptPii(piiKey,id,'phone_mobile2',row.phone_mobile2_ciphertext):null,
+        telegram:personal?decryptPii(piiKey,id,'telegram',row.telegram_ciphertext):null,
+        address:personal?decryptPii(piiKey,id,'address',row.address_ciphertext):null,
+        maritalStatus:personal?row.marital_status:null,
+        children:personal?decryptPii(piiKey,id,'children',row.children_ciphertext):null,
+      },restricted:{
+        sin:sensitive?decryptPii(piiKey,id,'sin',row.sin_ciphertext):null,
+        militaryDuty:sensitive?row.military_duty:null,
+        driverLicense:sensitive?decryptPii(piiKey,id,'driver_license',row.driver_license_ciphertext):null,
+        badgeIssueDate:sensitive?row.badge_issue_date:null,badgeValidUntil:sensitive?row.badge_valid_until:null,
+      }},
       assignments: appointments.rows.map((a) => ({ id:a.id, kind:a.kind, positionId:a.position_id,
-        positionName:a.position_name, fte:Number(a.fte), effectiveFrom:a.effective_from,
+        positionName:a.position_name,organizationPath:organizationPath(a.position_id), fte:Number(a.fte), effectiveFrom:a.effective_from,
         effectiveTo:a.effective_to, status:a.status })) };
   }
 
