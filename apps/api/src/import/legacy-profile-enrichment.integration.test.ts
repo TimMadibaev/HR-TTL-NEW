@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { Pool } from 'pg';
 import { getConfig } from '../config';
-import { decryptPii } from '../people/pii.crypto';
+import { decryptPii, encryptPii } from '../people/pii.crypto';
 import { applyLegacyProfileEnrichment, checkLegacyProfileEnrichment } from './legacy-profile-enrichment';
 import { legacySourceKeyLookup } from './legacy-import-target';
 
@@ -25,6 +25,9 @@ test('legacy profile enrichment is dry-run gated, encrypted, audited and idempot
     [runId,sourceSystem,hash(`${runId}:input`),hash(`${runId}:mapping`),userId]);
     await pool.query(`INSERT INTO legacy_import_records(run_id,source_system,source_key_lookup,employee_id,payload_sha256)
       VALUES($1,$2,$3,$4,$5)`,[runId,sourceSystem,legacySourceKeyLookup(config.piiKey,sourceSystem,sourceKey),employeeId,hash('payload')]);
+    const preservedBirthPlace=encryptPii(config.piiKey,employeeId,'birth_place','Внесено вручную');
+    await pool.query(`INSERT INTO employee_profiles(employee_id,work_office,birth_place_ciphertext,updated_by)
+      VALUES($1,'Ручной офис',$2,$3)`,[employeeId,preservedBirthPlace,userId]);
     const record={lastNameTg:'Санҷиш',firstNameTg:'Корманд',middleNameTg:null,positionNameTg:'Мутахассис',
       phoneOffice:'100',phoneShort:'10',workEmail:'employee@example.invalid',workCity:'Душанбе',workOffice:'101',
       contractUntil:'2027-12-31',badgeIssueDate:null,badgeValidUntil:null,birthPlace:'Душанбе',
@@ -34,14 +37,15 @@ test('legacy profile enrichment is dry-run gated, encrypted, audited and idempot
       exportedAt:'2026-11-29T00:00:00.000Z',records:[{sourceKey,...record},{sourceKey:missingKey,...record}]});
     const client=await pool.connect();try{await client.query('BEGIN');
       const report=await checkLegacyProfileEnrichment(client,raw,config.piiKey,runId,'2026-11-29T01:00:00.000Z');
-      assert.equal(report.matchedRecords,1);assert.equal(report.unmatchedRecords,1);assert.equal(report.newProfiles,1);
+      assert.equal(report.matchedRecords,1);assert.equal(report.unmatchedRecords,1);assert.equal(report.changedProfiles,1);
       const applied=await applyLegacyProfileEnrichment(client,raw,JSON.stringify(report),config.piiKey,runId,'test-backup-001');
-      assert.deepEqual(applied,{inserted:1,updated:0,unchanged:0,unmatched:1});await client.query('COMMIT');
+      assert.deepEqual(applied,{inserted:0,updated:1,unchanged:0,unmatched:1});await client.query('COMMIT');
     }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
-    const stored=await pool.query<{birth_place_ciphertext:string;phone_mobile_ciphertext:string;source_payload_sha256:string}>(
-      `SELECT birth_place_ciphertext,phone_mobile_ciphertext,source_payload_sha256 FROM employee_profiles WHERE employee_id=$1`,[employeeId]);
+    const stored=await pool.query<{work_office:string;birth_place_ciphertext:string;phone_mobile_ciphertext:string;source_payload_sha256:string}>(
+      `SELECT work_office,birth_place_ciphertext,phone_mobile_ciphertext,source_payload_sha256 FROM employee_profiles WHERE employee_id=$1`,[employeeId]);
     assert.ok(stored.rows[0]!.birth_place_ciphertext.startsWith('v1:'));
-    assert.equal(decryptPii(config.piiKey,employeeId,'birth_place',stored.rows[0]!.birth_place_ciphertext),'Душанбе');
+    assert.equal(stored.rows[0]!.work_office,'Ручной офис');
+    assert.equal(decryptPii(config.piiKey,employeeId,'birth_place',stored.rows[0]!.birth_place_ciphertext),'Внесено вручную');
     assert.equal(decryptPii(config.piiKey,employeeId,'phone_mobile',stored.rows[0]!.phone_mobile_ciphertext),'+992000000000');
     const audit=await pool.query<{changed_fields:string[];reference:string}>(
       `SELECT changed_fields,reference FROM employee_profile_audit_events WHERE employee_id=$1`,[employeeId]);
