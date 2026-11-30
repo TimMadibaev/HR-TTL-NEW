@@ -99,8 +99,15 @@ test('employee dynamic route renders its complete protected card',async({page})=
   await page.goto(`/employees/${fixture.employeeId}`,{waitUntil:'networkidle'});
   await expect(page.getByRole('heading',{level:1,name:/Тестовый Сотрудник Экран/})).toBeVisible();
   await expect(page.getByAltText('Фотография сотрудника Тестовый Сотрудник Экран')).toBeVisible();
-  await expect(page.getByRole('button',{name:'Редактировать'})).toBeVisible();
-  await page.getByRole('button',{name:'Редактировать'}).click();
+  await expect(page.getByRole('button',{name:'Заменить фото'})).toBeVisible();
+  await page.getByRole('button',{name:'Редактировать фото'}).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Подготовить фотографию'})).toBeVisible();
+  await expect(page.getByRole('img',{name:'Предпросмотр фотографии сотрудника Тестовый Сотрудник Экран'})).toBeVisible();
+  await expect(page.getByLabel('Масштаб')).toBeVisible();
+  await page.getByRole('button',{name:'Закрыть редактор фотографии'}).click();
+  await expect(page.getByRole('button',{name:'Редактировать',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Редактировать',exact:true}).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.getByRole('heading',{name:'Сведения о сотруднике'})).toBeVisible();
   await expect(page.getByLabel('Основание изменения')).toBeVisible();

@@ -20,6 +20,7 @@ import { EmployeeDocuments } from './employee-documents';
 import { EmployeePhotoConsent } from './employee-photo-consent';
 import { EmployeeProfileSections } from './employee-profile-sections';
 import { EmployeeProfileEditor } from './employee-profile-editor';
+import { EmployeePhotoEditor } from './employee-photo-editor';
 import { EmployeeEmployment } from './employee-employment';
 import { EmployeeAppointmentHistory } from './employee-appointment-history';
 
@@ -186,9 +187,11 @@ function Card({id,session}:{id:string;session:AuthSession}) {
     <Link className="employee-back" href="/employees"><FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" /> К реестру</Link>
     {error ? <div className="employee-empty" role="alert"><FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" /><h1>Карточка недоступна</h1><p>{error}</p></div>
       : !record ? <div className="employee-empty" aria-live="polite">Загружаем карточку…</div> : <>
-        <div className="employee-card-header"><span className={`employee-card-avatar ${record.photo?'has-photo':''}`}>{record.photo
+        <div className="employee-card-header"><div className="employee-card-photo"><span className={`employee-card-avatar ${record.photo?'has-photo':''}`}>{record.photo
           ?<Image src={`${record.photo.url}?v=${encodeURIComponent(record.photo.documentId)}`} alt={`Фотография сотрудника ${record.employee.fullName}`} width={112} height={112} unoptimized/>
-          :<FontAwesomeIcon icon={faUser} aria-hidden="true" />}</span><div className="employee-card-headline"><div className="section-eyebrow">КАРТОЧКА СОТРУДНИКА</div><h1>{record.employee.fullName}</h1><div className="employee-card-summary"><span className="employee-status">{employeeStatusLabels[record.employee.status]}</span><span>{primary ? `${record.employee.status==='candidate'?'Планируется: ':''}${primary.positionName}` : 'Основная должность не назначена'}</span><span>Совмещений: {secondaryCount}</span><span>{record.employee.status==='candidate'?'План: ':''}Ставка: {totalFte.toLocaleString('ru-RU')}</span></div></div></div>
+          :<FontAwesomeIcon icon={faUser} aria-hidden="true" />}</span>{record.actions.manageDocuments&&<EmployeePhotoEditor employeeId={id}
+            employeeName={record.employee.fullName} currentPhotoUrl={record.photo?`${record.photo.url}?v=${encodeURIComponent(record.photo.documentId)}`:null}
+            session={session} onSaved={()=>void refreshRecord().catch(()=>undefined)}/>}</div><div className="employee-card-headline"><div className="section-eyebrow">КАРТОЧКА СОТРУДНИКА</div><h1>{record.employee.fullName}</h1><div className="employee-card-summary"><span className="employee-status">{employeeStatusLabels[record.employee.status]}</span><span>{primary ? `${record.employee.status==='candidate'?'Планируется: ':''}${primary.positionName}` : 'Основная должность не назначена'}</span><span>Совмещений: {secondaryCount}</span><span>{record.employee.status==='candidate'?'План: ':''}Ставка: {totalFte.toLocaleString('ru-RU')}</span></div></div></div>
         {(record.actions.updateProfile||canTerminate)&&!terminating&&!closingId&&!transferringId&&<div className="employee-card-actions">
           {record.actions.updateProfile&&<EmployeeProfileEditor record={record} session={session} onSaved={setRecord}/>}
           {canTerminate&&<button className="secondary-button termination-trigger" type="button" disabled={busy} onClick={openTermination}><FontAwesomeIcon icon={faUserMinus} aria-hidden="true" /> Подготовить увольнение</button>}
