@@ -7,6 +7,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCircleExclamation,faFloppyDisk,faPenToSquare,faXmark } from '@fortawesome/free-solid-svg-icons';
 import type { AuthSession,EmployeeDetail,UpdateEmployeeProfileRequest } from '@ttl-hr/contracts';
 import { updateEmployeeProfile } from '@/lib/employees';
+import { driverLicenseCategories,workOffices } from '@/lib/hr-reference-data';
 
 const value=(input:FormDataEntryValue|null):string|null=>{
   const text=typeof input==='string'?input.trim():'';return text||null;
@@ -15,6 +16,10 @@ const value=(input:FormDataEntryValue|null):string|null=>{
 export function EmployeeProfileEditor({record,session,onSaved}:{record:EmployeeDetail;session:AuthSession;
   onSaved:(record:EmployeeDetail)=>void}) {
   const [open,setOpen]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState<string|null>(null);
+  const officeOptions=record.profile.work.office&&!workOffices.includes(record.profile.work.office as typeof workOffices[number])
+    ?[record.profile.work.office,...workOffices]:[...workOffices];
+  const licenseOptions=record.profile.restricted.driverLicense&&!driverLicenseCategories.includes(record.profile.restricted.driverLicense as typeof driverLicenseCategories[number])
+    ?[record.profile.restricted.driverLicense,...driverLicenseCategories]:[...driverLicenseCategories];
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();if(busy)return;const data=new FormData(event.currentTarget);setBusy(true);setError(null);
     const request:UpdateEmployeeProfileRequest={reason:String(data.get('reason')??'').trim(),employee:{
@@ -71,7 +76,7 @@ export function EmployeeProfileEditor({record,session,onSaved}:{record:EmployeeD
           <label>Внутренний номер<input name="phoneShort" maxLength={50} defaultValue={record.profile.work.phoneShort??''}/></label>
           <label>Рабочая почта<input name="workEmail" type="email" maxLength={254} defaultValue={record.profile.work.email??''}/></label>
           <label>Рабочий город<input name="workCity" maxLength={160} defaultValue={record.profile.work.city??''}/></label>
-          <label>Офис / кабинет<input name="workOffice" maxLength={160} defaultValue={record.profile.work.office??''}/></label>
+          <label>Офис<select name="workOffice" defaultValue={record.profile.work.office??''}><option value="">Не указан</option>{officeOptions.map((office)=><option key={office} value={office}>{office}</option>)}</select></label>
           <label>Договор действует до<input name="contractUntil" type="date" defaultValue={record.profile.work.contractUntil??''}/></label>
         </div></fieldset>
         {record.visibility.personal&&<fieldset><legend>Личные сведения</legend><div className="employee-editor-grid">
@@ -89,7 +94,7 @@ export function EmployeeProfileEditor({record,session,onSaved}:{record:EmployeeD
           <label>Номер паспорта<input name="passportNumber" maxLength={32} defaultValue={record.employee.passportNumber??''}/></label>
           <label>СИН<input name="sin" maxLength={100} defaultValue={record.profile.restricted.sin??''}/></label>
           <label>Воинская обязанность<select name="militaryDuty" defaultValue={record.profile.restricted.militaryDuty===null?'':String(record.profile.restricted.militaryDuty)}><option value="">Не указано</option><option value="true">Да</option><option value="false">Нет</option></select></label>
-          <label>Водительское удостоверение<input name="driverLicense" maxLength={200} defaultValue={record.profile.restricted.driverLicense??''}/></label>
+          <label>Категория водительских прав<select name="driverLicense" defaultValue={record.profile.restricted.driverLicense??''}><option value="">Нет / не указано</option>{licenseOptions.map((category)=><option key={category} value={category}>{category}</option>)}</select></label>
           <label>Удостоверение выдано<input name="badgeIssueDate" type="date" defaultValue={record.profile.restricted.badgeIssueDate??''}/></label>
           <label>Удостоверение действует до<input name="badgeValidUntil" type="date" defaultValue={record.profile.restricted.badgeValidUntil??''}/></label>
         </div></fieldset>}

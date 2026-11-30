@@ -111,6 +111,9 @@ test('employee dynamic route renders its complete protected card',async({page})=
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.getByRole('heading',{name:'Сведения о сотруднике'})).toBeVisible();
   await expect(page.getByLabel('Основание изменения')).toBeVisible();
+  await expect(page.getByRole('combobox',{name:'Офис',exact:true})).toBeVisible();
+  await expect(page.getByRole('combobox',{name:'Семейное положение'})).toBeVisible();
+  await expect(page.getByRole('combobox',{name:'Категория водительских прав'})).toBeVisible();
   await page.getByRole('button',{name:'Закрыть'}).click();
   const assignments=page.getByRole('region',{name:'Назначения и совмещения'});
   await expect(assignments.getByRole('heading',{name:'Назначения и совмещения'})).toBeVisible();
@@ -135,6 +138,21 @@ test('HR can review the controlled photo consent dialog',async({page})=>{
   await page.waitForTimeout(500);
   await assertPageQuality(page,errors);
   await page.getByRole('button',{name:'Закрыть окно'}).click();
+  await pool.query("UPDATE users SET role='platform_admin' WHERE id=$1",[fixture.userId]);
+});
+
+test('hire form limits the position list to the selected department',async({page})=>{
+  const errors=collectConsoleErrors(page);
+  await pool.query("UPDATE users SET role='hr_admin' WHERE id=$1",[fixture.userId]);
+  await page.goto('/employees/new',{waitUntil:'networkidle'});
+  const department=page.getByLabel('Отдел').first();
+  const position=page.getByLabel('Должность').first();
+  await expect(department).toBeVisible();
+  await expect(position).toBeDisabled();
+  await department.selectOption({index:1});
+  await expect(position).toBeEnabled();
+  expect(await position.locator('option').count()).toBeGreaterThan(1);
+  await assertPageQuality(page,errors);
   await pool.query("UPDATE users SET role='platform_admin' WHERE id=$1",[fixture.userId]);
 });
 

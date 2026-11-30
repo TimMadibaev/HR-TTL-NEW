@@ -9,7 +9,7 @@ import {
   faArrowLeft, faArrowRightArrowLeft, faBriefcase, faCalendarXmark,
   faCircleCheck, faCircleExclamation, faUser, faUserMinus,
 } from '@fortawesome/free-solid-svg-icons';
-import type { AuthSession, OrganizationNode } from '@ttl-hr/contracts';
+import type { AuthSession } from '@ttl-hr/contracts';
 import { ApiError, getOrganizationTree } from '@/lib/api';
 import {
   createEndSecondaryDraft, createTerminateEmployeeDraft, createTransferPrimaryDraft,
@@ -23,6 +23,7 @@ import { EmployeeProfileEditor } from './employee-profile-editor';
 import { EmployeePhotoEditor } from './employee-photo-editor';
 import { EmployeeEmployment } from './employee-employment';
 import { EmployeeAppointmentHistory } from './employee-appointment-history';
+import { organizationDepartments,organizationPositionOptions,type OrganizationPositionOption } from '@/lib/hr-reference-data';
 
 function formatDate(value:string):string {
   const [year,month,day]=value.split('-').map(Number);
@@ -34,12 +35,6 @@ function isIsoDate(value:string):boolean {
   const parsed=new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0,10)===value;
 }
-function positions(nodes:OrganizationNode[]):Array<{id:string;name:string}> {
-  return nodes.flatMap((node)=>[
-    ...(node.kind==='position' ? [{id:node.id,name:node.name}] : []),...positions(node.children),
-  ]);
-}
-
 const assignmentStatusLabels:Record<string,string>={planned:'Планируется',active:'Действует',ended:'Завершено'};
 const employeeStatusLabels:Record<string,string>={
   candidate:'Оформляется',active:'Работает',on_leave:'В отпуске',suspended:'Приостановлен',terminated:'Уволен',
@@ -51,12 +46,13 @@ function Card({id,session}:{id:string;session:AuthSession}) {
   const [record,setRecord]=useState<EmployeeDetail|null>(null);
   const [error,setError]=useState<string|null>(null);
   const [actionError,setActionError]=useState<string|null>(null);
-  const [positionsList,setPositionsList]=useState<Array<{id:string;name:string}>>([]);
+  const [positionsList,setPositionsList]=useState<OrganizationPositionOption[]>([]);
   const [positionsError,setPositionsError]=useState<string|null>(null);
   const [closingId,setClosingId]=useState<string|null>(null);
   const [closingDate,setClosingDate]=useState('');
   const [closingBasis,setClosingBasis]=useState('');
   const [transferringId,setTransferringId]=useState<string|null>(null);
+  const [transferDepartment,setTransferDepartment]=useState('');
   const [transferPosition,setTransferPosition]=useState('');
   const [transferFte,setTransferFte]=useState('1');
   const [transferDate,setTransferDate]=useState('');
@@ -88,7 +84,7 @@ function Card({id,session}:{id:string;session:AuthSession}) {
   useEffect(()=>{
     if (!canCreate) return;
     let active=true;
-    getOrganizationTree().then((tree)=>{if(active)setPositionsList(positions(tree.roots));})
+    getOrganizationTree().then((tree)=>{if(active)setPositionsList(organizationPositionOptions(tree.roots));})
       .catch(()=>{if(active)setPositionsError('Не удалось загрузить список должностей. Обновите страницу.');});
     return ()=>{active=false;};
   },[canCreate]);
@@ -113,13 +109,16 @@ function Card({id,session}:{id:string;session:AuthSession}) {
   const canTerminate=canCreate && Boolean(record && ['active','on_leave','suspended'].includes(record.employee.status));
   const affectedAssignments=record?.assignments.filter((assignment)=>
     assignment.status==='active' || assignment.status==='planned') ?? [];
+  const departments=organizationDepartments(positionsList);
 
   function openEnd(appointmentId:string) {
     setTerminating(false);setTransferringId(null);setClosingId(appointmentId);setClosingDate('');setClosingBasis('');
     setCreatedDraft(null);setActionError(null);
   }
   function openTransfer(appointmentId:string,fte:number) {
-    setTerminating(false);setClosingId(null);setTransferringId(appointmentId);setTransferPosition('');setTransferFte(String(fte));
+    const current=record?.assignments.find((assignment)=>assignment.id===appointmentId);
+    const currentOption=positionsList.find((option)=>option.id===current?.positionId);
+    setTerminating(false);setClosingId(null);setTransferringId(appointmentId);setTransferDepartment(currentOption?.departmentId??'');setTransferPosition('');setTransferFte(String(fte));
     setTransferDate('');setTransferBasis('');setCreatedDraft(null);setActionError(null);
   }
   function openTermination() {
@@ -204,7 +203,7 @@ function Card({id,session}:{id:string;session:AuthSession}) {
         <div className="employee-card-grid"><section className="employee-info-panel employee-assignment-panel" aria-labelledby="assignment-heading"><h2 id="assignment-heading">Назначения и совмещения</h2>{record.assignments.length===0?<p className="detail-muted">Назначений пока нет.</p>:<ul className="assignment-list">{record.assignments.map((assignment)=><li className="assignment-list-item" key={assignment.id}><div className="assignment-row-main"><span className="assignment-icon"><FontAwesomeIcon icon={faBriefcase} aria-hidden="true" /></span><span><strong>{assignment.positionName}</strong><small>{assignment.organizationPath?.length?`${assignment.organizationPath.join(' / ')} · `:''}{assignment.kind==='primary'?'Основная должность':'Совмещение'} · Ставка: {assignment.fte.toLocaleString('ru-RU')}</small><small>С {formatDate(assignment.effectiveFrom)}{assignment.effectiveTo?` по ${formatDate(assignment.effectiveTo)}`:''} · {assignmentStatusLabels[assignment.status]??assignment.status}</small></span></div>
             {canCreate && !terminating && assignment.status==='active' && assignment.kind==='primary' && transferringId!==assignment.id && <button className="secondary-button assignment-end-button" type="button" onClick={()=>openTransfer(assignment.id,assignment.fte)}><FontAwesomeIcon icon={faArrowRightArrowLeft} aria-hidden="true" /> Перевести</button>}
             {canCreate && !terminating && assignment.status==='active' && assignment.kind==='secondary' && closingId!==assignment.id && <button className="secondary-button assignment-end-button" type="button" onClick={()=>openEnd(assignment.id)}><FontAwesomeIcon icon={faCalendarXmark} aria-hidden="true" /> Завершить</button>}
-            {transferringId===assignment.id && <form className="assignment-end-form assignment-transfer-form" onSubmit={(event)=>void transferPrimary(event,assignment.id)}><p>Текущая должность сохранится до утверждения генеральным директором и наступления даты перевода.</p><label>Новая должность<select required value={transferPosition} onChange={(event)=>setTransferPosition(event.target.value)}><option value="">Выберите должность</option>{positionsList.filter((item)=>item.id!==assignment.positionId).map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Ставка<input required type="number" min="0.01" max="1" step="0.01" value={transferFte} onChange={(event)=>setTransferFte(event.target.value)} /></label><label>Дата перевода<input required type="date" min={assignment.effectiveFrom} value={transferDate} onChange={(event)=>setTransferDate(event.target.value)} /></label><label>Основание<textarea required minLength={3} maxLength={2000} rows={3} value={transferBasis} onChange={(event)=>setTransferBasis(event.target.value)} /></label>{positionsError && <p className="form-error" role="alert">{positionsError}</p>}<div><button className="primary-button" type="submit" disabled={busy||Boolean(positionsError)||!positionsList.length}>{busy?'Сохраняем…':'Создать проект'}</button><button className="secondary-button" type="button" disabled={busy} onClick={()=>setTransferringId(null)}>Отмена</button></div></form>}
+            {transferringId===assignment.id && <form className="assignment-end-form assignment-transfer-form" onSubmit={(event)=>void transferPrimary(event,assignment.id)}><p>Текущая должность сохранится до утверждения генеральным директором и наступления даты перевода.</p><label>Новый отдел<select required value={transferDepartment} onChange={(event)=>{setTransferDepartment(event.target.value);setTransferPosition('');}}><option value="">Выберите отдел</option>{departments.map((department)=><option key={department.id} value={department.id}>{department.name}</option>)}</select></label><label>Новая должность<select required disabled={!transferDepartment} value={transferPosition} onChange={(event)=>setTransferPosition(event.target.value)}><option value="">{transferDepartment?'Выберите должность':'Сначала выберите отдел'}</option>{positionsList.filter((item)=>item.departmentId===transferDepartment&&item.id!==assignment.positionId).map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Ставка<input required type="number" min="0.01" max="1" step="0.01" value={transferFte} onChange={(event)=>setTransferFte(event.target.value)} /></label><label>Дата перевода<input required type="date" min={assignment.effectiveFrom} value={transferDate} onChange={(event)=>setTransferDate(event.target.value)} /></label><label>Основание<textarea required minLength={3} maxLength={2000} rows={3} value={transferBasis} onChange={(event)=>setTransferBasis(event.target.value)} /></label>{positionsError && <p className="form-error" role="alert">{positionsError}</p>}<div><button className="primary-button" type="submit" disabled={busy||Boolean(positionsError)||!positionsList.length}>{busy?'Сохраняем…':'Создать проект'}</button><button className="secondary-button" type="button" disabled={busy} onClick={()=>setTransferringId(null)}>Отмена</button></div></form>}
             {closingId===assignment.id && <form className="assignment-end-form" onSubmit={(event)=>void endSecondary(event,assignment.id)}><p>Совмещение останется действующим до окончательного решения генерального директора.</p><label>Дата завершения<input required type="date" min={assignment.effectiveFrom} value={closingDate} onChange={(event)=>setClosingDate(event.target.value)} /></label><label>Основание<textarea required minLength={3} maxLength={2000} rows={3} value={closingBasis} onChange={(event)=>setClosingBasis(event.target.value)} /></label><div><button className="primary-button" type="submit" disabled={busy}>{busy?'Сохраняем…':'Создать проект'}</button><button className="secondary-button" type="button" disabled={busy} onClick={()=>setClosingId(null)}>Отмена</button></div></form>}
           </li>)}</ul>}</section></div>
         <EmployeeAppointmentHistory employeeId={id} />

@@ -4,21 +4,19 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft, faCircleCheck, faPlus, faTrashCan } from '@fortawesome/free-solid-svg-icons';
-import type { AuthSession, OrganizationNode } from '@ttl-hr/contracts';
+import type { AuthSession } from '@ttl-hr/contracts';
 import { ApiError, getOrganizationTree } from '@/lib/api';
 import { createHireDraft, peakFte, type HireDraftInput } from '@/lib/employees';
 import { hrRu } from '@/i18n/ru';
 import { EmployeeShell } from './employee-shell';
+import { organizationDepartments,organizationPositionOptions,type OrganizationPositionOption } from '@/lib/hr-reference-data';
 
-type Appointment = { id: number; kind: 'primary' | 'secondary'; positionId: string; fte: string; effectiveFrom: string; effectiveTo: string };
-function positions(nodes: OrganizationNode[]): Array<{ id: string; name: string }> {
-  return nodes.flatMap((node) => [...(node.kind === 'position' ? [{ id: node.id, name: node.name }] : []), ...positions(node.children)]);
-}
+type Appointment = { id: number; kind: 'primary' | 'secondary'; departmentId:string; positionId: string; fte: string; effectiveFrom: string; effectiveTo: string };
 
 function DraftForm({ session }: { session: AuthSession }) {
-  const [options, setOptions] = useState<Array<{ id: string; name: string }>>([]);
+  const [options, setOptions] = useState<OrganizationPositionOption[]>([]);
   const [optionsError, setOptionsError] = useState<string | null>(null);
-  const [rows, setRows] = useState<Appointment[]>([{ id: 1, kind: 'primary', positionId: '', fte: '1', effectiveFrom: '', effectiveTo: '' }]);
+  const [rows, setRows] = useState<Appointment[]>([{ id: 1, kind: 'primary', departmentId:'', positionId: '', fte: '1', effectiveFrom: '', effectiveTo: '' }]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nameWarning, setNameWarning] = useState<HireDraftInput | null>(null);
@@ -30,11 +28,12 @@ function DraftForm({ session }: { session: AuthSession }) {
   const errorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let active = true;
-    getOrganizationTree().then((tree) => { if (active) setOptions(positions(tree.roots)); }).catch(() => { if (active) setOptionsError('Не удалось загрузить должности. Обновите страницу.'); });
+    getOrganizationTree().then((tree) => { if (active) setOptions(organizationPositionOptions(tree.roots)); }).catch(() => { if (active) setOptionsError('Не удалось загрузить отделы и должности. Обновите страницу.'); });
     return () => { active = false; };
   }, []);
   const total = useMemo(() => peakFte(rows.map((row) => ({ ...row, fte: Number(row.fte) || 0 }))), [rows]);
   const fteValid = rows.every((row) => Number(row.fte) > 0 && Number(row.fte) <= 1) && total <= 2 && total > 0;
+  const departments=useMemo(()=>organizationDepartments(options),[options]);
   function changeRow(id: number, patch: Partial<Appointment>) { setRows((current) => current.map((row) => row.id === id ? { ...row, ...patch } : row)); setNameWarning(null); setAppointmentError(null); setDirty(true); }
   useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
   useEffect(() => {
@@ -91,8 +90,8 @@ function DraftForm({ session }: { session: AuthSession }) {
       <label>Фамилия <input name="lastName" required maxLength={100} autoComplete="family-name" /></label><label>Имя <input name="firstName" required maxLength={100} autoComplete="given-name" /></label><label>Отчество <input name="middleName" maxLength={100} /></label><label>Дата рождения <input name="birthDate" type="date" required /></label><label>ИНН <input name="inn" inputMode="numeric" maxLength={20} /></label><label>Серия паспорта <input name="passportSeries" maxLength={20} /></label><label>Номер паспорта <input name="passportNumber" maxLength={30} /></label>
     </div>{passportError && <p className="form-error" role="alert">{passportError}</p>}</section>
     <section className="employee-info-panel" aria-labelledby="appointments-heading"><div className="hire-section-heading"><h2 id="appointments-heading">Назначения</h2><span>Максимум одновременно: <strong className={fteValid ? '' : 'fte-over'}>{total.toLocaleString('ru-RU')} / 2,0</strong></span></div><p className="detail-muted">Одна основная должность и дополнительные совмещения. Все даты относятся к планируемым назначениям.</p>
-      {rows.map((row, index) => <fieldset className="appointment-row" key={row.id}><legend>{row.kind === 'primary' ? hrRu.primary : `${hrRu.secondary} ${index}`}</legend><div className="appointment-fields"><label>Должность <select required value={row.positionId} onChange={(event) => changeRow(row.id, { positionId: event.target.value })}><option value="">Выберите должность</option>{options.map((position) => <option key={position.id} value={position.id}>{position.name}</option>)}</select></label><label>{hrRu.fte} <input required type="number" min="0.01" max="1" step="0.01" value={row.fte} onChange={(event) => changeRow(row.id, { fte: event.target.value })} /></label><label>С даты <input required type="date" value={row.effectiveFrom} onChange={(event) => changeRow(row.id, { effectiveFrom: event.target.value })} /></label><label>По дату <input type="date" data-appointment-to={row.id} value={row.effectiveTo} onChange={(event) => changeRow(row.id, { effectiveTo: event.target.value })} /></label></div>{appointmentError === row.id && <p className="form-error" role="alert">Дата окончания должна быть не раньше даты начала.</p>}{row.kind === 'secondary' && <button className="secondary-button remove-appointment" type="button" onClick={() => { setRows((current) => current.filter((item) => item.id !== row.id)); setDirty(true); setNameWarning(null); }}><FontAwesomeIcon icon={faTrashCan} aria-hidden="true" /> Удалить совмещение</button>}</fieldset>)}
-      <button className="secondary-button" type="button" onClick={() => { setRows((current) => [...current, { id: Date.now(), kind: 'secondary', positionId: '', fte: '0.5', effectiveFrom: '', effectiveTo: '' }]); setDirty(true); setNameWarning(null); }}><FontAwesomeIcon icon={faPlus} aria-hidden="true" /> Добавить совмещение</button>
+      {rows.map((row, index) => <fieldset className="appointment-row" key={row.id}><legend>{row.kind === 'primary' ? hrRu.primary : `${hrRu.secondary} ${index}`}</legend><div className="appointment-fields"><label>Отдел <select required value={row.departmentId} onChange={(event) => changeRow(row.id, { departmentId:event.target.value,positionId:'' })}><option value="">Выберите отдел</option>{departments.map((department)=><option key={department.id} value={department.id}>{department.name}</option>)}</select></label><label>Должность <select required disabled={!row.departmentId} value={row.positionId} onChange={(event) => changeRow(row.id, { positionId: event.target.value })}><option value="">{row.departmentId?'Выберите должность':'Сначала выберите отдел'}</option>{options.filter((position)=>position.departmentId===row.departmentId).map((position) => <option key={position.id} value={position.id}>{position.name}</option>)}</select></label><label>{hrRu.fte} <input required type="number" min="0.01" max="1" step="0.01" value={row.fte} onChange={(event) => changeRow(row.id, { fte: event.target.value })} /></label><label>С даты <input required type="date" value={row.effectiveFrom} onChange={(event) => changeRow(row.id, { effectiveFrom: event.target.value })} /></label><label>По дату <input type="date" data-appointment-to={row.id} value={row.effectiveTo} onChange={(event) => changeRow(row.id, { effectiveTo: event.target.value })} /></label></div>{appointmentError === row.id && <p className="form-error" role="alert">Дата окончания должна быть не раньше даты начала.</p>}{row.kind === 'secondary' && <button className="secondary-button remove-appointment" type="button" onClick={() => { setRows((current) => current.filter((item) => item.id !== row.id)); setDirty(true); setNameWarning(null); }}><FontAwesomeIcon icon={faTrashCan} aria-hidden="true" /> Удалить совмещение</button>}</fieldset>)}
+      <button className="secondary-button" type="button" onClick={() => { setRows((current) => [...current, { id: Date.now(), kind: 'secondary', departmentId:'', positionId: '', fte: '0.5', effectiveFrom: '', effectiveTo: '' }]); setDirty(true); setNameWarning(null); }}><FontAwesomeIcon icon={faPlus} aria-hidden="true" /> Добавить совмещение</button>
       {!fteValid && <p className="form-error" role="alert">{hrRu.fteLimit}</p>}{optionsError && <p className="form-error" role="alert">{optionsError}</p>}
     </section><section className="employee-info-panel" aria-labelledby="basis-heading"><h2 id="basis-heading">Основание</h2><label className="basis-label">Укажите основание для кадрового изменения<textarea name="basis" required minLength={3} maxLength={1000} rows={4} /></label><p className="detail-muted">Не указывайте здесь паспорт, ИНН и медицинские сведения.</p></section>
     {error && <div className="form-error" role="alert" tabIndex={-1} ref={errorRef}>{error}</div>}{nameWarning && <div className="duplicate-review"><label><input type="checkbox" checked={reviewConfirmed} onChange={(event) => setReviewConfirmed(event.target.checked)} /> Я проверил(а) реестр и документы: это другой человек</label><button className="secondary-button" type="button" disabled={busy || !reviewConfirmed} onClick={() => void save({ ...nameWarning, confirmNameBirthMatch: true })}>Подтвердить создание проекта</button></div>}
