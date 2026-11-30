@@ -11,7 +11,8 @@ const profileRecordSchema=z.strictObject({
   positionNameTg:nullableText,phoneOffice:nullableText,phoneShort:nullableText,workEmail:nullableText,workCity:nullableText,
   workOffice:nullableText,contractUntil:nullableDate,badgeIssueDate:nullableDate,badgeValidUntil:nullableDate,
   birthPlace:nullableText,phoneMobile:nullableText,phoneMobile2:nullableText,telegram:nullableText,address:nullableText,
-  sin:nullableText,children:nullableText,driverLicense:nullableText,maritalStatus:nullableText,militaryDuty:z.boolean().nullable(),
+  sin:nullableText,children:nullableText,driverLicense:nullableText,
+  maritalStatus:z.enum(['single','married','divorced','widowed']).nullable(),militaryDuty:z.boolean().nullable(),
 });
 const profileEnrichmentSchema=z.strictObject({formatVersion:z.literal('ttl-legacy-profile-enrichment-v1'),
   sourceSystem:z.string().regex(/^[a-z0-9][a-z0-9._-]+$/),exportedAt:z.iso.datetime(),records:z.array(profileRecordSchema).max(200_000)});

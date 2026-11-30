@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseMysqlTableInserts } from './lib/mysql-dump.mjs';
+import { canonicalMaritalStatus,canonicalWorkCity,canonicalWorkOffice } from './lib/legacy-profile-values.mjs';
 
 function option(name) {
   const index = process.argv.indexOf(name);
@@ -43,11 +44,11 @@ const records = rows.map((row) => ({
   sourceKey: clean(row.public_id) ?? clean(row.nn),
   lastNameTg: clean(row.last_name_tj), firstNameTg: clean(row.first_name_tj), middleNameTg: clean(row.middle_name_tj),
   positionNameTg: clean(row.position_tj), phoneOffice: clean(row.phone_office), phoneShort: clean(row.phone_short),
-  workEmail: clean(row.email), workCity: clean(row.work_city), workOffice: clean(row.work_office),
+  workEmail: clean(row.email), workCity: canonicalWorkCity(clean(row.work_city)), workOffice: canonicalWorkOffice(clean(row.work_office)),
   contractUntil: date(row.contract_until), badgeIssueDate: date(row.badge_issue_date), badgeValidUntil: date(row.badge_valid_until),
   birthPlace: clean(row.birth_place), phoneMobile: clean(row.phone_mobile), phoneMobile2: clean(row.phone_mobile2),
   telegram: clean(row.telegram), address: clean(row.address), sin: clean(row.sin), children: clean(row.children),
-  driverLicense: clean(row.driver_license), maritalStatus: clean(row.marital_status), militaryDuty: boolean(row.military_duty),
+  driverLicense: clean(row.driver_license), maritalStatus: canonicalMaritalStatus(clean(row.marital_status)), militaryDuty: boolean(row.military_duty),
 }));
 if (records.some((record) => !record.sourceKey)) throw new Error('A legacy profile is missing its source key');
 if (new Set(records.map((record) => record.sourceKey)).size !== records.length) throw new Error('Legacy profile source keys are not unique');

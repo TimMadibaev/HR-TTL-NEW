@@ -13,7 +13,9 @@ async function main():Promise<void>{
       (SELECT count(*)::text FROM employee_profiles) profiles,
       (SELECT count(*)::text FROM legacy_import_records) import_records,
       (SELECT count(*)::text FROM legacy_import_runs WHERE status='applied') applied_runs,
-      (SELECT count(*)::text FROM employee_profile_audit_events WHERE event_type='legacy_enriched') enrichment_events`);
+      (SELECT count(*)::text FROM employee_profile_audit_events WHERE event_type='legacy_enriched') enrichment_events,
+      (SELECT count(DISTINCT employee_id)::text FROM employee_documents WHERE document_type='photo') employees_with_photo,
+      (SELECT count(*)::text FROM employee_documents WHERE document_type='photo' AND status='clean') clean_photos`);
     const runs=await pool.query<{id:string;source_system:string;records:string}>(`SELECT r.id,r.source_system,
       count(i.id)::text records FROM legacy_import_runs r LEFT JOIN legacy_import_records i ON i.run_id=r.id
       WHERE r.status='applied' GROUP BY r.id,r.source_system ORDER BY r.applied_at DESC NULLS LAST`);
