@@ -68,7 +68,7 @@ export class PeopleService {
     const access = await this.access.context(user);
     const result = await this.db.pool.query<{
       id: string; full_name: string; status: EmployeeList['items'][number]['status']; primary_position_name: string | null;
-      total_fte: string; secondary_count: string; position_ids: string[];
+      total_fte: string; secondary_count: string; position_ids: string[]; photo_document_id:string|null;
     }>(`SELECT e.id, concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS full_name, e.status,
       coalesce(
         max(a.position_name) FILTER (WHERE a.kind='primary' AND a.status='active'),
@@ -84,7 +84,8 @@ export class PeopleService {
         ELSE count(a.id) FILTER (WHERE a.kind='secondary' AND a.status='active') END)::text AS secondary_count,
       coalesce(array_remove(array_agg(a.position_id) FILTER (WHERE a.status='active'
         OR (a.status='planned' AND appointment_draft.type='hire' AND appointment_draft.status<>'rejected')
-        OR (e.status='terminated' AND a.status='ended')),NULL),ARRAY[]::text[]) AS position_ids
+        OR (e.status='terminated' AND a.status='ended')),NULL),ARRAY[]::text[]) AS position_ids,
+      photo.id AS photo_document_id
       FROM employees e LEFT JOIN appointments a ON a.employee_id=e.id
       LEFT JOIN legacy_incomplete_employees incomplete ON incomplete.employee_id=e.id AND incomplete.completed_at IS NULL
       LEFT JOIN personnel_change_drafts appointment_draft ON appointment_draft.id=a.draft_id
@@ -102,11 +103,17 @@ export class PeopleService {
           GROUP BY start_date.effective_from
         ) at_start
       ) peak ON true
-      GROUP BY e.id,peak.total_fte,incomplete.source_position_name ORDER BY e.last_name,e.first_name,e.id`);
+      LEFT JOIN LATERAL (
+        SELECT d.id FROM employee_documents d
+        WHERE d.employee_id=e.id AND d.document_type='photo' AND d.status='clean'
+        ORDER BY d.created_at DESC,d.id DESC LIMIT 1
+      ) photo ON true
+      GROUP BY e.id,peak.total_fte,incomplete.source_position_name,photo.id ORDER BY e.last_name,e.first_name,e.id`);
     const visible = result.rows.filter((row) => this.access.canView(access,'work',row.position_ids,false,
       !(row.status==='terminated' && user.role==='department_manager')));
     return { items: visible.slice(offset,offset+limit).map((r) => ({ id: r.id, fullName: r.full_name, status: r.status,
-      primaryPositionName: r.primary_position_name, totalFte: Number(r.total_fte), secondaryCount: Number(r.secondary_count) })),
+      primaryPositionName: r.primary_position_name, totalFte: Number(r.total_fte), secondaryCount: Number(r.secondary_count),
+      photo:r.photo_document_id?{documentId:r.photo_document_id,url:`/api/v1/employees/${r.id}/documents/photo`}:null })),
       total: visible.length, limit, offset };
   }
 
@@ -156,9 +163,9 @@ export class PeopleService {
     const sensitive=this.access.canView(access,'sensitive',ids,false,managerScope);
     const [updateProfile,manageDocuments,photo]=await Promise.all([
       this.access.canPerform(user,'employee_profile.update'),this.access.canPerform(user,'employee_documents.manage'),
-      sensitive ? this.db.pool.query<{id:string}>(`SELECT id FROM employee_documents
+      this.db.pool.query<{id:string}>(`SELECT id FROM employee_documents
         WHERE employee_id=$1 AND document_type='photo' AND status='clean'
-        ORDER BY created_at DESC,id DESC LIMIT 1`,[id]) : Promise.resolve({rows:[]} as {rows:Array<{id:string}>}),
+        ORDER BY created_at DESC,id DESC LIMIT 1`,[id]),
     ]);
     const piiKey=getConfig().piiKey;
     const inn=sensitive ? decryptPii(piiKey,id,'inn',row.inn_ciphertext) : null;

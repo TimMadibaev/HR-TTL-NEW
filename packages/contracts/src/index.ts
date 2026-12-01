@@ -75,6 +75,7 @@ export const employeeStatusSchema = z.enum(['incomplete','candidate', 'active', 
 export const employeeSummarySchema = z.object({
   id: z.uuid(), fullName: z.string(), status: employeeStatusSchema,
   primaryPositionName: z.string().nullable(), totalFte: z.number(), secondaryCount: z.number().int(),
+  photo: z.object({ documentId: z.uuid(), url: z.string().min(1) }).nullable(),
 });
 export const employeeListSchema = z.object({ items: z.array(employeeSummarySchema), total: z.number().int(), limit: z.number().int(), offset: z.number().int() });
 export type EmployeeList = z.infer<typeof employeeListSchema>;

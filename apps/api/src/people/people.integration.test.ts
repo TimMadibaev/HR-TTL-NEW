@@ -104,10 +104,16 @@ test('HR draft enforces roles, identity and 2.0 FTE while appointments stay plan
     assert.equal(employee.assignments.length,3);
     assert.ok(employee.assignments.every((item)=>item.status==='planned'));
     assert.equal(employee.assignments.reduce((total,item)=>total+item.fte,0),3);
+    const photoId=randomUUID();
+    await pool.query(`INSERT INTO employee_documents
+      (id,employee_id,document_type,original_name,mime_type,byte_size,sha256,storage_name,status,uploaded_by)
+      VALUES ($1,$2,'photo','directory-photo.png','image/png',1,$3,$4,'clean',$5)`,
+    [photoId,result.employeeId,'0'.repeat(64),randomUUID(),adminId]);
     const list=employeeListSchema.parse(await (await fetch(`${listUrl}?limit=1&offset=0`,{
       headers:{Cookie:`ttl_hr_session=${adminToken}`}})).json());
     assert.equal(list.items.length,1); assert.ok(list.total>=1);
     assert.equal(list.items[0]?.totalFte,2);
+    assert.deepEqual(list.items[0]?.photo,{documentId:photoId,url:`/api/v1/employees/${result.employeeId}/documents/photo`});
     const duplicate=await post(hrToken,{...draft,employee:{...draft.employee,birthDate:'1991-01-02'}});
     assert.equal(duplicate.status,409); assert.equal(((await duplicate.json()) as {code:string}).code,'IDENTITY_DUPLICATE');
     const nameMatch=await post(hrToken,{...draft,employee:{...draft.employee,inn:inn+'1',passportNumber:passportNumber+'1'}});
@@ -131,6 +137,8 @@ test('HR draft enforces roles, identity and 2.0 FTE while appointments stay plan
   } finally {
     await app?.close();
     await pool.query('DELETE FROM access_audit_events WHERE actor_id=ANY($1::uuid[])',[[hrId,adminId]]);
+    await pool.query('DELETE FROM document_audit_events WHERE actor_id=ANY($1::uuid[])',[[hrId,adminId]]);
+    await pool.query('DELETE FROM employee_documents WHERE uploaded_by=ANY($1::uuid[])',[[hrId,adminId]]);
     await pool.query(`DELETE FROM personnel_audit_events WHERE actor_id=$1`,[hrId]);
     await pool.query(`DELETE FROM appointments WHERE created_by=$1`,[hrId]);
     await pool.query(`DELETE FROM personnel_change_drafts WHERE created_by=$1`,[hrId]);

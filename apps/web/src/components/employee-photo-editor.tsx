@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
+import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
-  faCamera, faCircleExclamation, faCropSimple, faFloppyDisk, faRotateLeft,
+  faCamera, faCircleExclamation, faFloppyDisk, faRotateLeft,
   faRotateRight, faUpload, faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { ReducedMotionConfig } from '@animate-ui/react/utils/motion';
@@ -95,12 +95,12 @@ export function EmployeePhotoEditor({employeeId,employeeName,currentPhotoUrl,ses
   return <div className="employee-photo-actions">
     <input ref={inputRef} className="employee-photo-file" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png"
       aria-label="Выбрать фотографию сотрудника" onChange={(event)=>void choose(event)}/>
-    <button className="employee-photo-action" type="button" onClick={()=>inputRef.current?.click()}>
-      <FontAwesomeIcon icon={faUpload} aria-hidden="true"/>{currentPhotoUrl?'Заменить фото':'Загрузить фото'}
+    <button className="employee-photo-action" type="button" disabled={loading}
+      aria-label={currentPhotoUrl?'Редактировать или заменить фотографию':'Загрузить фотографию'}
+      title={currentPhotoUrl?'Редактировать или заменить фотографию':'Загрузить фотографию'}
+      onClick={()=>currentPhotoUrl?void editCurrent():inputRef.current?.click()}>
+      <FontAwesomeIcon icon={faCamera} aria-hidden="true"/>
     </button>
-    {currentPhotoUrl&&<button className="employee-photo-action" type="button" disabled={loading} onClick={()=>void editCurrent()}>
-      <FontAwesomeIcon icon={faCropSimple} aria-hidden="true"/>{loading?'Открываем…':'Редактировать фото'}
-    </button>}
     <Dialog.Root open={open} onOpenChange={(next)=>{if(!busy){setOpen(next);setError(null);setNotice(null);}}}>
       <Dialog.Portal><ReducedMotionConfig><Dialog.Overlay className="dialog-overlay"/><Dialog.Content className="employee-photo-dialog"
         aria-describedby="employee-photo-description">
