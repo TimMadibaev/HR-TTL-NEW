@@ -5,7 +5,7 @@
 
 Новый внутренний HR-продукт TTL. Полное production-ТЗ: [docs/TZ_TTL_HR_PRODUCTION_v1.1.md](docs/TZ_TTL_HR_PRODUCTION_v1.1.md). Подтверждённые кадровые правила: [docs/HR_DECISIONS_2026-11-15.md](docs/HR_DECISIONS_2026-11-15.md). Актуальная схема подразделений: [docs/ORG_STRUCTURE_2026-05-19.md](docs/ORG_STRUCTURE_2026-05-19.md).
 
-В ветке `main` пока работает только **bootstrap-контейнер** для проверки подключения приватного GitHub-репозитория к VPS2 через Coolify. Ветка `codex/foundation` содержит рабочие срезы: вход с паролем и TOTP, защищённую сессию, дашборд, версионируемую структуру компании с архивированием и восстановлением, штатные единицы и вакансии, карточки и документы сотрудников, приём, перевод основной должности, завершение совмещения и увольнение через кадровый проект, права доступа и маршрут согласования генеральным директором. В production основные модули включаются только явным `TTL_HR_CORE_MODULES_ENABLED=true` после release-gate; фоновые задачи управляются отдельно через `TTL_HR_BACKGROUND_JOBS_ENABLED`.
+Ветка `codex/foundation` развёрнута на VPS2 как текущий production-срез: вход с паролем и TOTP, защищённая сессия, дашборд, структура компании, штатные единицы и вакансии, карточки, фотографии и документы сотрудников, кадровые проекты, совмещения до общей ставки 2,0, настраиваемые права доступа и финальное согласование генеральным директором. На 01.12.2026 перенесены 97 карточек прежней системы. Фоновые задачи управляются отдельно через `TTL_HR_BACKGROUND_JOBS_ENABLED`; внешние audit/backup gates остаются в матрице приёмки.
 
 ## Локальный запуск первого среза
 
@@ -65,10 +65,11 @@ docker compose --env-file .env -f infra/compose/local.yml -f infra/compose/docke
 
 ## Подготовка production VPS2
 
-На VPS2 домен `hr.madibaev.online` пока обслуживает отдельный bootstrap из
-ветки `main`. Перед переключением на полный стек необходимо из утверждённого
-release checkout один раз выполнить `sudo sh infra/scripts/install-production-secrets.sh`,
-затем production-gate из [`docs/PRODUCTION_SECRETS_RUNBOOK.md`](docs/PRODUCTION_SECRETS_RUNBOOK.md).
+На VPS2 домен `hr.madibaev.online` обслуживает полный стек из ветки
+`codex/foundation`. Установка или ротация production-секретов выполняется только
+из утверждённого release checkout командой
+`sudo sh infra/scripts/install-production-secrets.sh`, затем проходит gate из
+[`docs/PRODUCTION_SECRETS_RUNBOOK.md`](docs/PRODUCTION_SECRETS_RUNBOOK.md).
 Отсутствующий внешний audit receiver не блокирует основной запуск: он подключается
 отдельным файлом `infra/compose/production-operations.yml`. Текущая проверка VPS2
 и безопасная последовательность cutover зафиксированы в
@@ -84,4 +85,4 @@ release checkout один раз выполнить `sudo sh infra/scripts/insta
 
 ## Развёртывание
 
-Coolify на VPS2: проект `HR-TTL-NEW`, окружение `production`, источник `TimMadibaev/HR-TTL-NEW`, ветка `main`, сборка из корневого `Dockerfile`, внутренний порт `3000`. Доступ к репозиторию выполняется отдельным deploy key только для чтения. Утверждённый production-домен: <https://hr.madibaev.online/>. Сейчас там работает только bootstrap-контейнер: кадровых функций и персональных данных нет. Постоянная staging-среда не требуется; релизы проверяются локально и, при необходимости, во временном изолированном контуре.
+Coolify на VPS2: проект `HR-TTL-NEW`, окружение `production`, источник `TimMadibaev/HR-TTL-NEW`, ветка `codex/foundation`, полный Compose-стек, web-порт `3000` доступен только через reverse proxy. Доступ к репозиторию выполняется отдельным deploy key только для чтения. Утверждённый production-домен: <https://hr.madibaev.online/>. Постоянная staging-среда не требуется; релизы проверяются локально и, при необходимости, во временном изолированном контуре.
