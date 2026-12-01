@@ -23,6 +23,7 @@
     "register:credential-template": "node dist/scripts/register-credential-template.js",
     "anchor:audit": "node dist/scripts/anchor-audit.js",
     "audit:employee-statuses": "node dist/scripts/employee-status-audit.js",
+    "repair:legacy-leave": "node dist/scripts/repair-legacy-leave-status.js",
     "import:legacy:dry-run": "node dist/scripts/legacy-import-dry-run.js",
     "import:legacy:apply": "node dist/scripts/legacy-import-apply.js",
     "import:legacy-profile:dry-run": "node dist/scripts/legacy-profile-enrichment-dry-run.js",
