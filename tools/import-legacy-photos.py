@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -118,9 +119,20 @@ def main() -> int:
                 ambiguous.append(number)
             else:
                 selected.append((row, choice))
-        used = {info.filename for _, info in selected}
+        selected_with_hashes = [(row, info, hashlib.sha256(archive.read(info)).hexdigest())
+                                for row, info in selected]
+        hash_counts: dict[str, int] = {}
+        for _, _, digest in selected_with_hashes:
+            hash_counts[digest] = hash_counts.get(digest, 0) + 1
+        placeholder_hashes = {digest for digest, count in hash_counts.items() if count > 1}
+        uploadable = [(row, info, digest) for row, info, digest in selected_with_hashes
+                      if digest not in placeholder_hashes]
+        used = {info.filename for _, info, _ in selected_with_hashes}
         report = {"staff_records": len(sql_rows), "archive_images": sum(map(len, images.values())),
-                  "archive_employee_ids": len(images), "selected": len(selected), "ambiguous": len(ambiguous),
+                  "archive_employee_ids": len(images), "selected": len(selected),
+                  "uploadable_real_photos": len(uploadable),
+                  "placeholder_files_excluded": len(selected_with_hashes) - len(uploadable),
+                  "placeholder_hashes": len(placeholder_hashes), "ambiguous": len(ambiguous),
                   "unmatched_archive_files": sum(1 for values in images.values() for info in values if info.filename not in used),
                   "unsafe_paths": unsafe}
         if not args.apply_url:
@@ -131,7 +143,7 @@ def main() -> int:
             raise RuntimeError("LEGACY_PHOTO_UPLOAD_TOKEN is required")
         counters = {"uploaded": 0, "skipped": 0, "errors": 0, "not_clean": 0}
         failures: list[dict[str, object]] = []
-        for row, info in selected:
+        for row, info, _ in uploadable:
             content = archive.read(info)
             request = urllib.request.Request(args.apply_url, data=content, method="POST", headers={
                 "Authorization": f"Bearer {token}", "Content-Type": "image/jpeg",
