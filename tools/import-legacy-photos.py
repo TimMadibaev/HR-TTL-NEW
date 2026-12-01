@@ -4,7 +4,10 @@ import argparse
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -136,8 +139,31 @@ def main() -> int:
                 "X-File-Name": urllib.parse.quote(PurePosixPath(info.filename).name),
             })
             try:
-                with urllib.request.urlopen(request, timeout=45) as response:
-                    result = json.loads(response.read().decode("utf-8"))
+                result = None
+                last_error: Exception | None = None
+                for attempt in range(3):
+                    try:
+                        with urllib.request.urlopen(request, timeout=45) as response:
+                            result = json.loads(response.read().decode("utf-8"))
+                        break
+                    except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as error:
+                        last_error = error
+                        if attempt < 2:
+                            time.sleep(attempt + 1)
+                if result is None and shutil.which("curl"):
+                    command = ["curl", "--silent", "--show-error", "--fail-with-body", "--retry", "3",
+                               "--retry-all-errors", "--max-time", "60", "--request", "POST", args.apply_url,
+                               "--header", f"Authorization: Bearer {token}", "--header", "Content-Type: image/jpeg",
+                               "--header", f"X-Legacy-Source-Key: {row['public_id'] or row['nn']}",
+                               "--header", f"X-File-Name: {urllib.parse.quote(PurePosixPath(info.filename).name)}",
+                               "--data-binary", "@-"]
+                    completed = subprocess.run(command, input=content, capture_output=True, timeout=240, check=False)
+                    if completed.returncode == 0:
+                        result = json.loads(completed.stdout.decode("utf-8"))
+                    else:
+                        last_error = OSError(f"curl exit {completed.returncode}")
+                if result is None:
+                    raise last_error or RuntimeError("Photo upload failed")
                 if result.get("skipped"):
                     counters["skipped"] += 1
                 elif result.get("status") == "clean":
@@ -145,7 +171,8 @@ def main() -> int:
                 else:
                     counters["not_clean"] += 1
                     failures.append({"staff_number": row["nn"], "status": result.get("status")})
-            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ConnectionError, OSError,
+                    json.JSONDecodeError) as error:
                 counters["errors"] += 1
                 failures.append({"staff_number": row["nn"], "error": getattr(error, "code", type(error).__name__)})
         print(json.dumps({**report, **counters, "failures": failures}, ensure_ascii=False))
