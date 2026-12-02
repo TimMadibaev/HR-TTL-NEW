@@ -189,7 +189,15 @@ function OrganizationChart({ tree, staffing, staffingError }: { tree: Organizati
   const positions = useMemo(() => flattenPositions(tree.roots), [tree.roots]);
   const move = useTempoTransition(spring.reflow);
   const fade = useTempoTransition(motionTransition.fade);
-  const totals = tree.roots.reduce((sum, node) => {
+  // The API summary is the source of truth for the overall staffing totals.
+  // The organization tree can have a position as its root with units nested
+  // below it, so reducing only root node metrics would omit those descendants.
+  const totals = staffing ? {
+    plannedFte: staffing.totals.plannedFte,
+    occupiedFte: staffing.totals.occupiedFte,
+    vacantFte: staffing.totals.vacantFte,
+    slotCount: staffing.items.filter((item) => item.isCurrent).length,
+  } : tree.roots.reduce((sum, node) => {
     const current = nodeMetrics(node, byPosition);
     return { plannedFte: sum.plannedFte + current.plannedFte, occupiedFte: sum.occupiedFte + current.occupiedFte, vacantFte: sum.vacantFte + current.vacantFte, slotCount: sum.slotCount + current.slotCount };
   }, emptyStaffingMetrics());
