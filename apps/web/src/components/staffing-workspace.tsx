@@ -504,7 +504,7 @@ function Workspace({ session }: { session: AuthSession }) {
                       <th>Тип</th>
                       <th>План</th>
                       <th>Занято</th>
-                      <th>Вакантно</th>
+                      <th className="staffing-table-vacant-column">Вакантно</th>
                       <th>С даты</th>
                     </tr>
                   </thead>
@@ -518,7 +518,7 @@ function Workspace({ session }: { session: AuthSession }) {
                         <td>{item.isHead ? "Руководитель" : "Обычная"}</td>
                         <td>{number(item.plannedFte)}</td>
                         <td>{number(item.occupiedFte)}</td>
-                        <td>
+                        <td className="staffing-table-vacant-column">
                           <span
                             className={
                               item.vacantFte > 0 ? "staffing-vacant" : ""

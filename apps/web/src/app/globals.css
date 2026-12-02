@@ -965,6 +965,7 @@ button:disabled { cursor: not-allowed; }
 .staffing-table-wrap { overflow-x: auto; }
 .staffing-table { width: 100%; min-width: 720px; border-collapse: collapse; }
 .staffing-table th,.staffing-table td { padding: 14px 18px; border-top: 1px solid var(--color-divider); text-align: left; font-size: 13px; }
+.staffing-table .staffing-table-vacant-column { text-align: center; }
 .staffing-table th { color: var(--color-subtle-foreground); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; background: var(--color-background); }
 .staffing-table td:nth-child(n+3) { font-variant-numeric: tabular-nums; }
 .staffing-vacant { display: inline-flex; min-width: 42px; justify-content: center; padding: 4px 8px; border-radius: 999px; color: var(--color-success-deep); background: var(--color-positive-subtle); font-weight: 700; }
