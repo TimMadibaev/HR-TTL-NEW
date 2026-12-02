@@ -62,7 +62,7 @@ export function OrganizationChangePanel({session,node,roots,requests,onChanged}:
     try{
       const requestAction=addOpen?'create':editOpen?editAction:action;
       await createOrganizationChangeRequest({nodeId:node.id,action:requestAction,effectiveDate:String(data.get('effectiveDate')),
-        newName:requestAction==='rename'?String(data.get('newName')??''):undefined,newParentId:requestAction==='move'?String(data.get('newParentId')??''):undefined,
+        newName:requestAction==='rename'||requestAction==='create'?String(data.get('newName')??''):undefined,newParentId:requestAction==='move'?String(data.get('newParentId')??''):undefined,
         newKind:requestAction==='create'?String(data.get('newKind')??'') as 'unit'|'position':undefined,
         basis:String(data.get('basis')),idempotencyKey:`org-${crypto.randomUUID()}`},session.csrfToken);
       setOpen(false);setEditOpen(false);setAddOpen(false);await onChanged();
