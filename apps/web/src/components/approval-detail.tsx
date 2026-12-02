@@ -37,7 +37,7 @@ function Detail({ id, session }: { id: string; session: AuthSession }) {
     });
     return () => { active = false; };
   }, [id, router]);
-  const canSubmit = record?.status === 'draft' && (session.user.role === 'hr_specialist' || String(session.user.role) === 'hr_admin');
+  const canSubmit = record?.status === 'draft' && ['platform_admin', 'hr_specialist', 'hr_admin'].includes(String(session.user.role));
   const canManage = record?.status === 'pending_approval' && record.managerApprovals.some((step) => step.userId === session.user.id && step.status === 'pending');
   const canDirector = record?.status === 'pending_approval' && record.readyForDirector && String(session.user.role) === 'general_director';
   const managerRejected = record?.managerApprovals.some((step) => step.status === 'rejected') ?? false;

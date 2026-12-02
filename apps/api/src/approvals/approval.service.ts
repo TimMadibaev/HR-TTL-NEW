@@ -142,7 +142,9 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
   }
 
   async submit(id:string,user:AuthUser):Promise<PersonnelDraftDetail> {
-    if (user.role!=='hr_specialist' && user.role!=='hr_admin') throw new ForbiddenException('Отправка доступна кадровику');
+    if (user.role!=='platform_admin' && user.role!=='hr_specialist' && user.role!=='hr_admin') {
+      throw new ForbiddenException('Отправка доступна кадровику или системному администратору');
+    }
     const client=await this.db.pool.connect();
     try {
       await client.query('BEGIN');
@@ -154,7 +156,7 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
       for(const assignment of assignments.filter((item)=>item.status==='planned')){
         await this.organization.assertPositionAssignable(assignment.position_id,assignment.effective_from);
       }
-      await this.access.assertCanCreateDraft(user,assignments.map((assignment)=>assignment.position_id));
+      await this.access.assertCanCreateDraft(user,assignments.map((assignment)=>assignment.position_id),true);
       const managerNodes=new Set<string>();
       const routeAssignments=locked.rows[0]!.change_type==='terminate_employee'
         ? assignments.filter((assignment)=>assignment.kind==='primary' && assignment.status==='active')
