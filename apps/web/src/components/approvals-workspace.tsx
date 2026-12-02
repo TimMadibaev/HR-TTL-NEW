@@ -22,7 +22,7 @@ const changeLabels:Record<PersonnelDraft['changeType'],string>={
 function Queue({ session }: { session: AuthSession }) {
   const router = useRouter();
   const isDirector = session.user.role === 'general_director';
-  const canSubmit = session.user.role === 'hr_specialist' || session.user.role === 'hr_admin';
+  const canSubmit = ['platform_admin', 'hr_specialist', 'hr_admin'].includes(session.user.role);
   const [items, setItems] = useState<PersonnelDraft[] | null>(null);
   const [organizationItems, setOrganizationItems] = useState<OrganizationChangeRequest[] | null>(null);
   const [organizationVerifiedUntil, setOrganizationVerifiedUntil] = useState<string | null>(null);

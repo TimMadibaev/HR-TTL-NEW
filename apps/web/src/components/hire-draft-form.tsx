@@ -99,4 +99,4 @@ function DraftForm({ session }: { session: AuthSession }) {
     </form>
   </>;
 }
-export function HireDraftForm() { return <EmployeeShell>{(session) => session.user.role === 'hr_specialist' || session.user.role === 'hr_admin' ? <DraftForm session={session} /> : <div className="employee-empty" role="alert"><h1>Нет права на подготовку приёма</h1><p>Проект приёма создаёт кадровик. Вы можете просматривать доступные вам карточки.</p><Link className="secondary-button" href="/employees">К реестру</Link></div>}</EmployeeShell>; }
+export function HireDraftForm() { return <EmployeeShell>{(session) => ['platform_admin', 'hr_specialist', 'hr_admin'].includes(session.user.role) ? <DraftForm session={session} /> : <div className="employee-empty" role="alert"><h1>Нет права на подготовку приёма</h1><p>Проект приёма создаёт кадровик. Вы можете просматривать доступные вам карточки.</p><Link className="secondary-button" href="/employees">К реестру</Link></div>}</EmployeeShell>; }

@@ -47,7 +47,7 @@ function Directory({ session }: { session: AuthSession }) {
     return () => { active = false; };
   }, [router, reload, page,primaryFilter]);
   const filtered = useMemo(() => list?.items.filter((item) => `${item.fullName} ${item.primaryPositionName ?? ''}`.toLocaleLowerCase('ru').includes(query.toLocaleLowerCase('ru'))) ?? [], [list, query]);
-  const canCreate = session.user.role === 'hr_specialist' || session.user.role === 'hr_admin';
+  const canCreate = ['platform_admin', 'hr_specialist', 'hr_admin'].includes(session.user.role);
   const selectPrimaryFilter=(next:EmployeePrimaryFilter)=>{
     if(next===primaryFilter)return;
     setList(null);setError(null);setPage(0);setQuery('');setPrimaryFilter(next);

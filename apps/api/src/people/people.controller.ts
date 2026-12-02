@@ -82,7 +82,7 @@ export class PeopleController {
     this.assertMutation(req);
     const parsed = hireDraftRequestSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException('Проверьте данные сотрудника и назначения');
-    await this.access.assertCanCreateDraft(req.auth.user,parsed.data.assignments.map((assignment)=>assignment.positionId));
+    await this.access.assertCanCreateDraft(req.auth.user,parsed.data.assignments.map((assignment)=>assignment.positionId), true);
     return hireDraftResponseSchema.parse(await this.people.createHireDraft(parsed.data, req.auth.user.id));
   }
 
