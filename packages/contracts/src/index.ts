@@ -606,4 +606,5 @@ export type CreateLegacyImportRun=z.infer<typeof createLegacyImportRunSchema>;
 export type LegacyImportDecision=z.infer<typeof legacyImportDecisionSchema>;
 export type LegacyImportRun=z.infer<typeof legacyImportRunSchema>;
 export { approvedStructure } from './approved-structure';
-export { initialPositionCatalog } from './initial-position-catalog';
+export { findInitialPositionMapping,initialPositionCatalog } from './initial-position-catalog';
+export type { InitialPositionCatalogEntry } from './initial-position-catalog';

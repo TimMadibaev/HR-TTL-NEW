@@ -440,6 +440,11 @@ button:disabled { cursor: not-allowed; }
 .employee-filter-button:hover { background: var(--color-background); color: var(--color-text); }
 .employee-filter-button[aria-pressed="true"] { background: var(--color-primary); color: var(--color-on-primary); box-shadow: 0 2px 6px var(--shadow-color-primary); }
 .employee-filter-button:focus-visible { outline: 3px solid var(--color-primary-soft); outline-offset: 2px; }
+.assignment-suggestion { display: grid; gap: 4px; margin: 12px 0 16px; padding: 12px 14px; border: 1px solid var(--color-success-border); border-radius: 12px; background: var(--color-success-subtle); color: var(--color-text); }
+.assignment-suggestion strong { font-size: 13px; }
+.assignment-suggestion span { font-size: 14px; line-height: 1.45; }
+.assignment-suggestion small { color: var(--color-muted-foreground); font-size: 12px; line-height: 1.45; }
+.assignment-suggestion.is-manual { border-color: var(--color-warning-accent); background: var(--color-warning-subtle); }
 .employee-list-panel, .employee-info-panel { border: 1px solid var(--color-border); border-radius: 15px; background: var(--color-surface); box-shadow: 0 2px 7px var(--shadow-color-card); }
 .employee-list-toolbar { display: flex; align-items: end; justify-content: space-between; gap: 18px; padding: 20px; border-bottom: 1px solid var(--color-border); }
 .employee-search-label { display: grid; gap: 8px; width: min(100%, 370px); color: var(--color-text); font-size: 12px; font-weight: 600; }

@@ -5,12 +5,21 @@ import { test } from 'node:test';
 import { NestFactory } from '@nestjs/core';
 import * as argon2 from 'argon2';
 import { Pool } from 'pg';
-import { employeeDetailSchema, employeeListSchema, hireDraftResponseSchema } from '@ttl-hr/contracts';
+import { employeeDetailSchema, employeeListSchema, findInitialPositionMapping, hireDraftResponseSchema } from '@ttl-hr/contracts';
 import { AppModule } from '../app.module';
 import { getConfig } from '../config';
 import { encryptSecret, newTotpSecret } from '../auth/crypto';
 import { encryptLegacyRows } from './pii.backfill';
 import { decryptPii, piiLookup } from './pii.crypto';
+
+test('legacy position catalog resolves an exact approved assignment suggestion',()=>{
+  assert.deepEqual(findInitialPositionMapping(' Отдел В2С ','специалист по продажам'),{
+    sourceDepartmentKey:'отдел в2с',sourcePositionName:'Специалист по продажам',
+    targetPositionId:'legacy-pos-e4f689d12284',targetParentId:'sales',targetPositionName:'Специалист по продажам',
+  });
+  assert.equal(findInitialPositionMapping('Представительство по Согдийской области',null),null);
+  assert.equal(findInitialPositionMapping('Неизвестный отдел','Инженер'),null);
+});
 
 test('HR draft enforces roles, identity and 2.0 FTE while appointments stay planned', async (context) => {
   const config = getConfig();

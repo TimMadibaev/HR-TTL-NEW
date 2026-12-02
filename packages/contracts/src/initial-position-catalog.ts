@@ -485,3 +485,16 @@ export const initialPositionCatalog:InitialPositionCatalogEntry[]=[
     targetPositionName: "Руководитель юридической службы"
   }
 ];
+
+const normalizeLegacyPositionText=(value:string):string=>value.trim().replace(/\s+/g,' ')
+  .replace(/ё/g,'е').toLocaleLowerCase('ru');
+
+export function findInitialPositionMapping(departmentName:string|null|undefined,
+  positionName:string|null|undefined):InitialPositionCatalogEntry|null {
+  if(!departmentName||!positionName)return null;
+  const departmentKey=normalizeLegacyPositionText(departmentName);
+  const positionKey=normalizeLegacyPositionText(positionName);
+  return initialPositionCatalog.find((entry)=>
+    normalizeLegacyPositionText(entry.sourceDepartmentKey)===departmentKey&&
+    normalizeLegacyPositionText(entry.sourcePositionName)===positionKey)??null;
+}

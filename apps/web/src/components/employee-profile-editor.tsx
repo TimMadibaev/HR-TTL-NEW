@@ -5,7 +5,7 @@ import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { ReducedMotionConfig } from '@animate-ui/react/utils/motion';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBriefcase,faCircleExclamation,faFloppyDisk,faPenToSquare,faXmark } from '@fortawesome/free-solid-svg-icons';
-import type { AuthSession,EmployeeDetail,UpdateEmployeeProfileRequest } from '@ttl-hr/contracts';
+import { findInitialPositionMapping,type AuthSession,type EmployeeDetail,type UpdateEmployeeProfileRequest } from '@ttl-hr/contracts';
 import { createAssignPrimaryDraft,createTransferPrimaryDraft,updateEmployeeProfile } from '@/lib/employees';
 import { driverLicenseCategories,organizationDepartments,workOffices,type OrganizationPositionOption } from '@/lib/hr-reference-data';
 
@@ -27,6 +27,10 @@ export function EmployeeProfileEditor({record,session,onSaved,canCreateDraft,pos
   const [assignmentDate,setAssignmentDate]=useState('');
   const [assignmentBasis,setAssignmentBasis]=useState('');
   const departments=organizationDepartments(positions);
+  const legacySuggestion=findInitialPositionMapping(record.legacyIncomplete?.departmentName,
+    record.legacyIncomplete?.positionName);
+  const suggestedPosition=legacySuggestion
+    ?positions.find((item)=>item.id===legacySuggestion.targetPositionId):undefined;
   const officeOptions=record.profile.work.office&&!workOffices.includes(record.profile.work.office as typeof workOffices[number])
     ?[record.profile.work.office,...workOffices]:[...workOffices];
   const licenseOptions=record.profile.restricted.driverLicense&&!driverLicenseCategories.includes(record.profile.restricted.driverLicense as typeof driverLicenseCategories[number])
@@ -77,8 +81,11 @@ export function EmployeeProfileEditor({record,session,onSaved,canCreateDraft,pos
     if(busy)return;setOpen(next);setError(null);
     if(next){
       const current=primary?positions.find((item)=>item.id===primary.positionId):undefined;
-      setAssignmentDepartment(current?.departmentId??'');setAssignmentPosition('');
-      setAssignmentFte(primary?String(primary.fte):'1');setAssignmentDate('');setAssignmentBasis('');
+      setAssignmentDepartment(current?.departmentId??suggestedPosition?.departmentId??'');
+      setAssignmentPosition(primary?'':suggestedPosition?.id??'');
+      setAssignmentFte(primary?String(primary.fte):'1');
+      setAssignmentDate(primary?'':record.legacyIncomplete?.hireDate??'');
+      setAssignmentBasis(primary||!suggestedPosition?'':'Перенос сведений из старой кадровой системы');
     }
   }
   return <Dialog.Root open={open} onOpenChange={changeOpen}>
@@ -96,6 +103,17 @@ export function EmployeeProfileEditor({record,session,onSaved,canCreateDraft,pos
         <fieldset><legend><FontAwesomeIcon icon={faBriefcase} aria-hidden="true"/> Должность и подразделение</legend>
           {hasPlannedPrimary&&!primary?<p className="field-hint">Основная должность уже указана в открытом кадровом проекте. Сначала завершите его согласование.</p>
             :<><p className="field-hint">{primary?'Текущая должность сохранится до утверждения перевода генеральным директором.':'Назначение появится в карточке после утверждения генеральным директором.'}</p>
+              {!primary&&suggestedPosition&&<div className="assignment-suggestion" role="note">
+                <strong>Предложение по данным старой системы</strong>
+                <span>Исходно: {record.legacyIncomplete?.departmentName} · {record.legacyIncomplete?.positionName}</span>
+                <span>В утверждённой структуре: {suggestedPosition.departmentName} · {suggestedPosition.name}</span>
+                <small>Значения уже выбраны ниже. Проверьте их перед созданием проекта назначения.</small>
+              </div>}
+              {!primary&&record.legacyIncomplete?.positionName&&!suggestedPosition&&<div className="assignment-suggestion is-manual" role="note">
+                <strong>Нужно выбрать вручную</strong>
+                <span>{record.legacyIncomplete.departmentName??'Подразделение не указано'} · {record.legacyIncomplete.positionName}</span>
+                <small>Однозначное соответствие в утверждённой структуре не найдено.</small>
+              </div>}
               <div className="employee-editor-grid">
                 <label>Подразделение<select required value={assignmentDepartment} onChange={(event)=>{setAssignmentDepartment(event.target.value);setAssignmentPosition('');}}><option value="">Выберите подразделение</option>{departments.map((department)=><option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
                 <label>Должность<select required disabled={!assignmentDepartment} value={assignmentPosition} onChange={(event)=>setAssignmentPosition(event.target.value)}><option value="">{assignmentDepartment?'Выберите должность':'Сначала выберите подразделение'}</option>{positions.filter((item)=>item.departmentId===assignmentDepartment&&item.id!==primary?.positionId).map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
