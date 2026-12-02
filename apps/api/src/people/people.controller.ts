@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { appointmentHistorySchema, employeeDetailSchema, employeeListSchema, endSecondaryDraftRequestSchema, hireDraftRequestSchema,
+import { appointmentHistorySchema, assignPrimaryDraftRequestSchema, employeeDetailSchema, employeeListSchema, endSecondaryDraftRequestSchema, hireDraftRequestSchema,
   transferPrimaryDraftRequestSchema,
   terminateEmployeeDraftRequestSchema,
   updateEmployeeProfileRequestSchema,
@@ -21,8 +21,8 @@ export class PeopleController {
   constructor(private readonly people: PeopleService, private readonly auth: AuthService, private readonly access: AccessService) {}
 
   private assertMutation(req:AuthenticatedRequest):void {
-    if (req.auth.user.role !== 'hr_specialist' && req.auth.user.role !== 'hr_admin') {
-      throw new ForbiddenException('Создание проекта доступно кадровику');
+    if (!['platform_admin','hr_specialist','hr_admin'].includes(req.auth.user.role)) {
+      throw new ForbiddenException('Создание проекта доступно кадровику или администратору');
     }
     if (req.headers.origin !== getConfig().appOrigin || !this.auth.verifyCsrf(req.auth.rawToken, req.headers['x-csrf-token'])) {
       throw new ForbiddenException('Недопустимый источник запроса');
@@ -109,6 +109,17 @@ export class PeopleController {
     if (!parsed.success) throw new BadRequestException('Проверьте новую должность, ставку, дату и основание');
     return hireDraftResponseSchema.parse(await this.people.createTransferPrimaryDraft(
       employeeId,appointmentId,parsed.data,req.auth.user));
+  }
+
+  @Post('employees/:employeeId/primary-assignment-drafts')
+  @HttpCode(201)
+  async assignPrimary(@Body() body:unknown,@Req() req:AuthenticatedRequest,
+    @Param('employeeId') employeeId:string):Promise<HireDraftResponse> {
+    localOnly();this.assertMutation(req);
+    if (!z.uuid().safeParse(employeeId).success) throw new BadRequestException('Неверный идентификатор сотрудника');
+    const parsed=assignPrimaryDraftRequestSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('Проверьте должность, ставку, дату и основание');
+    return hireDraftResponseSchema.parse(await this.people.createAssignPrimaryDraft(employeeId,parsed.data,req.auth.user));
   }
 
   @Post('employees/:employeeId/termination-drafts')

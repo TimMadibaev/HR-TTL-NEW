@@ -247,7 +247,7 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
           decision==='approve'?orderNumber:null,decision==='approve'?orderDate:null]);
       await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
         VALUES ($1,$2,$3)`,[id,user.id,decision==='approve'?'director_approved':'director_rejected']);
-      if (decision==='reject' && draft.rows[0]!.change_type==='transfer_primary') {
+      if (decision==='reject' && ['assign_primary','transfer_primary'].includes(draft.rows[0]!.change_type)) {
         await client.query("SELECT set_config('ttl.change_draft_id',$1,true)",[id]);
         await client.query("UPDATE appointments SET status='cancelled' WHERE draft_id=$1 AND status='planned'",[id]);
         await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
@@ -429,8 +429,8 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
         if (!primary || primary.effective_from>date) continue;
         if (draft.status==='approved') {
           await client.query("UPDATE personnel_change_drafts SET status='applied',applied_at=now() WHERE id=$1",[draft.id]);
-          await client.query("INSERT INTO personnel_audit_events (draft_id,actor_id,event_type) VALUES ($1,$2,'hire_applied')",
-            [draft.id,draft.decided_by]);
+          await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type) VALUES ($1,$2,$3)`,
+            [draft.id,draft.decided_by,draft.change_type==='assign_primary'?'primary_assignment_applied':'hire_applied']);
         }
         for (const assignment of assignments) {
           if (assignment.status==='cancelled') continue;

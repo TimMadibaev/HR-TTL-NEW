@@ -12,7 +12,7 @@ import { EmployeeShell } from './employee-shell';
 type Filter = 'all' | 'pending_approval' | 'draft';
 const date = (value: string) => new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeZone: 'Asia/Dushanbe' }).format(new Date(value));
 const changeLabels:Record<PersonnelDraft['changeType'],string>={
-  hire:'Приём',end_secondary:'Завершение совмещения',transfer_primary:'Перевод',terminate_employee:'Увольнение',
+  hire:'Приём',assign_primary:'Назначение',end_secondary:'Завершение совмещения',transfer_primary:'Перевод',terminate_employee:'Увольнение',
   contract_create:'Трудовой договор',
 };
 

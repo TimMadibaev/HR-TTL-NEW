@@ -11,7 +11,7 @@ type ContractDueRow={id:string;employee_id:string;employee_name:string;effective
   probation_until:string|null;contract_days:number|null;probation_days:number|null};
 
 const changeLabels:Record<PersonnelDraftSummary['changeType'],string>={
-  hire:'Приём сотрудника',end_secondary:'Завершение совмещения',transfer_primary:'Перевод сотрудника',
+  hire:'Приём сотрудника',assign_primary:'Назначение должности',end_secondary:'Завершение совмещения',transfer_primary:'Перевод сотрудника',
   terminate_employee:'Увольнение сотрудника',contract_create:'Трудовой договор',
 };
 

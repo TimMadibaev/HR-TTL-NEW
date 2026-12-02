@@ -749,6 +749,12 @@ button:disabled { cursor: not-allowed; }
 .employee-editor-form label { display: grid; align-content: start; gap: 7px; min-width: 0; color: var(--color-text); font-size: 12px; font-weight: 700; }
 .employee-editor-form input,.employee-editor-form select,.employee-editor-form textarea { width: 100%; min-height: 44px; padding: 10px 11px; border: 1px solid var(--color-disabled); border-radius: 9px; background: var(--color-surface); color: var(--color-foreground); font: inherit; font-size: 13px; }
 .employee-editor-form textarea { resize: vertical; line-height: 1.5; }
+.employee-editor-global-error { margin-top: 18px; }
+.employee-assignment-editor { padding-bottom: 20px; border-bottom: 1px solid var(--color-border); }
+.employee-assignment-editor fieldset { border-color: var(--color-primary-border); background: var(--color-primary-subtle); }
+.employee-assignment-editor legend svg { margin-right: 6px; }
+.employee-assignment-editor .field-hint { margin: 0 0 14px; }
+.employee-editor-inline-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
 .employee-editor-wide { grid-column: 1 / -1; }
 .employee-editor-reason { padding: 16px; border: 1px solid var(--color-primary-subtle-strong); border-radius: 12px; background: var(--color-surface-blue); }
 .employee-editor-reason small { color: var(--color-subtle-foreground); font-weight: 400; line-height: 1.45; }

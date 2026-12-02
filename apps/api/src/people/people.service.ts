@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import type { AppointmentHistory, AuthUser, EmployeeDetail, EmployeeList, EndSecondaryDraftRequest, HireDraftRequest, HireDraftResponse,
+import type { AppointmentHistory, AssignPrimaryDraftRequest, AuthUser, EmployeeDetail, EmployeeList, EndSecondaryDraftRequest, HireDraftRequest, HireDraftResponse,
   OrganizationNode, TerminateEmployeeDraftRequest, TransferPrimaryDraftRequest,UpdateEmployeeProfileRequest } from '@ttl-hr/contracts';
 import { DatabaseService } from '../database.service';
 import { AccessService } from '../access/access.service';
@@ -410,7 +410,7 @@ export class PeopleService {
     if (appointment.effective_to && input.effectiveDate>appointment.effective_to) {
       throw new BadRequestException('Дата завершения выходит за действующий период');
     }
-    await this.access.assertCanCreateDraft(user,[appointment.position_id]);
+    await this.access.assertCanCreateDraft(user,[appointment.position_id],true);
     const draftId=randomUUID();
     const client=await this.db.pool.connect();
     try {
@@ -453,7 +453,7 @@ export class PeopleService {
       effective_to::text,position_id,fte::text FROM appointments WHERE id=$1`,[appointmentId]);
     const current=target.rows[0];
     if (!current || current.employee_id!==employeeId) throw new NotFoundException('Основное назначение не найдено');
-    await this.access.assertCanCreateDraft(user,[current.position_id,input.positionId]);
+    await this.access.assertCanCreateDraft(user,[current.position_id,input.positionId],true);
     if (current.kind!=='primary') throw new BadRequestException('Перевести можно только основное назначение');
     if (current.status!=='active') throw new ConflictException('Перевести можно только действующего сотрудника');
     if (input.effectiveDate<current.effective_from || (current.effective_to && input.effectiveDate>current.effective_to)) {
@@ -513,6 +513,64 @@ export class PeopleService {
     } finally { client.release(); }
   }
 
+  async createAssignPrimaryDraft(employeeId:string,input:AssignPrimaryDraftRequest,user:AuthUser):Promise<HireDraftResponse> {
+    const destination=position(input.positionId);
+    if (!destination) throw new BadRequestException('Должность отсутствует в утверждённой схеме');
+    await this.organization.assertPositionAssignable(input.positionId,input.effectiveDate);
+    if (Math.abs(Math.round(input.fte*100)-input.fte*100)>1e-8) {
+      throw new BadRequestException('Доля ставки задаётся с точностью до 0,01');
+    }
+    await this.access.assertCanCreateDraft(user,[input.positionId],true);
+    const draftId=randomUUID();
+    const client=await this.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await this.lockEmployee(client,employeeId);
+      const employee=await client.query<{status:string}>('SELECT status FROM employees WHERE id=$1 FOR UPDATE',[employeeId]);
+      if (!employee.rowCount) throw new NotFoundException('Сотрудник не найден');
+      if (!['active','on_leave','suspended'].includes(employee.rows[0]!.status)) {
+        throw new ConflictException('Назначить должность можно только действующему сотруднику');
+      }
+      await this.assertNoOpenChange(client,employeeId,['assign_primary','transfer_primary','terminate_employee']);
+      const appointments=await client.query<{kind:'primary'|'secondary';status:string;fte:string;
+        effective_from:string;effective_to:string|null}>(`SELECT kind,status,fte::text,effective_from::text,effective_to::text
+        FROM appointments WHERE employee_id=$1 AND status<>'cancelled'
+          AND (effective_to IS NULL OR effective_to >= $2) FOR UPDATE`,[employeeId,input.effectiveDate]);
+      const primary=appointments.rows.find((item)=>item.kind==='primary'
+        && item.effective_from<=input.effectiveDate && (!item.effective_to || item.effective_to>=input.effectiveDate));
+      if (primary) throw new ConflictException('У сотрудника уже есть основная должность; оформите перевод');
+      const dates=new Set([input.effectiveDate,...appointments.rows
+        .filter((item)=>item.effective_from>=input.effectiveDate).map((item)=>item.effective_from)]);
+      for (const date of dates) {
+        const overlapping=appointments.rows.filter((item)=>item.effective_from<=date && (!item.effective_to || item.effective_to>=date));
+        if (overlapping.some((item)=>item.kind==='primary')) {
+          throw new ConflictException('На выбранный период уже запланирована основная должность');
+        }
+        const total=Math.round(input.fte*100)+overlapping.reduce((sum,item)=>sum+Math.round(Number(item.fte)*100),0);
+        if (total>200) throw new BadRequestException('После назначения суммарная занятость превысит 2,0 ставки');
+      }
+      await client.query(`INSERT INTO personnel_change_drafts
+        (id,employee_id,type,status,basis,snapshot_version,created_by,effective_date,effective_at)
+        VALUES ($1,$2,'assign_primary','draft',$3,$4,$5,$6,$6::date::timestamp AT TIME ZONE 'Asia/Dushanbe')`,
+      [draftId,employeeId,input.basis,approvedStructure.snapshotVersion,user.id,input.effectiveDate]);
+      await client.query(`INSERT INTO appointments
+        (id,employee_id,draft_id,kind,position_id,position_name,snapshot_version,fte,effective_from,status,created_by)
+        VALUES ($1,$2,$3,'primary',$4,$5,$6,$7,$8,'planned',$9)`,
+      [randomUUID(),employeeId,draftId,input.positionId,destination.name,approvedStructure.snapshotVersion,
+        input.fte,input.effectiveDate,user.id]);
+      await client.query("INSERT INTO personnel_audit_events (draft_id,actor_id,event_type) VALUES ($1,$2,'draft_created')",
+        [draftId,user.id]);
+      await client.query('COMMIT');
+      return {draftId,employeeId,status:'draft'};
+    } catch(error) {
+      await client.query('ROLLBACK');
+      if ((error as {code?:string}).code==='23505') {
+        throw new ConflictException('Для сотрудника уже есть открытый проект назначения');
+      }
+      throw error;
+    } finally { client.release(); }
+  }
+
   async createTerminationDraft(employeeId:string,input:TerminateEmployeeDraftRequest,
     user:AuthUser):Promise<HireDraftResponse> {
     const client=await this.db.pool.connect();
@@ -531,8 +589,8 @@ export class PeopleService {
         appointment.status==='active' || appointment.status==='planned');
       const accessScope=currentScope.length ? currentScope : scopedAppointments.rows.filter((appointment)=>
         appointment.status==='ended');
-      if (!accessScope.length) await this.access.assertCanCreateDraft(user,[]);
-      for (const appointment of accessScope) await this.access.assertCanCreateDraft(user,[appointment.position_id]);
+      if (!accessScope.length) await this.access.assertCanCreateDraft(user,[],true);
+      for (const appointment of accessScope) await this.access.assertCanCreateDraft(user,[appointment.position_id],true);
       if (!['active','on_leave','suspended'].includes(employee.rows[0]!.status)) {
         throw new ConflictException('Уволить можно только сотрудника с действующими трудовыми отношениями');
       }

@@ -4,18 +4,29 @@ import { useState,type FormEvent } from 'react';
 import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { ReducedMotionConfig } from '@animate-ui/react/utils/motion';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCircleExclamation,faFloppyDisk,faPenToSquare,faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faBriefcase,faCircleExclamation,faFloppyDisk,faPenToSquare,faXmark } from '@fortawesome/free-solid-svg-icons';
 import type { AuthSession,EmployeeDetail,UpdateEmployeeProfileRequest } from '@ttl-hr/contracts';
-import { updateEmployeeProfile } from '@/lib/employees';
-import { driverLicenseCategories,workOffices } from '@/lib/hr-reference-data';
+import { createAssignPrimaryDraft,createTransferPrimaryDraft,updateEmployeeProfile } from '@/lib/employees';
+import { driverLicenseCategories,organizationDepartments,workOffices,type OrganizationPositionOption } from '@/lib/hr-reference-data';
 
 const value=(input:FormDataEntryValue|null):string|null=>{
   const text=typeof input==='string'?input.trim():'';return text||null;
 };
 
-export function EmployeeProfileEditor({record,session,onSaved}:{record:EmployeeDetail;session:AuthSession;
-  onSaved:(record:EmployeeDetail)=>void}) {
+type PrimaryAppointment=EmployeeDetail['assignments'][number];
+
+export function EmployeeProfileEditor({record,session,onSaved,canCreateDraft,positions,positionsError,primary,
+  hasPlannedPrimary,onDraftCreated}:{record:EmployeeDetail;session:AuthSession;
+  onSaved:(record:EmployeeDetail)=>void;canCreateDraft:boolean;positions:OrganizationPositionOption[];
+  positionsError:string|null;primary:PrimaryAppointment|null;hasPlannedPrimary:boolean;
+  onDraftCreated:(draft:{id:string;label:string})=>void}) {
   const [open,setOpen]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState<string|null>(null);
+  const [assignmentDepartment,setAssignmentDepartment]=useState('');
+  const [assignmentPosition,setAssignmentPosition]=useState('');
+  const [assignmentFte,setAssignmentFte]=useState(primary?String(primary.fte):'1');
+  const [assignmentDate,setAssignmentDate]=useState('');
+  const [assignmentBasis,setAssignmentBasis]=useState('');
+  const departments=organizationDepartments(positions);
   const officeOptions=record.profile.work.office&&!workOffices.includes(record.profile.work.office as typeof workOffices[number])
     ?[record.profile.work.office,...workOffices]:[...workOffices];
   const licenseOptions=record.profile.restricted.driverLicense&&!driverLicenseCategories.includes(record.profile.restricted.driverLicense as typeof driverLicenseCategories[number])
@@ -49,7 +60,28 @@ export function EmployeeProfileEditor({record,session,onSaved}:{record:EmployeeD
     } catch(cause) {setError(cause instanceof Error?cause.message:'Не удалось сохранить карточку.');}
     finally {setBusy(false);}
   }
-  return <Dialog.Root open={open} onOpenChange={(next)=>{if(!busy){setOpen(next);setError(null);}}}>
+  async function submitAssignment(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();if(busy||!assignmentPosition)return;setBusy(true);setError(null);
+    try {
+      const input={positionId:assignmentPosition,fte:Number(assignmentFte),effectiveDate:assignmentDate,
+        basis:assignmentBasis.trim()};
+      const result=primary
+        ?await createTransferPrimaryDraft(record.employee.id,primary.id,input,session.csrfToken)
+        :await createAssignPrimaryDraft(record.employee.id,input,session.csrfToken);
+      onDraftCreated({id:result.draftId,label:primary?'Проект перевода создан.':'Проект назначения должности создан.'});
+      setOpen(false);
+    } catch(cause) {setError(cause instanceof Error?cause.message:'Не удалось создать кадровый проект.');}
+    finally {setBusy(false);}
+  }
+  function changeOpen(next:boolean) {
+    if(busy)return;setOpen(next);setError(null);
+    if(next){
+      const current=primary?positions.find((item)=>item.id===primary.positionId):undefined;
+      setAssignmentDepartment(current?.departmentId??'');setAssignmentPosition('');
+      setAssignmentFte(primary?String(primary.fte):'1');setAssignmentDate('');setAssignmentBasis('');
+    }
+  }
+  return <Dialog.Root open={open} onOpenChange={changeOpen}>
     <Dialog.Trigger asChild><button className="primary-button" type="button"><FontAwesomeIcon icon={faPenToSquare}
       aria-hidden="true"/> Редактировать</button></Dialog.Trigger>
     <Dialog.Portal><ReducedMotionConfig><Dialog.Overlay className="dialog-overlay"/><Dialog.Content
@@ -59,8 +91,22 @@ export function EmployeeProfileEditor({record,session,onSaved}:{record:EmployeeD
           Измените доступные сведения. Должности, ставки и кадровые статусы оформляются отдельным проектом согласования.
         </Dialog.Description></div><Dialog.Close asChild><button className="icon-button" type="button" disabled={busy}
           aria-label="Закрыть"><FontAwesomeIcon icon={faXmark} aria-hidden="true"/></button></Dialog.Close></div>
+      {error&&<div className="form-error employee-editor-global-error" role="alert"><FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true"/> {error}</div>}
+      {canCreateDraft&&<form className="employee-editor-form employee-assignment-editor" onSubmit={(event)=>void submitAssignment(event)}>
+        <fieldset><legend><FontAwesomeIcon icon={faBriefcase} aria-hidden="true"/> Должность и подразделение</legend>
+          {hasPlannedPrimary&&!primary?<p className="field-hint">Основная должность уже указана в открытом кадровом проекте. Сначала завершите его согласование.</p>
+            :<><p className="field-hint">{primary?'Текущая должность сохранится до утверждения перевода генеральным директором.':'Назначение появится в карточке после утверждения генеральным директором.'}</p>
+              <div className="employee-editor-grid">
+                <label>Подразделение<select required value={assignmentDepartment} onChange={(event)=>{setAssignmentDepartment(event.target.value);setAssignmentPosition('');}}><option value="">Выберите подразделение</option>{departments.map((department)=><option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
+                <label>Должность<select required disabled={!assignmentDepartment} value={assignmentPosition} onChange={(event)=>setAssignmentPosition(event.target.value)}><option value="">{assignmentDepartment?'Выберите должность':'Сначала выберите подразделение'}</option>{positions.filter((item)=>item.departmentId===assignmentDepartment&&item.id!==primary?.positionId).map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+                <label>Ставка<input required type="number" min="0.01" max="1" step="0.01" value={assignmentFte} onChange={(event)=>setAssignmentFte(event.target.value)}/></label>
+                <label>Дата вступления в силу<input required type="date" value={assignmentDate} onChange={(event)=>setAssignmentDate(event.target.value)}/></label>
+                <label className="employee-editor-wide">Основание<textarea required minLength={3} maxLength={2000} rows={2} value={assignmentBasis} onChange={(event)=>setAssignmentBasis(event.target.value)}/></label>
+              </div>{positionsError&&<p className="form-error" role="alert">{positionsError}</p>}
+              <div className="employee-editor-inline-actions"><button className="secondary-button" type="submit" disabled={busy||Boolean(positionsError)||!positions.length}><FontAwesomeIcon icon={faBriefcase} aria-hidden="true"/> {busy?'Сохраняем…':primary?'Создать проект перевода':'Создать проект назначения'}</button></div></>}
+        </fieldset>
+      </form>}
       <form className="employee-editor-form" onSubmit={(event)=>void submit(event)}>
-        {error&&<div className="form-error" role="alert"><FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true"/> {error}</div>}
         <fieldset><legend>Основные сведения</legend><div className="employee-editor-grid">
           <label>Фамилия<input name="lastName" required maxLength={120} defaultValue={record.employee.lastName}/></label>
           <label>Имя<input name="firstName" required maxLength={120} defaultValue={record.employee.firstName}/></label>

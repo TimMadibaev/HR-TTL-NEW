@@ -1,6 +1,6 @@
 import { ApiError } from './api';
 import { appointmentHistorySchema, employeeDetailSchema, employeeListSchema, hireDraftResponseSchema,
-  type AppointmentHistory, type EmployeeDetail, type EmployeeList,
+  type AppointmentHistory, type AssignPrimaryDraftRequest, type EmployeeDetail, type EmployeeList,
   type EndSecondaryDraftRequest, type HireDraftRequest, type TerminateEmployeeDraftRequest,
   type TransferPrimaryDraftRequest } from '@ttl-hr/contracts';
 import { updateEmployeeProfileRequestSchema,type UpdateEmployeeProfileRequest } from '@ttl-hr/contracts';
@@ -91,6 +91,20 @@ export async function createTransferPrimaryDraft(employeeId:string,appointmentId
   } catch { throw new ApiError(0,'Нет соединения с сервером. Проект не сохранён.'); }
   const body=await response.json().catch(()=>null) as {message?:string}|null;
   if (!response.ok) throw new ApiError(response.status,body?.message ?? 'Не удалось создать проект перевода.');
+  return hireDraftResponseSchema.parse(body);
+}
+
+export async function createAssignPrimaryDraft(employeeId:string,input:AssignPrimaryDraftRequest,
+  csrfToken:string):Promise<{draftId:string;employeeId:string;status:'draft'}> {
+  let response:Response;
+  try {
+    response=await fetch(`/api/v1/employees/${encodeURIComponent(employeeId)}/primary-assignment-drafts`,{
+      method:'POST',credentials:'same-origin',cache:'no-store',
+      headers:{'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify(input),
+    });
+  } catch { throw new ApiError(0,'Нет соединения с сервером. Проект не сохранён.'); }
+  const body=await response.json().catch(()=>null) as {message?:string}|null;
+  if (!response.ok) throw new ApiError(response.status,body?.message ?? 'Не удалось создать проект назначения.');
   return hireDraftResponseSchema.parse(body);
 }
 

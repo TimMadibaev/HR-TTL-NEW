@@ -66,7 +66,20 @@ test('HR draft enforces roles, identity and 2.0 FTE while appointments stay plan
       {kind:'secondary',positionId:'technical-director',fte:1,effectiveFrom:date,effectiveTo:'2026-12-31'},
       {kind:'secondary',positionId:'ceo-assistant',fte:1,effectiveFrom:'2027-01-01'}],basis:'Интеграционная проверка'};
     assert.equal((await fetch(listUrl)).status,401);
-    assert.equal((await post(adminToken,draft)).status,403);
+    const existingEmployeeId=randomUUID();
+    await pool.query(`INSERT INTO employees
+      (id,last_name,first_name,birth_date,name_key,status,created_by)
+      VALUES ($1,'Действующий','Без назначения','1988-03-04','действующий без назначения','active',$2)`,
+    [existingEmployeeId,adminId]);
+    const assignmentResponse=await fetch(`${listUrl}/${existingEmployeeId}/primary-assignment-drafts`,{method:'POST',headers:{
+      'Content-Type':'application/json',Origin:config.appOrigin,Cookie:`ttl_hr_session=${adminToken}`,
+      'X-CSRF-Token':csrf(adminToken)},body:JSON.stringify({positionId:'first-deputy',fte:1,effectiveDate:date,
+        basis:'Восстановление основной должности после переноса'})});
+    assert.equal(assignmentResponse.status,201,await assignmentResponse.clone().text());
+    const assignmentDraft=hireDraftResponseSchema.parse(await assignmentResponse.json());
+    const plannedPrimary=await pool.query<{status:string;kind:string;position_id:string}>(
+      'SELECT status,kind,position_id FROM appointments WHERE draft_id=$1',[assignmentDraft.draftId]);
+    assert.deepEqual(plannedPrimary.rows[0],{status:'planned',kind:'primary',position_id:'first-deputy'});
     assert.equal((await post(hrToken,{...draft,assignments:[...draft.assignments,
       {kind:'secondary',positionId:'ceo-assistant',fte:0.01,effectiveFrom:date}]})).status,400);
     const created=await post(hrToken,draft); assert.equal(created.status,201);
@@ -109,11 +122,12 @@ test('HR draft enforces roles, identity and 2.0 FTE while appointments stay plan
       (id,employee_id,document_type,original_name,mime_type,byte_size,sha256,storage_name,status,uploaded_by)
       VALUES ($1,$2,'photo','directory-photo.png','image/png',1,$3,$4,'clean',$5)`,
     [photoId,result.employeeId,'0'.repeat(64),randomUUID(),adminId]);
-    const list=employeeListSchema.parse(await (await fetch(`${listUrl}?limit=1&offset=0`,{
+    const list=employeeListSchema.parse(await (await fetch(`${listUrl}?limit=100&offset=0`,{
       headers:{Cookie:`ttl_hr_session=${adminToken}`}})).json());
-    assert.equal(list.items.length,1); assert.ok(list.total>=1);
-    assert.equal(list.items[0]?.totalFte,2);
-    assert.deepEqual(list.items[0]?.photo,{documentId:photoId,url:`/api/v1/employees/${result.employeeId}/documents/photo`});
+    assert.ok(list.items.length>=1); assert.ok(list.total>=1);
+    const listedEmployee=list.items.find((item)=>item.id===result.employeeId);
+    assert.equal(listedEmployee?.totalFte,2);
+    assert.deepEqual(listedEmployee?.photo,{documentId:photoId,url:`/api/v1/employees/${result.employeeId}/documents/photo`});
     const duplicate=await post(hrToken,{...draft,employee:{...draft.employee,birthDate:'1991-01-02'}});
     assert.equal(duplicate.status,409); assert.equal(((await duplicate.json()) as {code:string}).code,'IDENTITY_DUPLICATE');
     const nameMatch=await post(hrToken,{...draft,employee:{...draft.employee,inn:inn+'1',passportNumber:passportNumber+'1'}});
@@ -139,10 +153,10 @@ test('HR draft enforces roles, identity and 2.0 FTE while appointments stay plan
     await pool.query('DELETE FROM access_audit_events WHERE actor_id=ANY($1::uuid[])',[[hrId,adminId]]);
     await pool.query('DELETE FROM document_audit_events WHERE actor_id=ANY($1::uuid[])',[[hrId,adminId]]);
     await pool.query('DELETE FROM employee_documents WHERE uploaded_by=ANY($1::uuid[])',[[hrId,adminId]]);
-    await pool.query(`DELETE FROM personnel_audit_events WHERE actor_id=$1`,[hrId]);
-    await pool.query(`DELETE FROM appointments WHERE created_by=$1`,[hrId]);
-    await pool.query(`DELETE FROM personnel_change_drafts WHERE created_by=$1`,[hrId]);
-    await pool.query(`DELETE FROM employees WHERE created_by=$1`,[hrId]);
+    await pool.query(`DELETE FROM personnel_audit_events WHERE actor_id=ANY($1::uuid[])`,[[hrId,adminId]]);
+    await pool.query(`DELETE FROM appointments WHERE created_by=ANY($1::uuid[])`,[[hrId,adminId]]);
+    await pool.query(`DELETE FROM personnel_change_drafts WHERE created_by=ANY($1::uuid[])`,[[hrId,adminId]]);
+    await pool.query(`DELETE FROM employees WHERE created_by=ANY($1::uuid[])`,[[hrId,adminId]]);
     await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[[hrId,adminId]]);
     await pool.end();
   }

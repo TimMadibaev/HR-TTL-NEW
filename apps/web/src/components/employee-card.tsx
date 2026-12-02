@@ -44,7 +44,7 @@ const missingFieldLabels:Record<string,string>={birthDate:'Дата рожден
 
 function Card({id,session}:{id:string;session:AuthSession}) {
   const router=useRouter();
-  const canCreate=session.user.role==='hr_specialist' || session.user.role==='hr_admin';
+  const canCreate=['platform_admin','hr_specialist','hr_admin'].includes(session.user.role);
   const [record,setRecord]=useState<EmployeeDetail|null>(null);
   const [error,setError]=useState<string|null>(null);
   const [actionError,setActionError]=useState<string|null>(null);
@@ -194,7 +194,11 @@ function Card({id,session}:{id:string;session:AuthSession}) {
             employeeName={record.employee.fullName} currentPhotoUrl={record.photo?`${record.photo.url}?v=${encodeURIComponent(record.photo.documentId)}`:null}
             session={session} onSaved={()=>void refreshRecord().catch(()=>undefined)}/>}</div><div className="employee-card-headline"><div className="section-eyebrow">КАРТОЧКА СОТРУДНИКА</div><h1>{record.employee.fullName}</h1><div className="employee-card-summary"><span className="employee-status">{employeeStatusLabels[record.employee.status]}</span><span>{primary ? `${record.employee.status==='candidate'?'Планируется: ':''}${primary.positionName}` : 'Основная должность не назначена'}</span><span>Совмещений: {secondaryCount}</span><span>{record.employee.status==='candidate'?'План: ':''}Ставка: {totalFte.toLocaleString('ru-RU')}</span></div></div></div>
         {(record.actions.updateProfile||canTerminate)&&!terminating&&!closingId&&!transferringId&&<div className="employee-card-actions">
-          {record.actions.updateProfile&&<EmployeeProfileEditor record={record} session={session} onSaved={setRecord}/>}
+          {record.actions.updateProfile&&<EmployeeProfileEditor record={record} session={session} onSaved={setRecord}
+            canCreateDraft={canCreate} positions={positionsList} positionsError={positionsError}
+            primary={record.assignments.find((assignment)=>assignment.kind==='primary'&&assignment.status==='active')??null}
+            hasPlannedPrimary={record.assignments.some((assignment)=>assignment.kind==='primary'&&assignment.status==='planned')}
+            onDraftCreated={(draft)=>{setCreatedDraft(draft);void refreshRecord().catch(()=>undefined);}}/>}
           {canTerminate&&<button className="secondary-button termination-trigger" type="button" disabled={busy} onClick={openTermination}><FontAwesomeIcon icon={faUserMinus} aria-hidden="true" /> Подготовить увольнение</button>}
         </div>}
         {record.employee.status==='candidate' && <div className="employee-note" role="note">Проект приёма сохранён и ещё не отправлен на согласование. Назначения пока не действуют.</div>}

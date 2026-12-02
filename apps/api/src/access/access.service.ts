@@ -140,7 +140,8 @@ export class AccessService {
     return false;
   }
 
-  async assertCanCreateDraft(user: AuthUser, positionIds: string[]): Promise<void> {
+  async assertCanCreateDraft(user: AuthUser, positionIds: string[],allowPlatformAdmin=false): Promise<void> {
+    if (user.role==='platform_admin'&&allowPlatformAdmin)return;
     if (user.role !== 'hr_specialist' && user.role !== 'hr_admin') throw new ForbiddenException('Создание проекта доступно кадровику');
     if (!this.canView(await this.context(user), 'work', positionIds)) throw new ForbiddenException('Нет доступа к выбранной области');
   }

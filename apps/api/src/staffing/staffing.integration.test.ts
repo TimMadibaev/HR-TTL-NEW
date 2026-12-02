@@ -90,7 +90,8 @@ test('staffing changes require HR preparation and the general director final dec
     assert.ok(Number(audit.rows[0]!.count)>=8);
   }finally{
     await app?.close();
-    await pool.query('DELETE FROM staffing_audit_events WHERE request_id=ANY($1::uuid[])',[requestIds]);
+    await pool.query(`DELETE FROM staffing_audit_events
+      WHERE request_id=ANY($1::uuid[]) OR actor_id=ANY($2::uuid[])`,[requestIds,Object.values(users)]);
     await pool.query('UPDATE staffing_slots SET source_request_id=NULL WHERE source_request_id=ANY($1::uuid[])',[requestIds]);
     await pool.query('DELETE FROM staffing_change_requests WHERE id=ANY($1::uuid[])',[requestIds]);
     await pool.query(`UPDATE appointments SET staffing_slot_id=NULL WHERE staffing_slot_id IN
