@@ -108,8 +108,20 @@ export class OrganizationService implements OnModuleInit{
     return organizationTreeSchema.parse({...approvedStructure,roots:decorate(roots)});
   }
 
+  /** Resolve the current approved graph, including structure changes applied from the UI. */
+  async pathToNode(id:string):Promise<OrganizationNode[]|null>{
+    const structure=await this.tree();
+    return pathTo(id,structure.roots,[]);
+  }
+
+  async findPosition(id:string):Promise<OrganizationNode|null>{
+    const path=await this.pathToNode(id);
+    const node=path?.at(-1);
+    return node?.kind==='position' ? node : null;
+  }
+
   async assertPositionAssignable(positionId:string,effectiveDate:string):Promise<void>{
-    const path=pathTo(positionId);
+    const path=await this.pathToNode(positionId);
     if(!path||path.at(-1)?.kind!=='position')throw new BadRequestException('Должность отсутствует в утверждённой схеме');
     const states=await this.db.pool.query<{node_id:string;name:string;status:OrganizationNode['status']}>(`SELECT n.id node_id,n.name,v.status
       FROM organization_nodes n JOIN LATERAL (SELECT status FROM organization_node_versions

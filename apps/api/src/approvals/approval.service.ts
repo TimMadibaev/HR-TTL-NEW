@@ -5,7 +5,6 @@ import type { PoolClient } from 'pg';
 import { AccessService } from '../access/access.service';
 import { getConfig } from '../config';
 import { DatabaseService } from '../database.service';
-import { approvedStructure } from '../organization/approved-structure';
 import { OrganizationService } from '../organization/organization.service';
 import { availableStaffingSlot,reconcileUnassignedAppointments } from '../staffing/staffing-capacity';
 
@@ -16,7 +15,7 @@ type AssignmentRow = {id:string;kind:'primary'|'secondary';position_id:string;po
   effective_from:string;effective_to:string|null;status:'planned'|'active'|'ended'|'cancelled'};
 type ReviewRow = {user_id:string;display_name:string;status:'pending'|'approved'|'rejected';reason:string|null};
 
-function pathToPosition(id:string,nodes:OrganizationNode[]=approvedStructure.roots,path:OrganizationNode[]=[]):OrganizationNode[]|null {
+function pathToPosition(id:string,nodes:OrganizationNode[],path:OrganizationNode[]=[]):OrganizationNode[]|null {
   for (const node of nodes) {
     const next=[...path,node];
     if (node.id===id) return node.kind==='position' ? next : null;
@@ -157,13 +156,14 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
         await this.organization.assertPositionAssignable(assignment.position_id,assignment.effective_from);
       }
       await this.access.assertCanCreateDraft(user,assignments.map((assignment)=>assignment.position_id),true);
+      const structure=await this.organization.tree();
       const managerNodes=new Set<string>();
       const routeAssignments=locked.rows[0]!.change_type==='terminate_employee'
         ? assignments.filter((assignment)=>assignment.kind==='primary' && assignment.status==='active')
         : assignments;
       if (!routeAssignments.length) throw new ConflictException('Текущая основная должность недоступна');
       for (const assignment of routeAssignments) {
-        const path=pathToPosition(assignment.position_id);
+        const path=pathToPosition(assignment.position_id,structure.roots);
         if (!path) throw new BadRequestException('Должность отсутствует в утверждённой схеме');
         const parent=path.at(-2);
         if (parent && parent.id!=='ceo') managerNodes.add(parent.id);

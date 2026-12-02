@@ -30,13 +30,13 @@ function findOrganizationPath(id:string,nodes:OrganizationNode[],parents:string[
   }
   return null;
 }
-function organizationPath(id:string):string[]{return findOrganizationPath(id,approvedStructure.roots,[])??[];}
-function validateAssignments(assignments: HireDraftRequest['assignments']): void {
+function organizationPath(id:string,nodes:OrganizationNode[]):string[]{return findOrganizationPath(id,nodes,[])??[];}
+function validateAssignments(assignments: HireDraftRequest['assignments'],nodes:OrganizationNode[]): void {
   if (assignments.filter((item) => item.kind === 'primary').length !== 1) {
     throw new BadRequestException('Требуется ровно одно основное назначение');
   }
   for (const item of assignments) {
-    if (!position(item.positionId)) throw new BadRequestException('Должность отсутствует в утверждённой схеме');
+    if (!position(item.positionId,nodes)) throw new BadRequestException('Должность отсутствует в утверждённой схеме');
     if (item.effectiveTo && item.effectiveTo < item.effectiveFrom) throw new BadRequestException('Неверный период назначения');
     if (Math.abs(Math.round(item.fte * 100) - item.fte * 100) > 1e-8) throw new BadRequestException('Доля ставки задаётся с точностью до 0,01');
   }
@@ -192,6 +192,7 @@ export class PeopleService {
     const passportNumber=sensitive ? decryptPii(piiKey,id,'passport_number',row.passport_number_ciphertext) : null;
     if (sensitive) await this.access.auditSensitiveView(user.id,id);
     const fullNameTg=[row.last_name_tg,row.first_name_tg,row.middle_name_tg].filter(Boolean).join(' ')||null;
+    const structure=await this.organization.tree();
     return { employee: { id:row.id,fullName:row.full_name,lastName:row.last_name,firstName:row.first_name,
       middleName:row.middle_name,status:row.status,birthDate:personal ? row.birth_date : null,
       inn,passportSeries,passportNumber }, visibility:{personal,sensitive}, profile:{fullNameTg,
@@ -217,7 +218,7 @@ export class PeopleService {
         photoPath:row.source_photo_path,hireDate:row.source_hire_date,employmentStatus:row.source_employment_status,
         missingFields:row.missing_fields}:null,
       assignments: appointments.rows.map((a) => ({ id:a.id, kind:a.kind, positionId:a.position_id,
-        positionName:a.position_name,organizationPath:organizationPath(a.position_id), fte:Number(a.fte), effectiveFrom:a.effective_from,
+        positionName:a.position_name,organizationPath:organizationPath(a.position_id,structure.roots), fte:Number(a.fte), effectiveFrom:a.effective_from,
         effectiveTo:a.effective_to, status:a.status })) };
   }
 
@@ -364,7 +365,8 @@ export class PeopleService {
   }
 
   async createHireDraft(input: HireDraftRequest, userId: string): Promise<HireDraftResponse> {
-    validateAssignments(input.assignments);
+    const structure=await this.organization.tree();
+    validateAssignments(input.assignments,structure.roots);
     for(const assignment of input.assignments){
       await this.organization.assertPositionAssignable(assignment.positionId,assignment.effectiveFrom);
     }
@@ -403,7 +405,7 @@ export class PeopleService {
       for (const a of input.assignments) {
         await client.query(`INSERT INTO appointments (id,employee_id,draft_id,kind,position_id,position_name,snapshot_version,fte,effective_from,effective_to,status,created_by)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'planned',$11)`,
-        [randomUUID(),employeeId,draftId,a.kind,a.positionId,position(a.positionId)!.name,approvedStructure.snapshotVersion,a.fte,a.effectiveFrom,a.effectiveTo ?? null,userId]);
+        [randomUUID(),employeeId,draftId,a.kind,a.positionId,position(a.positionId,structure.roots)!.name,approvedStructure.snapshotVersion,a.fte,a.effectiveFrom,a.effectiveTo ?? null,userId]);
       }
       await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type) VALUES ($1,$2,'draft_created')`,[draftId,userId]);
       if (nameMatch.rowCount) await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type) VALUES ($1,$2,'name_birth_match_confirmed')`,[draftId,userId]);
@@ -461,7 +463,7 @@ export class PeopleService {
 
   async createTransferPrimaryDraft(employeeId:string,appointmentId:string,input:TransferPrimaryDraftRequest,
     user:AuthUser):Promise<HireDraftResponse> {
-    const destination=position(input.positionId);
+    const destination=await this.organization.findPosition(input.positionId);
     if (!destination) throw new BadRequestException('Новая должность отсутствует в утверждённой схеме');
     await this.organization.assertPositionAssignable(input.positionId,input.effectiveDate);
     if (Math.abs(Math.round(input.fte*100)-input.fte*100)>1e-8) {
@@ -533,7 +535,7 @@ export class PeopleService {
   }
 
   async createAssignPrimaryDraft(employeeId:string,input:AssignPrimaryDraftRequest,user:AuthUser):Promise<HireDraftResponse> {
-    const destination=position(input.positionId);
+    const destination=await this.organization.findPosition(input.positionId);
     if (!destination) throw new BadRequestException('Должность отсутствует в утверждённой схеме');
     await this.organization.assertPositionAssignable(input.positionId,input.effectiveDate);
     if (Math.abs(Math.round(input.fte*100)-input.fte*100)>1e-8) {
