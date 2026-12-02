@@ -17,7 +17,7 @@ function localDate():string{return new Intl.DateTimeFormat('en-CA',{timeZone:'As
 function units(nodes:OrganizationNode[],result:{id:string;name:string}[]=[]):{id:string;name:string}[]{for(const item of nodes){if(item.kind==='unit')result.push({id:item.id,name:item.name});units(item.children,result);}return result;}
 function contains(node:OrganizationNode,id:string):boolean{return node.id===id||node.children.some((child)=>contains(child,id));}
 
-function DecisionForm({request,session,onChanged}:{request:OrganizationChangeRequest;session:AuthSession;
+export function OrganizationDecisionForm({request,session,onChanged}:{request:OrganizationChangeRequest;session:AuthSession;
   onChanged:()=>Promise<void>}){
   const [decision,setDecision]=useState<'approve'|'reject'>('approve');
   const [orderNumber,setOrderNumber]=useState('');const [orderDate,setOrderDate]=useState(localDate());
@@ -99,7 +99,7 @@ export function OrganizationChangePanel({session,node,roots,requests,onChanged}:
     {requests.length>0?<ul className="access-policy-list organization-request-list">{requests.slice(0,8).map((item)=><li key={item.id}>
       <span><strong>{actionLabel[item.action]} · {item.nodeName}</strong><small>{statusLabel[item.status]} · с {item.effectiveDate} · {item.createdByName}</small></span>
       {item.status==='applied'&&<FontAwesomeIcon icon={faCircleCheck} aria-label="Применено"/>}
-      {session.user.role==='general_director'&&item.status==='pending_approval'&&(verified?<DecisionForm request={item} session={session}
+      {session.user.role==='general_director'&&item.status==='pending_approval'&&(verified?<OrganizationDecisionForm request={item} session={session}
         onChanged={onChanged}/>:null)}</li>)}</ul>:<p className="detail-muted">Проектов изменения структуры пока нет.</p>}
     {session.user.role==='general_director'&&pending.length>0&&!verified&&(
       <ReauthBox csrfToken={session.csrfToken} onVerified={setVerifiedUntil}/>
