@@ -134,7 +134,7 @@ function OrganizationView({ tree,session,requests,onRefresh,refreshing }: { tree
           </> : <div className="no-selection"><h2 id="detail-heading">Выберите элемент структуры</h2><p>Нажмите на подразделение или должность слева, чтобы увидеть сведения.</p></div>}
         </section>
       </div>
-      <OrganizationChangePanel session={session} node={selected} requests={requests} onChanged={onRefresh}/>
+      <OrganizationChangePanel session={session} node={selected} roots={tree.roots} requests={requests} onChanged={onRefresh}/>
     </>
   );
 }

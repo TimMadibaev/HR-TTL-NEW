@@ -287,6 +287,7 @@ button:disabled { cursor: not-allowed; }
 .organization-change-action p { display: grid; gap: 4px; margin: 0; }
 .organization-change-action strong { color: var(--color-text); font-size: 13px; }
 .organization-change-action span { color: var(--color-muted-foreground); font-size: 12px; }
+.organization-change-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .organization-request-list li { align-items: flex-start; }
 .organization-request-list li > svg { color: var(--color-success-deep); }
 .organization-decision-form { flex: 0 1 420px; padding-left: 16px; border-left: 1px solid var(--color-divider); }
@@ -695,7 +696,7 @@ button:disabled { cursor: not-allowed; }
 .access-action-panel h3 { margin: 0 0 12px; color: var(--color-text); font-size: 14px; }
 @media (max-width: 1000px) { .approval-detail-grid, .access-grid { grid-template-columns: 1fr; } }
 @media (max-width: 650px) { .approval-row { gap: 8px; padding-inline: 14px; } .approval-row > svg { display: none; } .approval-status { white-space: normal; text-align: center; } .approval-action-panel { align-items: stretch; flex-direction: column; } .approval-decision-form, .reauth-box { width: 100%; } .approval-order-fields, .access-subject-fields, .access-preview-form, .access-manager-form { display: grid; grid-template-columns: 1fr; } .approval-assignment-list li { display: grid; } .approval-assignment-list li > div:last-child { text-align: left; } }
-@media (max-width: 650px) { .organization-change-action,.organization-request-list li { align-items: stretch; flex-direction: column; } .organization-change-action > button { width: 100%; justify-content: center; } .organization-decision-form { width: 100%; padding: 14px 0 0; border-top: 1px solid var(--color-divider); border-left: 0; } }
+@media (max-width: 650px) { .organization-change-action,.organization-request-list li { align-items: stretch; flex-direction: column; } .organization-change-action > button,.organization-change-buttons > button { width: 100%; justify-content: center; } .organization-decision-form { width: 100%; padding: 14px 0 0; border-top: 1px solid var(--color-divider); border-left: 0; } }
 
 /* Private employee documents */
 .documents-panel { margin-top: 20px; }
