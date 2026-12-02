@@ -72,12 +72,19 @@ export const healthSchema = z.object({ status: z.literal('ok') });
 export type Health = z.infer<typeof healthSchema>;
 
 export const employeeStatusSchema = z.enum(['incomplete','candidate', 'active', 'on_leave', 'suspended', 'terminated']);
+export const employeePrimaryFilterSchema = z.enum(['all','missing']);
+export type EmployeePrimaryFilter = z.infer<typeof employeePrimaryFilterSchema>;
+export const employeePrimaryAssignmentStateSchema = z.enum(['active','planned','ended','missing']);
 export const employeeSummarySchema = z.object({
   id: z.uuid(), fullName: z.string(), status: employeeStatusSchema,
   primaryPositionName: z.string().nullable(), totalFte: z.number(), secondaryCount: z.number().int(),
+  primaryAssignmentState: employeePrimaryAssignmentStateSchema,
   photo: z.object({ documentId: z.uuid(), url: z.string().min(1) }).nullable(),
 });
-export const employeeListSchema = z.object({ items: z.array(employeeSummarySchema), total: z.number().int(), limit: z.number().int(), offset: z.number().int() });
+export const employeeListSchema = z.object({
+  items: z.array(employeeSummarySchema), total: z.number().int(), limit: z.number().int(), offset: z.number().int(),
+  audit: z.object({ currentWithoutPrimary: z.number().int().nonnegative() }),
+});
 export type EmployeeList = z.infer<typeof employeeListSchema>;
 
 export const appointmentSchema = z.object({

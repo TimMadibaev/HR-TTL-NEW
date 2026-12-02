@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { appointmentHistorySchema, assignPrimaryDraftRequestSchema, employeeDetailSchema, employeeListSchema, endSecondaryDraftRequestSchema, hireDraftRequestSchema,
+import { appointmentHistorySchema, assignPrimaryDraftRequestSchema, employeeDetailSchema, employeeListSchema, employeePrimaryFilterSchema, endSecondaryDraftRequestSchema, hireDraftRequestSchema,
   transferPrimaryDraftRequestSchema,
   terminateEmployeeDraftRequestSchema,
   updateEmployeeProfileRequestSchema,
@@ -30,12 +30,15 @@ export class PeopleController {
   }
 
   @Get('employees')
-  async list(@Req() req: AuthenticatedRequest, @Query('limit') rawLimit?: string, @Query('offset') rawOffset?: string): Promise<EmployeeList> {
+  async list(@Req() req: AuthenticatedRequest, @Query('limit') rawLimit?: string, @Query('offset') rawOffset?: string,
+    @Query('primary') rawPrimary?: string): Promise<EmployeeList> {
     localOnly();
     const limit = rawLimit === undefined ? 50 : Number(rawLimit);
     const offset = rawOffset === undefined ? 0 : Number(rawOffset);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0) throw new BadRequestException('Неверная пагинация');
-    return employeeListSchema.parse(await this.people.list(limit,offset,req.auth.user));
+    const primary=employeePrimaryFilterSchema.safeParse(rawPrimary??'all');
+    if(!primary.success) throw new BadRequestException('Неверный фильтр основной должности');
+    return employeeListSchema.parse(await this.people.list(limit,offset,req.auth.user,primary.data));
   }
 
   @Get('employees/:id')

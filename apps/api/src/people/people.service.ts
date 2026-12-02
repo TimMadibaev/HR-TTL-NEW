@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import type { AppointmentHistory, AssignPrimaryDraftRequest, AuthUser, EmployeeDetail, EmployeeList, EndSecondaryDraftRequest, HireDraftRequest, HireDraftResponse,
+import type { AppointmentHistory, AssignPrimaryDraftRequest, AuthUser, EmployeeDetail, EmployeeList, EmployeePrimaryFilter, EndSecondaryDraftRequest, HireDraftRequest, HireDraftResponse,
   OrganizationNode, TerminateEmployeeDraftRequest, TransferPrimaryDraftRequest,UpdateEmployeeProfileRequest } from '@ttl-hr/contracts';
 import { DatabaseService } from '../database.service';
 import { AccessService } from '../access/access.service';
@@ -64,16 +64,18 @@ export class PeopleService {
     if (pending.rowCount) throw new ConflictException('Сначала завершите открытый кадровый проект сотрудника');
   }
 
-  async list(limit: number, offset: number, user: AuthUser): Promise<EmployeeList> {
+  async list(limit: number, offset: number, user: AuthUser, primaryFilter:EmployeePrimaryFilter='all'): Promise<EmployeeList> {
     const access = await this.access.context(user);
     const result = await this.db.pool.query<{
       id: string; full_name: string; status: EmployeeList['items'][number]['status']; primary_position_name: string | null;
       total_fte: string; secondary_count: string; position_ids: string[]; photo_document_id:string|null;
+      has_active_primary:boolean;has_planned_primary:boolean;
     }>(`SELECT e.id, concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS full_name, e.status,
       coalesce(
         max(a.position_name) FILTER (WHERE a.kind='primary' AND a.status='active'),
         max(a.position_name) FILTER (WHERE a.kind='primary' AND a.status='planned'
-          AND appointment_draft.type='hire' AND appointment_draft.status<>'rejected'),
+          AND appointment_draft.type IN ('hire','assign_primary','transfer_primary')
+          AND appointment_draft.status IN ('draft','pending_approval','approved')),
         (array_agg(a.position_name ORDER BY a.effective_from DESC,a.id DESC)
           FILTER (WHERE e.status='terminated' AND a.kind='primary' AND a.status='ended'))[1],
         incomplete.source_position_name
@@ -85,6 +87,10 @@ export class PeopleService {
       coalesce(array_remove(array_agg(a.position_id) FILTER (WHERE a.status='active'
         OR (a.status='planned' AND appointment_draft.type='hire' AND appointment_draft.status<>'rejected')
         OR (e.status='terminated' AND a.status='ended')),NULL),ARRAY[]::text[]) AS position_ids,
+      coalesce(bool_or(a.kind='primary' AND a.status='active'),false) AS has_active_primary,
+      coalesce(bool_or(a.kind='primary' AND a.status='planned'
+        AND appointment_draft.type IN ('hire','assign_primary','transfer_primary')
+        AND appointment_draft.status IN ('draft','pending_approval','approved')),false) AS has_planned_primary,
       photo.id AS photo_document_id
       FROM employees e LEFT JOIN appointments a ON a.employee_id=e.id
       LEFT JOIN legacy_incomplete_employees incomplete ON incomplete.employee_id=e.id AND incomplete.completed_at IS NULL
@@ -111,10 +117,15 @@ export class PeopleService {
       GROUP BY e.id,peak.total_fte,incomplete.source_position_name,photo.id ORDER BY e.last_name,e.first_name,e.id`);
     const visible = result.rows.filter((row) => this.access.canView(access,'work',row.position_ids,false,
       !(row.status==='terminated' && user.role==='department_manager')));
-    return { items: visible.slice(offset,offset+limit).map((r) => ({ id: r.id, fullName: r.full_name, status: r.status,
+    const isCurrentWithoutPrimary=(row:typeof visible[number])=>
+      ['active','on_leave','suspended'].includes(row.status)&&!row.has_active_primary;
+    const filtered=primaryFilter==='missing'?visible.filter(isCurrentWithoutPrimary):visible;
+    return { items: filtered.slice(offset,offset+limit).map((r) => ({ id: r.id, fullName: r.full_name, status: r.status,
       primaryPositionName: r.primary_position_name, totalFte: Number(r.total_fte), secondaryCount: Number(r.secondary_count),
+      primaryAssignmentState:r.has_active_primary?'active':r.has_planned_primary?'planned':r.status==='terminated'?'ended':'missing',
       photo:r.photo_document_id?{documentId:r.photo_document_id,url:`/api/v1/employees/${r.id}/documents/photo`}:null })),
-      total: visible.length, limit, offset };
+      total: filtered.length, limit, offset,
+      audit:{currentWithoutPrimary:visible.filter(isCurrentWithoutPrimary).length} };
   }
 
   async detail(id: string, user: AuthUser): Promise<EmployeeDetail> {

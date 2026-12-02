@@ -1,7 +1,7 @@
 import { ApiError } from './api';
 import { appointmentHistorySchema, employeeDetailSchema, employeeListSchema, hireDraftResponseSchema,
   type AppointmentHistory, type AssignPrimaryDraftRequest, type EmployeeDetail, type EmployeeList,
-  type EndSecondaryDraftRequest, type HireDraftRequest, type TerminateEmployeeDraftRequest,
+  type EmployeePrimaryFilter, type EndSecondaryDraftRequest, type HireDraftRequest, type TerminateEmployeeDraftRequest,
   type TransferPrimaryDraftRequest } from '@ttl-hr/contracts';
 import { updateEmployeeProfileRequestSchema,type UpdateEmployeeProfileRequest } from '@ttl-hr/contracts';
 
@@ -25,8 +25,8 @@ async function get<T>(path: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export async function getEmployees(limit = 50, offset = 0): Promise<EmployeeList> {
-  return employeeListSchema.parse(await get<unknown>(`/employees?limit=${limit}&offset=${offset}`));
+export async function getEmployees(limit = 50, offset = 0, primary:EmployeePrimaryFilter='all'): Promise<EmployeeList> {
+  return employeeListSchema.parse(await get<unknown>(`/employees?limit=${limit}&offset=${offset}&primary=${primary}`));
 }
 export async function getEmployee(id: string): Promise<EmployeeDetail> {
   return employeeDetailSchema.parse(await get<unknown>(`/employees/${encodeURIComponent(id)}`));

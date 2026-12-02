@@ -125,9 +125,21 @@ test('HR draft enforces roles, identity and 2.0 FTE while appointments stay plan
     const list=employeeListSchema.parse(await (await fetch(`${listUrl}?limit=100&offset=0`,{
       headers:{Cookie:`ttl_hr_session=${adminToken}`}})).json());
     assert.ok(list.items.length>=1); assert.ok(list.total>=1);
+    assert.ok(list.audit.currentWithoutPrimary>=1);
     const listedEmployee=list.items.find((item)=>item.id===result.employeeId);
     assert.equal(listedEmployee?.totalFte,2);
+    assert.equal(listedEmployee?.primaryAssignmentState,'planned');
     assert.deepEqual(listedEmployee?.photo,{documentId:photoId,url:`/api/v1/employees/${result.employeeId}/documents/photo`});
+    const missingResponse=await fetch(`${listUrl}?limit=100&offset=0&primary=missing`,{
+      headers:{Cookie:`ttl_hr_session=${adminToken}`}});
+    assert.equal(missingResponse.status,200);
+    const missing=employeeListSchema.parse(await missingResponse.json());
+    assert.equal(missing.total,missing.audit.currentWithoutPrimary);
+    assert.equal(missing.items.find((item)=>item.id===existingEmployeeId)?.primaryAssignmentState,'planned');
+    assert.ok(missing.items.every((item)=>['active','on_leave','suspended'].includes(item.status)
+      && item.primaryAssignmentState!=='active'));
+    assert.equal((await fetch(`${listUrl}?primary=invalid`,{
+      headers:{Cookie:`ttl_hr_session=${adminToken}`}})).status,400);
     const duplicate=await post(hrToken,{...draft,employee:{...draft.employee,birthDate:'1991-01-02'}});
     assert.equal(duplicate.status,409); assert.equal(((await duplicate.json()) as {code:string}).code,'IDENTITY_DUPLICATE');
     const nameMatch=await post(hrToken,{...draft,employee:{...draft.employee,inn:inn+'1',passportNumber:passportNumber+'1'}});
