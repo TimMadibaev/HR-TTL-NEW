@@ -126,6 +126,7 @@ test('HR draft enforces roles, identity and 2.0 FTE while appointments stay plan
       headers:{Cookie:`ttl_hr_session=${adminToken}`}})).json());
     assert.ok(list.items.length>=1); assert.ok(list.total>=1);
     assert.ok(list.audit.currentWithoutPrimary>=1);
+    assert.equal(list.audit.currentWithoutPrimary,list.audit.currentUnassigned+list.audit.currentPendingPrimary);
     const listedEmployee=list.items.find((item)=>item.id===result.employeeId);
     assert.equal(listedEmployee?.totalFte,2);
     assert.equal(listedEmployee?.primaryAssignmentState,'planned');
@@ -138,6 +139,14 @@ test('HR draft enforces roles, identity and 2.0 FTE while appointments stay plan
     assert.equal(missing.items.find((item)=>item.id===existingEmployeeId)?.primaryAssignmentState,'planned');
     assert.ok(missing.items.every((item)=>['active','on_leave','suspended'].includes(item.status)
       && item.primaryAssignmentState!=='active'));
+    const pending=employeeListSchema.parse(await (await fetch(`${listUrl}?limit=100&offset=0&primary=pending`,{
+      headers:{Cookie:`ttl_hr_session=${adminToken}`}})).json());
+    assert.equal(pending.total,pending.audit.currentPendingPrimary);
+    assert.ok(pending.items.every((item)=>item.primaryAssignmentState==='planned'));
+    const unassigned=employeeListSchema.parse(await (await fetch(`${listUrl}?limit=100&offset=0&primary=unassigned`,{
+      headers:{Cookie:`ttl_hr_session=${adminToken}`}})).json());
+    assert.equal(unassigned.total,unassigned.audit.currentUnassigned);
+    assert.ok(unassigned.items.every((item)=>item.primaryAssignmentState==='missing'));
     assert.equal((await fetch(`${listUrl}?primary=invalid`,{
       headers:{Cookie:`ttl_hr_session=${adminToken}`}})).status,400);
     const duplicate=await post(hrToken,{...draft,employee:{...draft.employee,birthDate:'1991-01-02'}});

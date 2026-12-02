@@ -119,13 +119,21 @@ export class PeopleService {
       !(row.status==='terminated' && user.role==='department_manager')));
     const isCurrentWithoutPrimary=(row:typeof visible[number])=>
       ['active','on_leave','suspended'].includes(row.status)&&!row.has_active_primary;
-    const filtered=primaryFilter==='missing'?visible.filter(isCurrentWithoutPrimary):visible;
+    const isCurrentPendingPrimary=(row:typeof visible[number])=>isCurrentWithoutPrimary(row)&&row.has_planned_primary;
+    const isCurrentUnassigned=(row:typeof visible[number])=>isCurrentWithoutPrimary(row)&&!row.has_planned_primary;
+    const filtered=primaryFilter==='missing'?visible.filter(isCurrentWithoutPrimary):
+      primaryFilter==='unassigned'?visible.filter(isCurrentUnassigned):
+        primaryFilter==='pending'?visible.filter(isCurrentPendingPrimary):visible;
     return { items: filtered.slice(offset,offset+limit).map((r) => ({ id: r.id, fullName: r.full_name, status: r.status,
       primaryPositionName: r.primary_position_name, totalFte: Number(r.total_fte), secondaryCount: Number(r.secondary_count),
       primaryAssignmentState:r.has_active_primary?'active':r.has_planned_primary?'planned':r.status==='terminated'?'ended':'missing',
       photo:r.photo_document_id?{documentId:r.photo_document_id,url:`/api/v1/employees/${r.id}/documents/photo`}:null })),
       total: filtered.length, limit, offset,
-      audit:{currentWithoutPrimary:visible.filter(isCurrentWithoutPrimary).length} };
+      audit:{
+        currentWithoutPrimary:visible.filter(isCurrentWithoutPrimary).length,
+        currentUnassigned:visible.filter(isCurrentUnassigned).length,
+        currentPendingPrimary:visible.filter(isCurrentPendingPrimary).length,
+      } };
   }
 
   async detail(id: string, user: AuthUser): Promise<EmployeeDetail> {
