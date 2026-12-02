@@ -38,6 +38,22 @@ function positions(
     ...positions(node.children),
   ]);
 }
+
+function departmentPath(
+  positionId: string,
+  nodes: OrganizationNode[],
+  parents: string[] = [],
+): string | null {
+  for (const node of nodes) {
+    if (node.kind === "position" && node.id === positionId) {
+      return parents.length ? parents.join(" / ") : "Руководство";
+    }
+    const nextParents = node.kind === "unit" ? [...parents, node.name] : parents;
+    const nested = departmentPath(positionId, node.children, nextParents);
+    if (nested) return nested;
+  }
+  return null;
+}
 const number = (value: number) =>
   value.toLocaleString("ru-RU", {
     minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
@@ -96,6 +112,9 @@ function Workspace({ session }: { session: AuthSession }) {
   const [options, setOptions] = useState<Array<{ id: string; name: string }>>(
     [],
   );
+  const [organizationRoots, setOrganizationRoots] = useState<OrganizationNode[]>(
+    [],
+  );
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -119,6 +138,7 @@ function Workspace({ session }: { session: AuthSession }) {
           setSummary(staffing);
           setRequests(changes.items);
           setOptions(positions(tree.roots));
+          setOrganizationRoots(tree.roots);
           setError(null);
         }
       })
@@ -500,6 +520,7 @@ function Workspace({ session }: { session: AuthSession }) {
                   <thead>
                     <tr>
                       <th>Код</th>
+                      <th>Отдел / департамент</th>
                       <th>Должность</th>
                       <th>Тип</th>
                       <th>План</th>
@@ -513,6 +534,10 @@ function Workspace({ session }: { session: AuthSession }) {
                       <tr key={item.id}>
                         <td>
                           <strong>{item.code}</strong>
+                        </td>
+                        <td>
+                          {departmentPath(item.positionId, organizationRoots) ??
+                            "—"}
                         </td>
                         <td>{item.positionName}</td>
                         <td>{item.isHead ? "Руководитель" : "Обычная"}</td>
