@@ -4,12 +4,12 @@ import { useState,type FormEvent } from 'react';
 import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { ReducedMotionConfig } from '@animate-ui/react/utils/motion';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faArchive,faArrowsUpDown,faCircleCheck,faClockRotateLeft,faPen,faRotateLeft,faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faArchive,faArrowsUpDown,faCircleCheck,faClockRotateLeft,faPen,faPlus,faRotateLeft,faXmark } from '@fortawesome/free-solid-svg-icons';
 import type { AuthSession,OrganizationChangeRequest,OrganizationNode } from '@ttl-hr/contracts';
 import { ApiError,createOrganizationChangeRequest,decideOrganizationChangeRequest } from '@/lib/api';
 import { ReauthBox } from './reauth-box';
 
-const actionLabel={archive:'Архивирование',restore:'Восстановление',rename:'Переименование',move:'Перемещение'} as const;
+const actionLabel={create:'Добавление',archive:'Удаление из структуры',restore:'Восстановление',rename:'Переименование',move:'Перемещение'} as const;
 const statusLabel={pending_approval:'Ожидает решения',approved:'Запланировано',applied:'Применено',
   rejected:'Отклонено',conflicted:'Конфликт'} as const;
 
@@ -49,7 +49,7 @@ export function OrganizationChangePanel({session,node,roots,requests,onChanged}:
   requests:OrganizationChangeRequest[];onChanged:()=>Promise<void>}){
   const [open,setOpen]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState<string|null>(null);
   const [verifiedUntil,setVerifiedUntil]=useState<string|null>(null);
-  const [editOpen,setEditOpen]=useState(false);const [editAction,setEditAction]=useState<'rename'|'move'>('rename');
+  const [editOpen,setEditOpen]=useState(false);const [addOpen,setAddOpen]=useState(false);const [editAction,setEditAction]=useState<'rename'|'move'>('rename');
   const canPrepare=['platform_admin','hr_admin','hr_specialist'].includes(session.user.role);
   const pending=requests.filter((item)=>item.status==='pending_approval');
   const verified=verifiedUntil!==null&&new Date(verifiedUntil)>new Date();
@@ -60,11 +60,12 @@ export function OrganizationChangePanel({session,node,roots,requests,onChanged}:
   async function create(event:FormEvent<HTMLFormElement>){
     event.preventDefault();if(!node)return;const data=new FormData(event.currentTarget);setBusy(true);setError(null);
     try{
-      const requestAction=editOpen?editAction:action;
+      const requestAction=addOpen?'create':editOpen?editAction:action;
       await createOrganizationChangeRequest({nodeId:node.id,action:requestAction,effectiveDate:String(data.get('effectiveDate')),
         newName:requestAction==='rename'?String(data.get('newName')??''):undefined,newParentId:requestAction==='move'?String(data.get('newParentId')??''):undefined,
+        newKind:requestAction==='create'?String(data.get('newKind')??'') as 'unit'|'position':undefined,
         basis:String(data.get('basis')),idempotencyKey:`org-${crypto.randomUUID()}`},session.csrfToken);
-      setOpen(false);setEditOpen(false);await onChanged();
+      setOpen(false);setEditOpen(false);setAddOpen(false);await onChanged();
     }catch(cause){setError(cause instanceof ApiError?cause.message:'Не удалось подготовить проект.');}
     finally{setBusy(false);}
   }
@@ -72,14 +73,15 @@ export function OrganizationChangePanel({session,node,roots,requests,onChanged}:
   if(!canPrepare&&session.user.role!=='general_director'&&requests.length===0)return null;
   return <section className="employee-info-panel organization-change-panel" aria-labelledby="organization-change-heading">
     <div className="access-action-heading"><div><div className="section-eyebrow">НАСТРОЙКА СТРУКТУРЫ</div>
-      <h2 id="organization-change-heading">Изменения структуры</h2><p className="detail-muted">Переименование, перемещение и архивирование сохраняются с историей и требуют решения генерального директора.</p></div>
+      <h2 id="organization-change-heading">Изменения структуры</h2><p className="detail-muted">Добавление, удаление, переименование и перемещение сохраняются с историей и требуют решения генерального директора.</p></div>
       <FontAwesomeIcon icon={faClockRotateLeft} aria-hidden="true"/></div>
+    {canPrepare&&node&&node.kind==='unit'&&<Dialog.Root open={addOpen} onOpenChange={(value)=>{setAddOpen(value);setError(null);}}><Dialog.Trigger asChild><button type="button" className="primary-button"><FontAwesomeIcon icon={faPlus} aria-hidden="true"/> Добавить должность или отдел</button></Dialog.Trigger><Dialog.Portal><ReducedMotionConfig><Dialog.Overlay className="dialog-overlay"/><Dialog.Content className="staffing-dialog" aria-describedby="organization-add-description"><div className="staffing-dialog-heading"><div><Dialog.Title>Добавить в подразделение</Dialog.Title><Dialog.Description id="organization-add-description">Новый элемент появится после утверждения генеральным директором.</Dialog.Description></div><Dialog.Close asChild><button className="icon-button" type="button" aria-label="Закрыть окно" title="Закрыть окно"><FontAwesomeIcon icon={faXmark} aria-hidden="true"/></button></Dialog.Close></div>{error&&<div className="workspace-alert" role="alert">{error}</div>}<form onSubmit={create}><div className="staffing-form-grid"><label className="staffing-wide">Название<input name="newName" minLength={2} maxLength={200} required/></label><label>Тип<select name="newKind" defaultValue="position"><option value="position">Должность</option><option value="unit">Отдел / департамент</option></select></label><label>Дата вступления<input name="effectiveDate" type="date" min={localDate()} defaultValue={localDate()} required/></label><label className="staffing-wide">Основание<textarea name="basis" minLength={3} maxLength={2000} required rows={4}/></label></div><div className="staffing-dialog-actions"><Dialog.Close asChild><button className="secondary-button" type="button">Отмена</button></Dialog.Close><button className="primary-button" type="submit" disabled={busy}>{busy?'Отправляем…':'Отправить директору'}</button></div></form></Dialog.Content></ReducedMotionConfig></Dialog.Portal></Dialog.Root>}
     {canPrepare&&node&&node.id!=='ceo'&&node.status!=='reorganized'&&canChangeNode&&<div className="organization-change-action">
       <p><strong>{node.name}</strong><span>{node.status==='archived'?'Ветка архивирована':'Ветка действует'}</span></p>
       <div className="organization-change-buttons"><button type="button" className="secondary-button" onClick={()=>{setEditAction('rename');setEditOpen(true);}}><FontAwesomeIcon icon={faPen} aria-hidden="true"/> Переименовать</button><button type="button" className="secondary-button" onClick={()=>{setEditAction('move');setEditOpen(true);}}><FontAwesomeIcon icon={faArrowsUpDown} aria-hidden="true"/> Переместить</button></div>
       <Dialog.Root open={open} onOpenChange={(value)=>{setOpen(value);setError(null);}}><Dialog.Trigger asChild>
         <button type="button" className="secondary-button" disabled={hasPending}><FontAwesomeIcon
-          icon={action==='archive'?faArchive:faRotateLeft} aria-hidden="true"/>{hasPending?'Проект уже подготовлен':action==='archive'?'Подготовить архивирование':'Подготовить восстановление'}</button>
+          icon={action==='archive'?faArchive:faRotateLeft} aria-hidden="true"/>{hasPending?'Проект уже подготовлен':action==='archive'?'Подготовить удаление':'Подготовить восстановление'}</button>
       </Dialog.Trigger><Dialog.Portal><ReducedMotionConfig><Dialog.Overlay className="dialog-overlay"/><Dialog.Content
         className="staffing-dialog" aria-describedby="organization-dialog-description"><div className="staffing-dialog-heading"><div>
         <Dialog.Title>{action==='archive'?'Архивировать ветку':'Восстановить ветку'}</Dialog.Title>

@@ -50,11 +50,11 @@ export const organizationTreeSchema = z.object({
 });
 export type OrganizationTree = z.infer<typeof organizationTreeSchema>;
 
-export const organizationChangeActionSchema=z.enum(['archive','restore','rename','move']);
+export const organizationChangeActionSchema=z.enum(['create','archive','restore','rename','move']);
 export const organizationChangeStatusSchema=z.enum(['pending_approval','approved','applied','rejected','conflicted']);
 export const organizationChangeRequestSchema=z.object({
   id:z.uuid(),nodeId:z.string().min(1),nodeName:z.string().min(1),action:organizationChangeActionSchema,
-  newName:z.string().min(1).nullable(),newParentId:z.string().min(1).nullable(),
+    newName:z.string().min(1).nullable(),newParentId:z.string().min(1).nullable(),newKind:z.enum(['unit','position']).nullable(),
   status:organizationChangeStatusSchema,effectiveDate:z.iso.date(),basis:z.string().min(1),
   createdByName:z.string().min(1),createdAt:z.iso.datetime(),decidedByName:z.string().nullable(),
   decidedAt:z.iso.datetime().nullable(),rejectionReason:z.string().nullable(),conflictReason:z.string().nullable(),
@@ -62,8 +62,9 @@ export const organizationChangeRequestSchema=z.object({
 });
 export const organizationChangeRequestsSchema=z.object({items:z.array(organizationChangeRequestSchema)});
 export const createOrganizationChangeRequestSchema=z.strictObject({
-  nodeId:z.string().min(1),action:organizationChangeActionSchema,effectiveDate:z.iso.date(),
+    nodeId:z.string().min(1),action:organizationChangeActionSchema,effectiveDate:z.iso.date(),
   newName:z.string().trim().min(2).max(200).optional(),newParentId:z.string().min(1).optional(),
+    newKind:z.enum(['unit','position']).optional(),
   basis:z.string().trim().min(3).max(2000),
   idempotencyKey:z.string().trim().min(8).max(128).regex(/^[A-Za-z0-9._-]+$/),
 });

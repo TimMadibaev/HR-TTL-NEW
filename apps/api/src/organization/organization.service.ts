@@ -10,7 +10,7 @@ import { approvedStructure } from './approved-structure';
 type FlatNode={id:string;name:string;kind:'unit'|'position';parentId:string|null};
 type VersionRow={id:string;node_id:string;parent_id:string|null;status:'active'|'reorganized'|'archived';
   effective_from:string;effective_to:string|null;version:number};
-type RequestRow={id:string;node_id:string;node_name:string;action:'archive'|'restore'|'rename'|'move';new_name:string|null;new_parent_id:string|null;
+type RequestRow={id:string;node_id:string;node_name:string;action:'create'|'archive'|'restore'|'rename'|'move';new_name:string|null;new_parent_id:string|null;new_kind:'unit'|'position'|null;
   status:'pending_approval'|'approved'|'applied'|'rejected'|'conflicted';effective_date:string;basis:string;
   created_by_name:string;created_at:Date;decided_by_name:string|null;decided_at:Date|null;
   rejection_reason:string|null;conflict_reason:string|null;order_number:string|null;order_date:string|null};
@@ -38,14 +38,14 @@ function descendantPositionIds(node:OrganizationNode):string[]{
 
 function publicRequest(row:RequestRow):OrganizationChangeRequest{
   return organizationChangeRequestSchema.parse({id:row.id,nodeId:row.node_id,nodeName:row.node_name,action:row.action,
-    newName:row.new_name,newParentId:row.new_parent_id,
+  newName:row.new_name,newParentId:row.new_parent_id,newKind:row.new_kind,
     status:row.status,effectiveDate:row.effective_date,basis:row.basis,createdByName:row.created_by_name,
     createdAt:row.created_at.toISOString(),decidedByName:row.decided_by_name,
     decidedAt:row.decided_at?.toISOString()??null,rejectionReason:row.rejection_reason,
     conflictReason:row.conflict_reason,orderNumber:row.order_number,orderDate:row.order_date});
 }
 
-const requestSelect=`SELECT r.id,r.node_id,n.name node_name,r.action,r.new_name,r.new_parent_id,r.status,r.effective_date::text,r.basis,
+const requestSelect=`SELECT r.id,r.node_id,COALESCE(r.new_name,n.name) node_name,r.action,r.new_name,r.new_parent_id,r.new_kind,r.status,r.effective_date::text,r.basis,
   creator.display_name created_by_name,r.created_at,decider.display_name decided_by_name,r.decided_at,
   r.rejection_reason,r.conflict_reason,r.order_number,r.order_date::text
   FROM organization_change_requests r JOIN organization_nodes n ON n.id=r.node_id
@@ -134,6 +134,10 @@ export class OrganizationService implements OnModuleInit{
     if(!['platform_admin','hr_admin','hr_specialist'].includes(actor.role))throw new ForbiddenException('Проект изменения структуры создаёт кадровик или администратор');
     const path=pathTo(input.nodeId);const node=path?.at(-1);
     if(!node)throw new BadRequestException('Ветка отсутствует в утверждённой структуре');
+    if(input.action==='create'){
+      if(node.kind!=='unit')throw new BadRequestException('Новый элемент можно добавить только в подразделение');
+      if(!input.newName||!input.newKind)throw new BadRequestException('Укажите название и тип нового элемента');
+    }
     if(node.id==='ceo' && input.action!=='rename')throw new BadRequestException('Корневую ветку компании нельзя перемещать или архивировать');
     if((input.action==='rename'||input.action==='move')&&node.id==='ceo'&&input.action==='move')throw new BadRequestException('Корневую ветку компании нельзя перемещать');
     if((input.action==='rename')&&!input.newName)throw new BadRequestException('Укажите новое название');
@@ -149,16 +153,16 @@ export class OrganizationService implements OnModuleInit{
         AND (effective_to IS NULL OR effective_to>=$2::date) ORDER BY effective_from DESC,version DESC LIMIT 1`,
     [node.id,input.effectiveDate]);
     if(!current.rowCount)throw new ConflictException('На выбранную дату версия ветки не определена');
-    const required=input.action==='archive'?'active':'archived';
+    const required=input.action==='archive'?'active':input.action==='restore'?'archived':'active';
     if(current.rows[0]!.status!==required)throw new ConflictException(input.action==='archive'
       ?'Архивировать можно только действующую ветку':'Восстановить можно только архивную ветку');
-    const normalized={nodeId:node.id,action:input.action,effectiveDate:input.effectiveDate,basis:input.basis.trim(),newName:input.newName?.trim()??null,newParentId:input.newParentId??null};
+    const normalized={nodeId:node.id,action:input.action,effectiveDate:input.effectiveDate,basis:input.basis.trim(),newName:input.newName?.trim()??null,newParentId:input.action==='create'?node.id:(input.newParentId??null),newKind:input.newKind??null};
     const fingerprint=createHash('sha256').update(JSON.stringify(normalized)).digest('hex');const id=randomUUID();
     try{
       await this.db.pool.query(`INSERT INTO organization_change_requests
-        (id,node_id,action,expected_version,effective_date,basis,idempotency_key,request_fingerprint,created_by,new_name,new_parent_id)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-      [id,node.id,input.action,current.rows[0]!.version,input.effectiveDate,normalized.basis,input.idempotencyKey,fingerprint,actor.id,normalized.newName,normalized.newParentId]);
+        (id,node_id,action,expected_version,effective_date,basis,idempotency_key,request_fingerprint,created_by,new_name,new_parent_id,new_kind)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [id,node.id,input.action,current.rows[0]!.version,input.effectiveDate,normalized.basis,input.idempotencyKey,fingerprint,actor.id,normalized.newName,normalized.newParentId,normalized.newKind]);
       await this.db.pool.query(`INSERT INTO organization_audit_events(request_id,node_id,actor_id,event_type,reason)
         VALUES ($1,$2,$3,'request_created',$4)`,[id,node.id,actor.id,normalized.basis]);
     }catch(error){
@@ -193,8 +197,8 @@ export class OrganizationService implements OnModuleInit{
     const client=await this.db.pool.connect();
     try{
       await client.query('BEGIN');
-      const request=await client.query<{node_id:string;action:'archive'|'restore'|'rename'|'move';expected_version:number;
-        status:string;effective_date:string;new_name:string|null;new_parent_id:string|null}>(`SELECT node_id,action,expected_version,status,effective_date::text,new_name,new_parent_id
+      const request=await client.query<{node_id:string;action:'create'|'archive'|'restore'|'rename'|'move';expected_version:number;
+        status:string;effective_date:string;new_name:string|null;new_parent_id:string|null;new_kind:'unit'|'position'|null}>(`SELECT node_id,action,expected_version,status,effective_date::text,new_name,new_parent_id,new_kind
         FROM organization_change_requests WHERE id=$1 FOR UPDATE`,[id]);
       if(!request.rowCount)throw new BadRequestException('Проект изменения структуры не найден');
       const row=request.rows[0]!;if(row.status!=='pending_approval')throw new ConflictException('Решение по проекту уже принято');
@@ -209,17 +213,22 @@ export class OrganizationService implements OnModuleInit{
             AND (effective_to IS NULL OR effective_to>=$2::date)
           ORDER BY effective_from DESC,version DESC LIMIT 1 FOR UPDATE`,[row.node_id,row.effective_date]);
         const version=current.rows[0];const expectedStatus=row.action==='restore'?'archived':'active';
-        if(!version||version.version!==row.expected_version||version.status!==expectedStatus||row.effective_date<=version.effective_from){
+        if(!version||version.version!==row.expected_version||version.status!==expectedStatus||(row.action!=='create'&&row.effective_date<=version.effective_from)){
           await client.query(`UPDATE organization_change_requests SET status='conflicted',decided_by=$2,decided_at=now(),
             conflict_reason='Версия или статус ветки изменились' WHERE id=$1`,[id,actor.id]);
           await client.query(`INSERT INTO organization_audit_events(request_id,node_id,actor_id,event_type,reason)
             VALUES ($1,$2,$3,'conflicted','Версия или статус ветки изменились')`,[id,row.node_id,actor.id]);
         }else{
+          if(row.action==='create'){
+            const newId=`${row.new_kind}-${randomUUID()}`;
+            await client.query(`INSERT INTO organization_nodes(id,name,kind,parent_id,snapshot_version) VALUES ($1,$2,$3,$4,$5)`,[newId,row.new_name,row.new_kind,row.node_id,approvedStructure.snapshotVersion]);
+            await client.query(`INSERT INTO organization_node_versions (id,node_id,parent_id,status,effective_from,version,created_by,source_request_id) VALUES ($1,$2,$3,'active',$4,1,$5,$6)`,[randomUUID(),newId,row.node_id,row.effective_date,actor.id,id]);
+          }
           if(row.action==='archive')await this.assertBranchEmpty(client,row.node_id,row.effective_date);
           if(row.action==='rename')await client.query('UPDATE organization_nodes SET name=$2,updated_at=now() WHERE id=$1',[row.node_id,row.new_name]);
           if(row.action==='move')await client.query('UPDATE organization_nodes SET parent_id=$2,updated_at=now() WHERE id=$1',[row.node_id,row.new_parent_id]);
-          await client.query(`UPDATE organization_node_versions SET effective_to=$2::date-1 WHERE id=$1`,[version.id,row.effective_date]);
-          await client.query(`INSERT INTO organization_node_versions
+          if(row.action!=='create') await client.query(`UPDATE organization_node_versions SET effective_to=$2::date-1 WHERE id=$1`,[version.id,row.effective_date]);
+          if(row.action!=='create') await client.query(`INSERT INTO organization_node_versions
             (id,node_id,parent_id,status,effective_from,version,created_by,source_request_id)
             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,[randomUUID(),row.node_id,version.parent_id,
             row.action==='archive'?'archived':'active',row.effective_date,version.version+1,actor.id,id]);
