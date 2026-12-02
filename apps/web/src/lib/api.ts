@@ -36,13 +36,22 @@ async function request(path: string, init: RequestInit = {}): Promise<unknown> {
   }
 
   if (!response.ok) {
+    let serverMessage: string | undefined;
+    try {
+      const payload = (await response.clone().json()) as { message?: unknown; error?: unknown };
+      if (typeof payload.message === 'string') serverMessage = payload.message;
+      else if (Array.isArray(payload.message)) {
+        const messages = payload.message.filter((item): item is string => typeof item === 'string');
+        if (messages.length) serverMessage = messages.join('; ');
+      } else if (typeof payload.error === 'string') serverMessage = payload.error;
+    } catch { /* non-JSON error responses use the status fallback below */ }
     if (response.status === 401) {
       throw new ApiError(401, 'Неверные данные входа или срок действия сеанса истёк.');
     }
     if (response.status === 429) {
       throw new ApiError(429, 'Слишком много попыток. Повторите вход позже.');
     }
-    throw new ApiError(response.status, 'Сервер не смог выполнить запрос. Повторите попытку.');
+    throw new ApiError(response.status, serverMessage ?? `Сервер не смог выполнить запрос (${response.status}). Повторите попытку.`);
   }
   if (response.status === 204) return undefined;
   try {
