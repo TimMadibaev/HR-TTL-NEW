@@ -154,12 +154,21 @@ export function StructureWorkspace() {
     let active = true;
     getSession().then(async (currentSession) => {
       const canReadChanges=['platform_admin','hr_admin','hr_specialist','general_director'].includes(currentSession.user.role);
-      const [organization,changes]=await Promise.all([getOrganizationTree(),canReadChanges?getOrganizationChangeRequests():Promise.resolve([])]);
+      // The organization tree is the primary page content. Do not hide it when
+      // the optional change-request queue is temporarily unavailable.
+      const organization=await getOrganizationTree();
       if (!active) return;
       setSession(currentSession);
       setTree(organization);
-      setRequests(changes);
       setState('ready');
+      if (canReadChanges) {
+        try {
+          setRequests(await getOrganizationChangeRequests());
+        } catch (cause) {
+          if (!active) return;
+          setError(cause instanceof ApiError ? cause.message : 'Не удалось загрузить очередь изменений структуры.');
+        }
+      }
     }).catch((cause: unknown) => {
       if (!active) return;
       if (cause instanceof ApiError && cause.status === 401) {
@@ -183,8 +192,9 @@ export function StructureWorkspace() {
     try {
       if(!session)return;
       const canReadChanges=['platform_admin','hr_admin','hr_specialist','general_director'].includes(session.user.role);
-      const [organization,changes]=await Promise.all([getOrganizationTree(),canReadChanges?getOrganizationChangeRequests():Promise.resolve([])]);
-      setTree(organization);setRequests(changes);
+      const organization=await getOrganizationTree();
+      setTree(organization);
+      if (canReadChanges) setRequests(await getOrganizationChangeRequests());
       setError(null);
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) { router.replace('/login'); return; }
