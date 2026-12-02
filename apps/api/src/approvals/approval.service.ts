@@ -169,7 +169,6 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
         if (parent && parent.id!=='ceo') managerNodes.add(parent.id);
       }
       const reviewers=new Set<string>();
-      const missing:string[]=[];
       for (const nodeId of managerNodes) {
         const result=await client.query<{user_id:string;role:string}>(`SELECT u.id AS user_id,u.role
           FROM staffing_slots s JOIN appointments a ON a.staffing_slot_id=s.id AND a.status='active'
@@ -180,11 +179,11 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
             AND s.effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
             AND (s.effective_to IS NULL OR s.effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)
           ORDER BY u.id`,[nodeId]);
-        if (result.rowCount!==1 || !['department_manager','general_director'].includes(result.rows[0]!.role)) missing.push(nodeId);
-        else if (result.rows[0]!.role!=='general_director') reviewers.add(result.rows[0]!.user_id);
+        // Руководитель ветки является промежуточным согласующим, но его отсутствие
+        // не блокирует маршрут: по правилам TTL окончательное решение всё равно
+        // принимает генеральный директор.
+        if (result.rowCount===1 && result.rows[0]!.role==='department_manager') reviewers.add(result.rows[0]!.user_id);
       }
-      if (missing.length) throw new ConflictException({code:'MANAGER_UNASSIGNED',
-        message:`Назначьте руководителя ветки: ${missing.join(', ')}`,missingNodes:missing});
       for (const reviewer of reviewers) await client.query(
         'INSERT INTO draft_manager_reviews (draft_id,user_id) VALUES ($1,$2)',[id,reviewer]);
       await client.query("UPDATE personnel_change_drafts SET status='pending_approval',submitted_at=now() WHERE id=$1",[id]);
