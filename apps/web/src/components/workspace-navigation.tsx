@@ -19,11 +19,11 @@ const workspaceItems: readonly NavItem[] = [
   { href: '/reports', label: 'Отчёты и экспорт', icon: faFileExport, roles: ['platform_admin', 'hr_admin', 'hr_specialist'] },
   { href: '/imports', label: 'Импорт данных', icon: faFileImport, roles: ['platform_admin', 'hr_admin', 'hr_specialist', 'general_director'] },
   { href: '/print-jobs', label: 'Печать удостоверений', icon: faIdCard, roles: ['platform_admin', 'hr_admin', 'hr_specialist'] },
-  { href: '/users', label: 'Пользователи и доступ', icon: faUserShield, roles: ['platform_admin'], aliases: ['/access'] },
 ];
 
 const systemItems: readonly NavItem[] = [
   { href: '/dictionaries', label: 'Справочники HR', icon: faBook, roles: ['platform_admin', 'hr_admin'] },
+  { href: '/users', label: 'Пользователи и доступ', icon: faUserShield, roles: ['platform_admin'], aliases: ['/access'] },
   { href: '/operations', label: 'Контроль системы', icon: faServer, roles: ['platform_admin'] },
   { href: '/break-glass', label: 'Аварийный доступ', icon: faKey, roles: ['platform_admin', 'general_director'] },
 ];
