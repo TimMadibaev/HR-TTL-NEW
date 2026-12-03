@@ -86,8 +86,8 @@ export class UserManagementService {
       const nextEmployeeId = Object.prototype.hasOwnProperty.call(input, 'employeeId') ? input.employeeId ?? null : current.employee_id;
       const nextActive = input.active ?? current.active;
       const nextTotpEnabled = input.totpEnabled ?? current.totp_enabled;
-      if (id === actorId && (!nextActive || nextRole !== 'platform_admin' || !nextTotpEnabled)) {
-        throw new ForbiddenException('Нельзя отключить, понизить роль или выключить 2FA у текущего администратора');
+      if (id === actorId && (!nextActive || nextRole !== 'platform_admin')) {
+        throw new ForbiddenException('Нельзя отключить или понизить роль текущего администратора');
       }
       if (nextRole !== current.role || !nextActive && current.active) await this.assertNotLastAdmin(client, id, nextRole, nextActive);
       await this.assertEmployeeAvailable(client, nextEmployeeId, id);
@@ -101,7 +101,11 @@ export class UserManagementService {
         [id, nextEmail, nextDisplayName, nextRole, nextEmployeeId, nextActive, nextTotpEnabled, secret ? encryptSecret(secret, this.config.mfaKey) : null,
           enablingMfa || !nextTotpEnabled ? null : current.totp_last_step],
       );
-      if (!nextActive || nextRole !== current.role || nextTotpEnabled !== current.totp_enabled) {
+      // When the administrator changes only their own MFA setting, keep the
+      // freshly re-authenticated session alive so the UI can finish the edit.
+      // Other account/security changes still invalidate the affected account's sessions.
+      const invalidateSessions = id !== actorId && (!nextActive || nextRole !== current.role || nextTotpEnabled !== current.totp_enabled);
+      if (invalidateSessions) {
         await client.query('DELETE FROM sessions WHERE user_id=$1', [id]);
       }
       const events: Array<[string, string]> = [];
