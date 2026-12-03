@@ -18,6 +18,7 @@ import {
   faRotateRight,
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
+import { OrganizationName } from '@/components/organization-brand';
 import { Brand } from '@/components/brand';
 import { OrganizationChangePanel } from '@/components/organization-change-panel';
 import { WorkspaceNavigation } from '@/components/workspace-navigation';
@@ -60,7 +61,7 @@ function MobileNavigation({ session, onLogout, loggingOut }: { session: AuthSess
           <Dialog.Overlay className="drawer-overlay" />
           <Dialog.Content className="drawer-panel" aria-describedby={undefined}>
             <div className="drawer-header"><Brand /><Dialog.Close asChild><button type="button" className="icon-button" aria-label="Закрыть меню" title="Закрыть меню"><FontAwesomeIcon icon={faXmark} aria-hidden="true" /></button></Dialog.Close></div>
-            <Dialog.Title className="sr-only">Навигация TTL HR</Dialog.Title>
+            <Dialog.Title className="sr-only">Навигация</Dialog.Title>
             <WorkspaceNavigation role={session.user.role} onNavigate={() => setOpen(false)} />
             <div className="sidebar-bottom"><div className="sidebar-account"><span className="account-avatar">{session.user.displayName.slice(0, 1).toLocaleUpperCase('ru')}</span><span className="account-copy"><strong>{session.user.displayName}</strong><small>{session.user.email}</small></span></div><button type="button" className="logout-button" onClick={onLogout} disabled={loggingOut}><FontAwesomeIcon icon={faArrowRightFromBracket} aria-hidden="true" /> {loggingOut ? 'Выходим…' : 'Выйти'}</button></div>
           </Dialog.Content>
@@ -224,7 +225,7 @@ export function StructureWorkspace() {
     <div className="workspace-shell">
       <Sidebar session={session} onLogout={signOut} loggingOut={loggingOut} />
       <div className="workspace-main-column">
-        <header className="workspace-topbar"><div className="topbar-left"><MobileNavigation session={session} onLogout={signOut} loggingOut={loggingOut} /><span className="topbar-location"><FontAwesomeIcon icon={faDiagramProject} aria-hidden="true" /><span>Структура компании</span></span></div><div className="topbar-right"><span className="topbar-company">TTL HR</span><span className="topbar-avatar" aria-label={session.user.displayName}>{session.user.displayName.slice(0, 1).toLocaleUpperCase('ru')}</span></div></header>
+        <header className="workspace-topbar"><div className="topbar-left"><MobileNavigation session={session} onLogout={signOut} loggingOut={loggingOut} /><span className="topbar-location"><FontAwesomeIcon icon={faDiagramProject} aria-hidden="true" /><span>Структура компании</span></span></div><div className="topbar-right"><span className="topbar-company"><OrganizationName /></span><span className="topbar-avatar" aria-label={session.user.displayName}>{session.user.displayName.slice(0, 1).toLocaleUpperCase('ru')}</span></div></header>
         <main id="main-content" className="workspace-content">
           {error && <div className="workspace-alert" role="alert"><FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" /><span>{error}</span>{state === 'error' && <button type="button" onClick={retryLoad}>Повторить</button>}</div>}
           {state === 'ready' && tree && <OrganizationView tree={tree} session={session} requests={requests} onRefresh={refresh} refreshing={refreshing} />}

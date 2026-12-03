@@ -1319,3 +1319,10 @@ button:disabled { cursor: not-allowed; }
 @media (max-width: 980px) { .import-card { grid-template-columns: 1fr; } .import-verification { grid-template-columns: 1fr; } }
 @media (max-width: 800px) { .import-summary { grid-template-columns: 1fr; } .import-summary article { min-height: 82px; } .import-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 650px) { .import-heading,.import-toolbar { align-items: stretch; flex-direction: column; } .import-heading-actions,.import-heading-actions > * { width: 100%; } .import-heading-actions button { width: 100%; } .import-card { padding: 17px 15px; } .import-card-title { grid-template-columns: 44px minmax(0,1fr); } .import-status { grid-column: 2; justify-self: start; } .import-order-fields,.import-report-preview { grid-template-columns: 1fr; } .import-report-preview p { grid-column: auto; } .import-dialog { width: calc(100vw - 20px); max-height: calc(100vh - 20px); padding: 18px; } .import-dialog-actions { flex-direction: column-reverse; } .import-dialog-actions > * { width: 100%; } }
+/* Shared organization identity keeps uploaded artwork inside its reserved space. */
+.organization-brand-logo { width: 64px; height: 64px; object-fit: contain; flex-shrink: 0; }
+.brand-wordmark { min-width: 0; }
+.brand-wordmark small { white-space: normal; overflow-wrap: anywhere; }
+.topbar-company { max-width: 32rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.organization-logo-upload { margin: 24px 0; }
+.organization-logo-upload label { display: grid; gap: 12px; font-weight: 600; }

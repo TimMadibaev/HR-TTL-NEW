@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { LoginForm } from '@/components/login-form';
+import { OrganizationName } from '@/components/organization-brand';
 import { Brand } from '@/components/brand';
 
 export const metadata: Metadata = { title: 'Вход' };
@@ -16,14 +17,14 @@ export default function LoginPage() {
             <h1>Люди и структура<br />компании — <em>в порядке.</em></h1>
             <p>Актуальная схема подразделений и должностей в одном защищённом рабочем пространстве.</p>
           </div>
-          <div className="login-story-footer"><span className="story-dot" /> ЗАО «Телекомм Технолоджи»</div>
+          <div className="login-story-footer"><span className="story-dot" /> <OrganizationName /></div>
         </section>
 
         <section className="login-form-panel" aria-labelledby="login-heading">
           <div className="login-mobile-brand"><Brand /></div>
           <div className="login-form-wrap">
             <div className="login-kicker">Доступ к системе</div>
-            <h2 id="login-heading">Вход в TTL HR</h2>
+            <h2 id="login-heading">Вход · <OrganizationName short /></h2>
             <p className="login-intro">Введите рабочую почту, пароль и код из приложения аутентификации.</p>
             <LoginForm />
             <p className="login-help">Нет доступа? Обратитесь к администратору системы.</p>

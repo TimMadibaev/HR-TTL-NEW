@@ -5,6 +5,7 @@ import '@fontsource/fira-sans/600.css';
 import '@fontsource/fira-sans/700.css';
 import '@fortawesome/fontawesome-svg-core/styles.css';
 import './globals.css';
+import { OrganizationBrandProvider } from '@/components/organization-brand';
 
 export const metadata: Metadata = {
   title: { default: 'TTL HR', template: '%s · TTL HR' },
@@ -17,7 +18,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="ru">
       <body>
         <a className="skip-link" href="#main-content">Перейти к содержимому</a>
-        {children}
+        <OrganizationBrandProvider>{children}</OrganizationBrandProvider>
       </body>
     </html>
   );

@@ -6,6 +6,7 @@ import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowRightFromBracket, faBars, faBell, faBook, faBriefcase, faChartLine, faClipboardCheck, faFileExport, faFileImport, faIdCard, faKey, faServer, faShieldHalved, faUsers, faUserShield, faXmark } from '@fortawesome/free-solid-svg-icons';
 import type { AuthSession } from '@ttl-hr/contracts';
+import { OrganizationName } from '@/components/organization-brand';
 import { Brand } from './brand';
 import { ApiError, getSession, logout } from '@/lib/api';
 import { hrRu } from '@/i18n/ru';
@@ -55,9 +56,9 @@ export function EmployeeShell({ children, section = 'employees' }: { children: (
     <aside className="workspace-sidebar" aria-label="Боковая панель"><div className="sidebar-brand"><Brand /></div><WorkspaceNavigation role={session.user.role} /><Account session={session} onLogout={signOut} busy={loggingOut} /></aside>
     <div className="workspace-main-column">
       <header className="workspace-topbar"><div className="topbar-left">
-        <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}><Dialog.Trigger asChild><button className="icon-button menu-trigger" type="button" aria-label="Открыть меню" title="Открыть меню"><FontAwesomeIcon icon={faBars} aria-hidden="true" /></button></Dialog.Trigger><Dialog.Portal><Dialog.Overlay className="drawer-overlay" /><Dialog.Content className="drawer-panel" aria-describedby={undefined}><div className="drawer-header"><Brand /><Dialog.Close asChild><button className="icon-button" type="button" aria-label="Закрыть меню" title="Закрыть меню"><FontAwesomeIcon icon={faXmark} aria-hidden="true" /></button></Dialog.Close></div><Dialog.Title className="sr-only">Навигация TTL HR</Dialog.Title><WorkspaceNavigation role={session.user.role} onNavigate={() => setMenuOpen(false)} /><Account session={session} onLogout={signOut} busy={loggingOut} /></Dialog.Content></Dialog.Portal></Dialog.Root>
+        <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}><Dialog.Trigger asChild><button className="icon-button menu-trigger" type="button" aria-label="Открыть меню" title="Открыть меню"><FontAwesomeIcon icon={faBars} aria-hidden="true" /></button></Dialog.Trigger><Dialog.Portal><Dialog.Overlay className="drawer-overlay" /><Dialog.Content className="drawer-panel" aria-describedby={undefined}><div className="drawer-header"><Brand /><Dialog.Close asChild><button className="icon-button" type="button" aria-label="Закрыть меню" title="Закрыть меню"><FontAwesomeIcon icon={faXmark} aria-hidden="true" /></button></Dialog.Close></div><Dialog.Title className="sr-only">Навигация</Dialog.Title><WorkspaceNavigation role={session.user.role} onNavigate={() => setMenuOpen(false)} /><Account session={session} onLogout={signOut} busy={loggingOut} /></Dialog.Content></Dialog.Portal></Dialog.Root>
         <span className="topbar-location"><FontAwesomeIcon icon={sectionMeta[section][0]} aria-hidden="true" /> {sectionMeta[section][1]}</span>
-      </div><div className="topbar-right"><span className="topbar-company">TTL HR</span><span className="topbar-avatar" aria-label={session.user.displayName}>{session.user.displayName.slice(0, 1).toLocaleUpperCase('ru')}</span></div></header>
+      </div><div className="topbar-right"><span className="topbar-company"><OrganizationName /></span><span className="topbar-avatar" aria-label={session.user.displayName}>{session.user.displayName.slice(0, 1).toLocaleUpperCase('ru')}</span></div></header>
       <main id="main-content" className="workspace-content">{error && <div className="workspace-alert" role="alert">{error}</div>}{children(session)}</main>
     </div>
   </div>;

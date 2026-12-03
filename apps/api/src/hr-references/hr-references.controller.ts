@@ -6,11 +6,21 @@ import { SessionGuard } from '../auth/session.guard';
 import { AuthService } from '../auth/auth.service';
 import { getConfig } from '../config';
 import { HrReferencesService } from './hr-references.service';
+import { Post, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 
 @Controller('hr-references')
 @UseGuards(SessionGuard)
 export class HrReferencesController {
   constructor(private readonly references:HrReferencesService, private readonly auth:AuthService) {}
+  @Post('logo')
+  @UseInterceptors(FileInterceptor('file',{storage:memoryStorage(),limits:{fileSize:2*1024*1024,files:1,fields:0}}))
+  async uploadLogo(@Req() req:AuthenticatedRequest,@UploadedFile() file:Express.Multer.File) {
+    this.require(req,true);
+    if(!file) throw new BadRequestException('Выберите PNG или JPG');
+    return this.references.uploadLogo(file,req.auth.user.id);
+  }
   private require(req:AuthenticatedRequest, mutation=false) { if(mutation) this.references.assertManager(req.auth.user); if(mutation && (req.headers.origin!==getConfig().appOrigin || !this.auth.verifyCsrf(req.auth.rawToken,req.headers['x-csrf-token']))) throw new BadRequestException('Недопустимый источник запроса'); }
   @Get('catalog') async catalog(@Req() req:AuthenticatedRequest,@Query('category') category:string) { this.require(req); const parsed=hrReferenceCategorySchema.safeParse(category); if(!parsed.success) throw new BadRequestException('Укажите раздел справочника'); return this.references.catalog(parsed.data); }
   @Get('profile') async profile(@Req() req:AuthenticatedRequest) { this.require(req); return this.references.profile(); }

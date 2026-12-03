@@ -48,13 +48,14 @@ import { UserManagementController } from './user-management/user-management.cont
 import { UserManagementService } from './user-management/user-management.service';
 import { HrReferencesController } from './hr-references/hr-references.controller';
 import { HrReferencesService } from './hr-references/hr-references.service';
+import { OrganizationBrandController } from './hr-references/organization-brand.controller';
 
 @Module({
   controllers: [AuthController, HealthController, OrganizationController, PeopleController, AccessController, ApprovalController,
     DocumentsController, DocumentAlertsController, ContractsController, CredentialsController, PublicCredentialsController,
     PrintAgentController, NotificationsController, DashboardController, StaffingController, ReportingController,OperationsController,
     IntegrationsController,BreakGlassController,LegacyImportController,LegacyProfileUploadController,LegacyIncompleteUploadController,
-    LegacyPhotoUploadController,UserManagementController,HrReferencesController],
+    LegacyPhotoUploadController,UserManagementController,HrReferencesController,OrganizationBrandController],
   providers: [DatabaseService, AuthService, SessionGuard, OrganizationService,PeopleService, AccessService, ApprovalService, DocumentsService,
     ContractsService, CredentialsService, PrintArtifactCleanupService, PrintAgentGuard, PrintAgentService, NotificationsService,
     DashboardService, StaffingService, ReportingService,OperationsService,IntegrationGuard,IntegrationsService,BreakGlassService,
