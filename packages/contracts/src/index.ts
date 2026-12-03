@@ -637,6 +637,21 @@ export type LegacyImportReportFile=z.infer<typeof legacyImportReportFileSchema>;
 export type CreateLegacyImportRun=z.infer<typeof createLegacyImportRunSchema>;
 export type LegacyImportDecision=z.infer<typeof legacyImportDecisionSchema>;
 export type LegacyImportRun=z.infer<typeof legacyImportRunSchema>;
+export const hrReferenceCategorySchema=z.enum(['department','position','city','office','marital_status','driver_license_category']);
+export type HrReferenceCategory=z.infer<typeof hrReferenceCategorySchema>;
+export const hrReferenceEntrySchema=z.object({
+  id:z.uuid(),category:hrReferenceCategorySchema,code:z.string(),nameRu:z.string(),nameTg:z.string().nullable(),nameEn:z.string().nullable(),
+  sourceNodeId:z.string().nullable(),sortOrder:z.number().int(),isActive:z.boolean(),usageCount:z.number().int().nonnegative(),createdAt:z.iso.datetime(),updatedAt:z.iso.datetime(),
+});
+export type HrReferenceEntry=z.infer<typeof hrReferenceEntrySchema>;
+export const hrReferenceCatalogSchema=z.object({category:hrReferenceCategorySchema,items:z.array(hrReferenceEntrySchema),total:z.number().int().nonnegative()});
+export const hrReferenceUpsertSchema=z.strictObject({category:hrReferenceCategorySchema,code:z.string().trim().min(1).max(120),nameRu:z.string().trim().min(1).max(240),nameTg:z.string().trim().max(240).nullable().optional(),nameEn:z.string().trim().max(240).nullable().optional(),sortOrder:z.number().int().min(0).max(100000).optional()});
+export type HrReferenceUpsert=z.infer<typeof hrReferenceUpsertSchema>;
+export const hrOrganizationProfileSchema=z.object({
+  id:z.literal(1),legalNameRu:z.string(),legalNameTg:z.string(),legalNameEn:z.string(),shortName:z.string(),legalForm:z.string().nullable(),taxId:z.string().nullable(),registrationNo:z.string().nullable(),
+  addressRu:z.string().nullable(),addressTg:z.string().nullable(),addressEn:z.string().nullable(),phone:z.string().nullable(),email:z.string().nullable(),website:z.string().nullable(),logoUrl:z.string().nullable(),logoAlt:z.string().nullable(),updatedAt:z.iso.datetime(),
+});
+export type HrOrganizationProfile=z.infer<typeof hrOrganizationProfileSchema>;
 export { approvedStructure } from './approved-structure';
 export { findInitialPositionMapping,initialPositionCatalog } from './initial-position-catalog';
 export type { InitialPositionCatalogEntry } from './initial-position-catalog';

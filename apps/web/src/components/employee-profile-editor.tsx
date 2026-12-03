@@ -1,6 +1,6 @@
 'use client';
 
-import { useState,type FormEvent } from 'react';
+import { useEffect,useState,type FormEvent } from 'react';
 import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { ReducedMotionConfig } from '@animate-ui/react/utils/motion';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -8,6 +8,7 @@ import { faBriefcase,faCircleExclamation,faFloppyDisk,faPenToSquare,faXmark } fr
 import { findInitialPositionMapping,type AuthSession,type EmployeeDetail,type UpdateEmployeeProfileRequest } from '@ttl-hr/contracts';
 import { createAssignPrimaryDraft,createTransferPrimaryDraft,updateEmployeeProfile } from '@/lib/employees';
 import { driverLicenseCategories,organizationDepartments,workOffices,type OrganizationPositionOption } from '@/lib/hr-reference-data';
+import { getHrReferenceCatalog } from '@/lib/hr-references';
 
 const value=(input:FormDataEntryValue|null):string|null=>{
   const text=typeof input==='string'?input.trim():'';return text||null;
@@ -26,15 +27,20 @@ export function EmployeeProfileEditor({record,session,onSaved,canCreateDraft,pos
   const [assignmentFte,setAssignmentFte]=useState(primary?String(primary.fte):'1');
   const [assignmentDate,setAssignmentDate]=useState('');
   const [assignmentBasis,setAssignmentBasis]=useState('');
+  const [referenceCities,setReferenceCities]=useState<string[]>([]);
+  const [referenceOffices,setReferenceOffices]=useState<string[]>([]);
+  const [referenceMarital,setReferenceMarital]=useState<{code:string;name:string}[]>([]);
+  const [referenceLicenses,setReferenceLicenses]=useState<string[]>([]);
+  useEffect(()=>{void Promise.all([getHrReferenceCatalog('city'),getHrReferenceCatalog('office'),getHrReferenceCatalog('marital_status'),getHrReferenceCatalog('driver_license_category')]).then(([cities,offices,marital,licenses])=>{setReferenceCities(cities.items.map((item)=>item.nameRu));setReferenceOffices(offices.items.map((item)=>item.nameRu));setReferenceMarital(marital.items.map((item)=>({code:item.code,name:item.nameRu})));setReferenceLicenses(licenses.items.map((item)=>item.code));}).catch(()=>undefined);},[]);
   const departments=organizationDepartments(positions);
   const legacySuggestion=findInitialPositionMapping(record.legacyIncomplete?.departmentName,
     record.legacyIncomplete?.positionName);
   const suggestedPosition=legacySuggestion
     ?positions.find((item)=>item.id===legacySuggestion.targetPositionId):undefined;
-  const officeOptions=record.profile.work.office&&!workOffices.includes(record.profile.work.office as typeof workOffices[number])
-    ?[record.profile.work.office,...workOffices]:[...workOffices];
-  const licenseOptions=record.profile.restricted.driverLicense&&!driverLicenseCategories.includes(record.profile.restricted.driverLicense as typeof driverLicenseCategories[number])
-    ?[record.profile.restricted.driverLicense,...driverLicenseCategories]:[...driverLicenseCategories];
+  const cityOptions=record.profile.work.city&&!referenceCities.includes(record.profile.work.city)?[record.profile.work.city,...referenceCities]:referenceCities;
+  const officeOptions=(record.profile.work.office&&!referenceOffices.includes(record.profile.work.office)?[record.profile.work.office,...referenceOffices]:referenceOffices.length?referenceOffices:[...workOffices]);
+  const licenseOptions=(record.profile.restricted.driverLicense&&!referenceLicenses.includes(record.profile.restricted.driverLicense)?[record.profile.restricted.driverLicense,...referenceLicenses]:referenceLicenses.length?referenceLicenses:[...driverLicenseCategories]);
+  const maritalOptions=referenceMarital.length?referenceMarital:[{code:'single',name:'Не состоит в браке'},{code:'married',name:'Состоит в браке'},{code:'divorced',name:'Разведён(а)'},{code:'widowed',name:'Вдовец / вдова'}];
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();if(busy)return;const data=new FormData(event.currentTarget);setBusy(true);setError(null);
     const request:UpdateEmployeeProfileRequest={reason:String(data.get('reason')??'').trim(),employee:{
@@ -140,7 +146,7 @@ export function EmployeeProfileEditor({record,session,onSaved,canCreateDraft,pos
           <label>Служебный телефон<input name="phoneOffice" maxLength={100} defaultValue={record.profile.work.phoneOffice??''}/></label>
           <label>Внутренний номер<input name="phoneShort" maxLength={50} defaultValue={record.profile.work.phoneShort??''}/></label>
           <label>Рабочая почта<input name="workEmail" type="email" maxLength={254} defaultValue={record.profile.work.email??''}/></label>
-          <label>Рабочий город<input name="workCity" maxLength={160} defaultValue={record.profile.work.city??''}/></label>
+          <label>Рабочий город<select name="workCity" defaultValue={record.profile.work.city??''}><option value="">Не указан</option>{cityOptions.map((city)=><option key={city} value={city}>{city}</option>)}</select></label>
           <label>Офис<select name="workOffice" defaultValue={record.profile.work.office??''}><option value="">Не указан</option>{officeOptions.map((office)=><option key={office} value={office}>{office}</option>)}</select></label>
           <label>Договор действует до<input name="contractUntil" type="date" defaultValue={record.profile.work.contractUntil??''}/></label>
         </div></fieldset>
@@ -150,7 +156,7 @@ export function EmployeeProfileEditor({record,session,onSaved,canCreateDraft,pos
           <label>Дополнительный телефон<input name="phoneMobile2" maxLength={100} defaultValue={record.profile.personal.phoneMobile2??''}/></label>
           <label>Telegram<input name="telegram" maxLength={100} defaultValue={record.profile.personal.telegram??''}/></label>
           <label className="employee-editor-wide">Адрес<textarea name="address" maxLength={1000} rows={2} defaultValue={record.profile.personal.address??''}/></label>
-          <label>Семейное положение<select name="maritalStatus" defaultValue={record.profile.personal.maritalStatus??''}><option value="">Не указано</option><option value="single">Не состоит в браке</option><option value="married">Состоит в браке</option><option value="divorced">Разведён(а)</option><option value="widowed">Вдовец / вдова</option></select></label>
+          <label>Семейное положение<select name="maritalStatus" defaultValue={record.profile.personal.maritalStatus??''}><option value="">Не указано</option>{maritalOptions.map((option)=><option key={option.code} value={option.code}>{option.name}</option>)}</select></label>
           <label>Дети<input name="children" maxLength={1000} defaultValue={record.profile.personal.children??''}/></label>
         </div></fieldset>}
         {record.visibility.sensitive&&<fieldset><legend>Ограниченный доступ</legend><div className="employee-editor-grid">

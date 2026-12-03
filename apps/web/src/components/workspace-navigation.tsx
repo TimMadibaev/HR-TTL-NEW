@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBell, faBriefcase, faChartLine, faClipboardCheck, faDiagramProject, faFileExport, faFileImport, faIdCard, faKey, faServer, faUsers, faUserShield } from '@fortawesome/free-solid-svg-icons';
+import { faBell, faBook, faBriefcase, faChartLine, faClipboardCheck, faDiagramProject, faFileExport, faFileImport, faIdCard, faKey, faServer, faUsers, faUserShield } from '@fortawesome/free-solid-svg-icons';
 import { getUnreadNotificationCount } from '@/lib/notifications';
 
 type NavItem = { href: string; label: string; icon: typeof faBell; roles: readonly string[] | null; aliases?: readonly string[] };
@@ -19,6 +19,7 @@ const workspaceItems: readonly NavItem[] = [
   { href: '/reports', label: 'Отчёты и экспорт', icon: faFileExport, roles: ['platform_admin', 'hr_admin', 'hr_specialist'] },
   { href: '/imports', label: 'Импорт данных', icon: faFileImport, roles: ['platform_admin', 'hr_admin', 'hr_specialist', 'general_director'] },
   { href: '/print-jobs', label: 'Печать удостоверений', icon: faIdCard, roles: ['platform_admin', 'hr_admin', 'hr_specialist'] },
+  { href: '/dictionaries', label: 'Справочники HR', icon: faBook, roles: ['platform_admin', 'hr_admin'] },
   { href: '/users', label: 'Пользователи и доступ', icon: faUserShield, roles: ['platform_admin'], aliases: ['/access'] },
 ];
 
