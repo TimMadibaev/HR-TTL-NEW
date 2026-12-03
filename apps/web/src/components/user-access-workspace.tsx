@@ -37,10 +37,10 @@ function UnifiedAdminContent({ session }: { session: AuthSession }) {
         <FontAwesomeIcon icon={faRotateRight} aria-hidden="true" /> Обновить
       </button>
     </div>
-    <div className="approval-summary user-access-summary">
+    {tab === 'accounts' && <div className="approval-summary user-access-summary">
       <FontAwesomeIcon icon={faShieldHalved} aria-hidden="true" />
       <span><strong>Как это устроено:</strong> учётная запись определяет, кто может войти в систему, а вкладка «Права доступа» — какие данные и операции ему разрешены.</span>
-    </div>
+    </div>}
     <div className="admin-module-tabs" role="tablist" aria-label="Разделы управления пользователями и доступом">
       <button className={tab === 'accounts' ? 'admin-module-tab is-active' : 'admin-module-tab'} type="button" role="tab" aria-selected={tab === 'accounts'} onClick={() => selectTab('accounts')}>
         <FontAwesomeIcon icon={faUsers} aria-hidden="true" /> Учётные записи

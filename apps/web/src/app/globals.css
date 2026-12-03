@@ -799,6 +799,19 @@ button:disabled { cursor: not-allowed; }
 .access-action-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 18px; }
 .access-action-heading > svg { flex: none; width: 18px; height: 18px; padding: 11px; border-radius: 12px; background: var(--color-primary-subtle-strong); color: var(--color-primary-hover); }
 .access-action-panel h3 { margin: 0 0 12px; color: var(--color-text); font-size: 14px; }
+.access-view-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+.access-view-tabs button { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 9px 16px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); color: var(--color-subtle-foreground); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.access-view-tabs button:hover { color: var(--color-text); background: var(--color-background); }
+.access-view-tabs button.is-active { border-color: var(--color-primary-border); background: var(--color-primary-subtle); color: var(--color-primary-hover); }
+.access-view-tabs button span { display: inline-grid; min-width: 22px; height: 22px; place-items: center; border-radius: 999px; background: var(--color-background); font-size: 11px; }
+.access-view-tabs button:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }
+.access-subject-panel { display: grid; gap: 16px; }
+.access-subject-panel h2, .access-subject-panel p, .access-subject-fields { margin: 0; }
+.access-subject-fields { max-width: 760px; }
+.access-action-panel { border-color: var(--color-border); background: var(--color-surface); }
+.access-manager-panel summary { cursor: pointer; color: var(--color-text); font-size: 15px; font-weight: 700; }
+.access-manager-panel summary:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 3px; }
+.access-manager-panel[open] summary { margin-bottom: 16px; }
 @media (max-width: 1000px) { .approval-detail-grid, .access-grid { grid-template-columns: 1fr; } }
 @media (max-width: 650px) { .approval-row { gap: 8px; padding-inline: 14px; } .approval-row > svg { display: none; } .approval-status { white-space: normal; text-align: center; } .approval-action-panel { align-items: stretch; flex-direction: column; } .approval-decision-form, .reauth-box { width: 100%; } .approval-order-fields, .access-subject-fields, .access-preview-form, .access-manager-form { display: grid; grid-template-columns: 1fr; } .approval-assignment-list li { display: grid; } .approval-assignment-list li > div:last-child { text-align: left; } }
 @media (max-width: 700px) { .user-management-security,.user-management-heading,.user-management-setup { display: grid; } .user-management-summary { grid-template-columns: 1fr; } .user-management-grid { grid-template-columns: 1fr; } .user-management-table-wrap { margin-inline: -18px; } .user-management-table th,.user-management-table td { padding-inline: 14px; } }
