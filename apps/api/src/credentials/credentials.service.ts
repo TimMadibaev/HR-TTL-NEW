@@ -11,7 +11,7 @@ import { AccessService } from '../access/access.service';
 import { getConfig } from '../config';
 import { DatabaseService } from '../database.service';
 import { DocumentsService } from '../documents/documents.service';
-import { approvedStructure } from '../organization/approved-structure';
+import { OrganizationService } from '../organization/organization.service';
 import { cardTokenHash, decryptCardToken, encryptCardToken, newCardToken } from './card-token.crypto';
 
 type CardRow={id:string;employee_id:string;employee_code:string;status:EmployeeIdCard['status'];issue_date:string;
@@ -26,7 +26,7 @@ type JobRow={id:string;card_id:string;employee_id:string;template_id:string;temp
   confirmed_at:Date|null};
 type JobScopeRow=JobRow & {primary_position_id:string|null};
 
-function pathToPosition(id:string,nodes:OrganizationNode[]=approvedStructure.roots,path:OrganizationNode[]=[]):OrganizationNode[]|null {
+function pathToPosition(id:string,nodes:OrganizationNode[],path:OrganizationNode[]=[]):OrganizationNode[]|null {
   for (const node of nodes) { const next=[...path,node];if (node.id===id) return node.kind==='position'?next:null;
     const found=pathToPosition(id,node.children,next);if (found) return found; }
   return null;
@@ -35,7 +35,7 @@ function pathToPosition(id:string,nodes:OrganizationNode[]=approvedStructure.roo
 @Injectable()
 export class CredentialsService {
   constructor(private readonly db:DatabaseService,private readonly access:AccessService,
-    private readonly documents:DocumentsService) {}
+    private readonly documents:DocumentsService,private readonly organization:OrganizationService) {}
 
   private async photoSnapshot(employeeId:string):Promise<{documentId:string;sha256:string;mime:string}|null>{
     const result=await this.db.pool.query<{document_id:string;sha256:string;mime_type:string}>(`SELECT d.id document_id,d.sha256,d.mime_type
@@ -51,13 +51,15 @@ export class CredentialsService {
     const query=client ?? this.db.pool;
     const employee=await query.query<{status:string;full_name:string;position_id:string|null;position_name:string|null}>(
       `SELECT e.status,concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS full_name,
-       a.position_id,a.position_name FROM employees e LEFT JOIN LATERAL (
+       a.position_id,coalesce(current_position.name,a.position_name) AS position_name
+       FROM employees e LEFT JOIN LATERAL (
          SELECT a.position_id,a.position_name FROM appointments a
          JOIN personnel_change_drafts d ON d.id=a.draft_id
          WHERE a.employee_id=e.id AND a.kind='primary' AND (a.status IN ('active','ended')
            OR (a.status='planned' AND d.type='hire' AND d.status<>'rejected'))
          ORDER BY (a.status='active') DESC,(a.status='planned') DESC,a.effective_from DESC,a.id DESC LIMIT 1
-       ) a ON true WHERE e.id=$1`,[employeeId]);
+       ) a ON true LEFT JOIN organization_nodes current_position ON current_position.id=a.position_id
+       WHERE e.id=$1`,[employeeId]);
     if (!employee.rowCount) throw new NotFoundException('Сотрудник не найден');
     const row=employee.rows[0]!;const ids=row.position_id?[row.position_id]:[];
     if (!this.access.canView(await this.access.context(user),'work',ids,false,
@@ -115,9 +117,9 @@ export class CredentialsService {
     const employee=await this.employeeScope(employeeId,user);
     await this.access.assertCanCreateDraft(user,[employee.primary.positionId]);
     if (employee.status!=='active') throw new ConflictException('Удостоверение можно создать только действующему сотруднику');
-    const path=pathToPosition(employee.primary.positionId);
+    const path=pathToPosition(employee.primary.positionId,(await this.organization.tree()).roots);
     if (!path) throw new BadRequestException('Должность отсутствует в утверждённой структуре');
-    const department=path.slice(0,-1).reverse().find((node)=>node.id!=='ceo');
+    const department=path.slice(0,-1).reverse().find((node)=>node.kind==='unit');
     if (!department) throw new BadRequestException('Подразделение должности не определено');
     const id=randomUUID();const client=await this.db.pool.connect();
     try {await client.query('BEGIN');

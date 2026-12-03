@@ -76,12 +76,14 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async assignments(id:string,client?:PoolClient):Promise<AssignmentRow[]> {
-    const result=await (client ?? this.db.pool).query<AssignmentRow>(`SELECT a.id,a.kind,a.position_id,a.position_name,
+    const result=await (client ?? this.db.pool).query<AssignmentRow>(`SELECT a.id,a.kind,a.position_id,
+      coalesce(n.name,a.position_name) AS position_name,
       a.fte::text,a.effective_from::text,a.effective_to::text,a.status FROM personnel_change_drafts d
       JOIN appointments a ON a.draft_id=d.id
         OR (d.type IN ('end_secondary','transfer_primary') AND a.id=d.target_appointment_id)
         OR (d.type IN ('terminate_employee','contract_create') AND EXISTS (SELECT 1 FROM personnel_change_draft_appointments da
           WHERE da.draft_id=d.id AND da.appointment_id=a.id))
+      LEFT JOIN organization_nodes n ON n.id=a.position_id
       WHERE d.id=$1 ORDER BY a.effective_from,a.kind,a.id`,[id]);
     return result.rows;
   }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { hrOrganizationProfileSchema, hrReferenceCatalogSchema, hrReferenceEntrySchema, type AuthUser, type HrReferenceCategory, type HrReferenceEntry, type HrOrganizationProfile } from '@ttl-hr/contracts';
 import { DatabaseService } from '../database.service';
 import { prepareOrganizationLogo } from './organization-logo';
@@ -8,6 +8,8 @@ import { getConfig } from '../config';
 import { ServiceUnavailableException } from '@nestjs/common';
 
 const categories: HrReferenceCategory[] = ['department','position','city','office','marital_status','driver_license_category'];
+const alphabetical = new Intl.Collator('ru', { sensitivity: 'base', numeric: true });
+const isStructureCategory = (category: HrReferenceCategory) => category === 'department' || category === 'position';
 type EntryRow = { id:string; category:HrReferenceCategory; code:string; name_ru:string; name_tg:string|null; name_en:string|null; source_node_id:string|null; sort_order:number; is_active:boolean; created_at:Date; updated_at:Date; usage_count:string };
 const entrySelect = `SELECT e.id,e.category,e.code,e.name_ru,e.name_tg,e.name_en,e.source_node_id,e.sort_order,e.is_active,e.created_at,e.updated_at,
   CASE WHEN e.category='position' THEN (SELECT count(*)::text FROM staffing_slots s WHERE s.position_id=e.source_node_id)
@@ -42,15 +44,33 @@ export class HrReferencesService {
   assertManager(user: AuthUser): void { if (!['platform_admin','hr_admin'].includes(user.role)) throw new ForbiddenException('Справочники доступны администратору и руководителю HR'); }
 
   async syncOrganizationNodes(): Promise<void> {
-    const nodes = await this.db.pool.query<{id:string;name:string;kind:'unit'|'position'}>(`SELECT id,name,kind FROM organization_nodes`);
-    for (const node of nodes.rows) await this.db.pool.query(`INSERT INTO hr_reference_entries(id,category,code,name_ru,source_node_id) SELECT $1,$2,$3,$4,$3 WHERE NOT EXISTS (SELECT 1 FROM hr_reference_entries WHERE source_node_id=$3)`, [randomUUID(), node.kind === 'unit' ? 'department' : 'position', node.id, node.name]);
+    await this.db.pool.query(`UPDATE hr_reference_entries e SET source_node_id=n.id,name_ru=n.name
+      FROM organization_nodes n WHERE e.source_node_id IS NULL AND e.code=n.id
+        AND e.category=CASE WHEN n.kind='unit' THEN 'department' ELSE 'position' END
+        AND NOT EXISTS (SELECT 1 FROM hr_reference_entries linked WHERE linked.source_node_id=n.id)`);
+    await this.db.pool.query(`INSERT INTO hr_reference_entries(id,category,code,name_ru,source_node_id)
+      SELECT gen_random_uuid(),CASE WHEN n.kind='unit' THEN 'department' ELSE 'position' END,n.id,n.name,n.id
+      FROM organization_nodes n ON CONFLICT DO NOTHING`);
   }
 
   async catalog(category: HrReferenceCategory): Promise<{ category:HrReferenceCategory; items:HrReferenceEntry[]; total:number }> {
     if (!categories.includes(category)) throw new BadRequestException('Неизвестный раздел справочника');
-    await this.syncOrganizationNodes();
-    const result = await this.db.pool.query<EntryRow>(`SELECT id,category,code,name_ru,name_tg,name_en,source_node_id,sort_order,is_active,created_at,updated_at,'0'::text AS usage_count FROM hr_reference_entries WHERE category=$1 AND is_active=true ORDER BY sort_order,lower(name_ru)`, [category]);
-    return hrReferenceCatalogSchema.parse({ category, items:result.rows.map(publicEntry), total:result.rowCount });
+    if (isStructureCategory(category)) await this.syncOrganizationNodes();
+    const result = isStructureCategory(category)
+      ? await this.db.pool.query<EntryRow>(`SELECT e.id,e.category,e.code,n.name AS name_ru,e.name_tg,e.name_en,
+          e.source_node_id,e.sort_order,coalesce(v.status,'active')='active' AS is_active,e.created_at,e.updated_at,
+          CASE WHEN e.category='department' THEN
+            (SELECT count(*)::text FROM organization_nodes child WHERE child.parent_id=n.id AND child.kind='position')
+          ELSE (SELECT count(*)::text FROM staffing_slots slot WHERE slot.position_id=n.id) END AS usage_count
+          FROM organization_nodes n JOIN hr_reference_entries e ON e.source_node_id=n.id AND e.category=$1
+          LEFT JOIN LATERAL (SELECT status FROM organization_node_versions
+            WHERE node_id=n.id AND effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
+              AND (effective_to IS NULL OR effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)
+            ORDER BY effective_from DESC,version DESC LIMIT 1) v ON true
+          WHERE n.kind=$2`, [category, category === 'department' ? 'unit' : 'position'])
+      : await this.db.pool.query<EntryRow>(`${entrySelect} WHERE e.category=$1 AND e.is_active=true`, [category]);
+    const items=result.rows.map(publicEntry).sort((a,b)=>alphabetical.compare(a.nameRu,b.nameRu)||a.id.localeCompare(b.id));
+    return hrReferenceCatalogSchema.parse({ category, items, total:items.length });
   }
 
   async profile(): Promise<HrOrganizationProfile> {
@@ -62,21 +82,51 @@ export class HrReferencesService {
 
   async upsert(input: { category:HrReferenceCategory; code:string; nameRu:string; nameTg?:string|null; nameEn?:string|null; sortOrder?:number }, actorId:string): Promise<HrReferenceEntry> {
     const code=input.code.trim(); const nameRu=input.nameRu.trim(); if (!code || !nameRu) throw new BadRequestException('Укажите код и название');
+    if (isStructureCategory(input.category)) return this.upsertStructureTranslation(input, actorId);
     const result = await this.db.pool.query<EntryRow>(`${entrySelect} WHERE e.category=$1 AND lower(e.code)=lower($2) LIMIT 1`, [input.category, code]);
     const previous=result.rows[0];
     const client=await this.db.pool.connect();
     try { await client.query('BEGIN');
       let row:EntryRow;
-      if (previous) { const updated=await client.query<EntryRow>(`${entrySelect} WHERE false`); void updated; const response=await client.query(`UPDATE hr_reference_entries SET name_ru=$1,name_tg=$2,name_en=$3,sort_order=$4,is_active=true,updated_at=now(),updated_by=$5 WHERE id=$6 RETURNING *`,[nameRu,input.nameTg||null,input.nameEn||null,input.sortOrder??0,actorId,previous.id]); row={...previous,name_ru:nameRu,name_tg:input.nameTg||null,name_en:input.nameEn||null,sort_order:input.sortOrder??0,is_active:true,updated_at:new Date(),usage_count:previous.usage_count}; void response; }
+      if (previous) { await client.query(`UPDATE hr_reference_entries SET name_ru=$1,name_tg=$2,name_en=$3,sort_order=$4,is_active=true,updated_at=now(),updated_by=$5 WHERE id=$6`,[nameRu,input.nameTg||null,input.nameEn||null,input.sortOrder??0,actorId,previous.id]); row={...previous,name_ru:nameRu,name_tg:input.nameTg||null,name_en:input.nameEn||null,sort_order:input.sortOrder??0,is_active:true,updated_at:new Date(),usage_count:previous.usage_count}; }
       else { const inserted=await client.query<EntryRow>(`INSERT INTO hr_reference_entries(id,category,code,name_ru,name_tg,name_en,sort_order,created_by,updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8) RETURNING *, '0'::text AS usage_count`,[randomUUID(),input.category,code,nameRu,input.nameTg||null,input.nameEn||null,input.sortOrder??0,actorId]); row=inserted.rows[0]!; }
-      if(previous?.source_node_id) await client.query(`UPDATE organization_nodes SET name=$1,updated_at=now() WHERE id=$2`,[nameRu,previous.source_node_id]);
       await client.query(`INSERT INTO hr_reference_audit_events(entry_id,actor_id,event_type,before_data,after_data) VALUES ($1,$2,$3,$4,$5)`,[row.id,actorId,previous?'updated':'created',previous?JSON.stringify(previous):null,JSON.stringify(row)]);
       await client.query('COMMIT');
       const fresh=await this.db.pool.query<EntryRow>(`${entrySelect} WHERE e.id=$1`,[row.id]); return publicEntry(fresh.rows[0]!);
     } catch(error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
   }
 
-  async archive(id:string, actorId:string):Promise<void> { const client=await this.db.pool.connect(); try { await client.query('BEGIN'); const result=await client.query(`UPDATE hr_reference_entries SET is_active=false,updated_at=now(),updated_by=$2 WHERE id=$1 AND is_active=true RETURNING *`,[id,actorId]); if(!result.rowCount) throw new NotFoundException('Элемент справочника не найден'); await client.query(`INSERT INTO hr_reference_audit_events(entry_id,actor_id,event_type,before_data,after_data) VALUES ($1,$2,'archived',$3,'{}')`,[id,actorId,JSON.stringify(result.rows[0])]); await client.query('COMMIT'); } catch(error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); } }
+  private async upsertStructureTranslation(input: { category:HrReferenceCategory; code:string; nameRu:string; nameTg?:string|null }, actorId:string):Promise<HrReferenceEntry> {
+    const client=await this.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const nodeResult=await client.query<{id:string;name:string;kind:'unit'|'position'}>(
+        'SELECT id,name,kind FROM organization_nodes WHERE id=$1 FOR UPDATE',[input.code]);
+      const node=nodeResult.rows[0];
+      if(!node||node.kind!==(input.category==='department'?'unit':'position'))
+        throw new BadRequestException('Подразделение или должность отсутствует в структуре компании');
+      if(input.nameRu!==node.name)
+        throw new ConflictException('Название изменилось. Обновите справочник; переименование выполняется через структуру компании.');
+      const existing=await client.query<{id:string;name_tg:string|null}>(
+        'SELECT id,name_tg FROM hr_reference_entries WHERE source_node_id=$1 FOR UPDATE',[node.id]);
+      const before=existing.rows[0];
+      const id=before?.id??randomUUID();
+      if(before) await client.query(`UPDATE hr_reference_entries SET name_ru=$2,name_tg=$3,is_active=true,
+        updated_at=now(),updated_by=$4 WHERE id=$1`,[id,node.name,input.nameTg||null,actorId]);
+      else await client.query(`INSERT INTO hr_reference_entries
+        (id,category,code,name_ru,name_tg,source_node_id,created_by,updated_by)
+        VALUES ($1,$2,$3,$4,$5,$3,$6,$6)`,[id,input.category,node.id,node.name,input.nameTg||null,actorId]);
+      await client.query(`INSERT INTO hr_reference_audit_events
+        (entry_id,actor_id,event_type,before_data,after_data) VALUES ($1,$2,$3,$4,$5)`,
+      [id,actorId,before?'updated':'created',before?JSON.stringify(before):null,
+        JSON.stringify({sourceNodeId:node.id,nameRu:node.name,nameTg:input.nameTg||null})]);
+      await client.query('COMMIT');
+      const fresh=await this.db.pool.query<EntryRow>(`${entrySelect} WHERE e.id=$1`,[id]);
+      return publicEntry({...fresh.rows[0]!,name_ru:node.name});
+    } catch(error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+  }
+
+  async archive(id:string, actorId:string):Promise<void> { const client=await this.db.pool.connect(); try { await client.query('BEGIN'); const current=await client.query<{source_node_id:string|null}>('SELECT source_node_id FROM hr_reference_entries WHERE id=$1 FOR UPDATE',[id]); if(current.rows[0]?.source_node_id)throw new BadRequestException('Подразделение или должность архивируется через структуру компании'); const result=await client.query(`UPDATE hr_reference_entries SET is_active=false,updated_at=now(),updated_by=$2 WHERE id=$1 AND is_active=true RETURNING *`,[id,actorId]); if(!result.rowCount) throw new NotFoundException('Элемент справочника не найден'); await client.query(`INSERT INTO hr_reference_audit_events(entry_id,actor_id,event_type,before_data,after_data) VALUES ($1,$2,'archived',$3,'{}')`,[id,actorId,JSON.stringify(result.rows[0])]); await client.query('COMMIT'); } catch(error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); } }
 
   async updateProfile(input: Record<string,unknown>, actorId:string):Promise<HrOrganizationProfile> { const fields=['legalNameRu','legalNameTg','legalNameEn','shortName','legalForm','taxId','registrationNo','addressRu','addressTg','addressEn','phone','email','website','logoUrl','logoAlt']; const values=fields.map((field)=>input[field] ?? null); if(!String(values[0]??'').trim()||!String(values[1]??'').trim()||!String(values[2]??'').trim()||!String(values[3]??'').trim()) throw new BadRequestException('Укажите названия организации на трёх языках и короткое название'); const result=await this.db.pool.query(`UPDATE hr_organization_profile SET legal_name_ru=$1,legal_name_tg=$2,legal_name_en=$3,short_name=$4,legal_form=$5,tax_id=$6,registration_no=$7,address_ru=$8,address_tg=$9,address_en=$10,phone=$11,email=$12,website=$13,logo_url=$14,logo_alt=$15,updated_at=now(),updated_by=$16 WHERE id=1 RETURNING *`,[...values,actorId]); return this.profileFromRow(result.rows[0]!); }
   private profileFromRow(row:Record<string,unknown>):HrOrganizationProfile { return this.publicProfile(row); }

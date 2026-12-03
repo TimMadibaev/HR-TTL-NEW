@@ -4,29 +4,24 @@ import { accessPolicySchema, accessPoliciesSchema, accessUsersSchema, actionPerm
   managerMappingsSchema,userRoleSchema,type AccessPolicy,type ActionCapability,type ActionPermission,type AuthUser } from '@ttl-hr/contracts';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
-import { approvedStructure } from '../organization/approved-structure';
 
 type Category = 'work' | 'personal' | 'sensitive';
 type PolicyRow = { id: string; subject_type: 'role' | 'user'; subject_id: string; category: Category;
   effect: 'allow' | 'deny'; scope: 'company' | 'unit'; unit_id: string };
 type ActionPermissionRow={id:string;subject_type:'role'|'user';subject_id:string;capability:ActionCapability;effect:'allow'|'deny'};
-export type AccessContext = { user: AuthUser; policies: PolicyRow[]; managerNodes: string[] };
+export type AccessContext = { user: AuthUser; policies: PolicyRow[]; managerNodes: string[];
+  nodeParents: Map<string,string|null> };
 
-function findNode(id: string, nodes = approvedStructure.roots): (typeof approvedStructure.roots)[number] | null {
-  for (const node of nodes) {
-    if (node.id === id) return node;
-    const child = findNode(id, node.children);
-    if (child) return child;
+function containsPosition(context: AccessContext, rootId: string, positionId: string): boolean {
+  if (!context.nodeParents.has(rootId) || !context.nodeParents.has(positionId)) return false;
+  const visited = new Set<string>();
+  let current: string|null = positionId;
+  while (current && !visited.has(current)) {
+    if (current === rootId) return true;
+    visited.add(current);
+    current = context.nodeParents.get(current) ?? null;
   }
-  return null;
-}
-
-function containsPosition(rootId: string, positionId: string): boolean {
-  const root = findNode(rootId);
-  if (!root) return false;
-  const visit = (node: typeof root): boolean => node.id === positionId && node.kind === 'position'
-    || node.children.some(visit);
-  return visit(root);
+  return false;
 }
 
 function publicPolicy(row: PolicyRow): AccessPolicy {
@@ -105,8 +100,8 @@ export class AccessService {
   }
 
   async context(user: AuthUser): Promise<AccessContext> {
-    if (user.role === 'platform_admin') return { user, policies: [], managerNodes: [] };
-    const [policies, managers] = await Promise.all([
+    if (user.role === 'platform_admin') return { user, policies: [], managerNodes: [], nodeParents: new Map() };
+    const [policies, managers, nodes] = await Promise.all([
       this.db.pool.query<PolicyRow>(
         `SELECT id,subject_type,subject_id,category,effect,scope,unit_id FROM access_policies
          WHERE (subject_type='role' AND subject_id=$1) OR (subject_type='user' AND subject_id=$2)`,
@@ -119,8 +114,10 @@ export class AccessService {
           AND (a.effective_to IS NULL OR a.effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)
           AND s.effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
           AND (s.effective_to IS NULL OR s.effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)`,[user.id]),
+      this.db.pool.query<{id:string;parent_id:string|null}>('SELECT id,parent_id FROM organization_nodes'),
     ]);
-    return { user, policies: policies.rows, managerNodes: managers.rows.map((row) => row.node_id) };
+    return { user, policies: policies.rows, managerNodes: managers.rows.map((row) => row.node_id),
+      nodeParents: new Map(nodes.rows.map((row)=>[row.id,row.parent_id])) };
   }
 
   canView(context: AccessContext, category: Category, positionIds: string[], delegatedDraftReview = false,
@@ -128,14 +125,14 @@ export class AccessService {
     const { user } = context;
     if (user.role === 'platform_admin') return true;
     const relevant = context.policies.filter((policy) => policy.category === category &&
-      (policy.scope === 'company' || positionIds.some((positionId) => containsPosition(policy.unit_id, positionId))));
+      (policy.scope === 'company' || positionIds.some((positionId) => containsPosition(context,policy.unit_id,positionId))));
     if (relevant.some((policy) => policy.effect === 'deny')) return false;
     if (relevant.some((policy) => policy.effect === 'allow')) return true;
     if (delegatedDraftReview && category === 'work' && user.role === 'department_manager') return true;
     if (user.role === 'hr_specialist' || user.role === 'hr_admin') return true;
     if (user.role === 'general_director') return category === 'work';
     if (managerAssignmentScope && user.role === 'department_manager' && category === 'work') {
-      return context.managerNodes.some((nodeId) => positionIds.some((positionId) => containsPosition(nodeId, positionId)));
+      return context.managerNodes.some((nodeId) => positionIds.some((positionId) => containsPosition(context,nodeId,positionId)));
     }
     return false;
   }
@@ -179,7 +176,10 @@ export class AccessService {
   async putPolicy(input: {subjectType:'role'|'user';subjectId:string;category:Category;effect:'allow'|'deny';
     scope:'company'|'unit';unitId?:string;reason:string}, actorId: string): Promise<AccessPolicy> {
     const unitId = input.scope === 'unit' ? input.unitId ?? '' : '';
-    if (input.scope === 'unit' && !findNode(unitId)) throw new BadRequestException('Выберите ветку из утверждённой структуры');
+    if (input.scope === 'unit') {
+      const node=await this.db.pool.query('SELECT 1 FROM organization_nodes WHERE id=$1',[unitId]);
+      if (!node.rowCount) throw new BadRequestException('Выберите ветку из утверждённой структуры');
+    }
     if (input.scope === 'company' && input.unitId) throw new BadRequestException('Для всей компании подразделение не указывается');
     const client = await this.db.pool.connect();
     try {

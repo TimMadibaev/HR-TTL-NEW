@@ -72,11 +72,11 @@ export class PeopleService {
       has_active_primary:boolean;has_planned_primary:boolean;
     }>(`SELECT e.id, concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS full_name, e.status,
       coalesce(
-        max(a.position_name) FILTER (WHERE a.kind='primary' AND a.status='active'),
-        max(a.position_name) FILTER (WHERE a.kind='primary' AND a.status='planned'
+        max(coalesce(current_position.name,a.position_name)) FILTER (WHERE a.kind='primary' AND a.status='active'),
+        max(coalesce(current_position.name,a.position_name)) FILTER (WHERE a.kind='primary' AND a.status='planned'
           AND appointment_draft.type IN ('hire','assign_primary','transfer_primary')
           AND appointment_draft.status IN ('draft','pending_approval','approved')),
-        (array_agg(a.position_name ORDER BY a.effective_from DESC,a.id DESC)
+        (array_agg(coalesce(current_position.name,a.position_name) ORDER BY a.effective_from DESC,a.id DESC)
           FILTER (WHERE e.status='terminated' AND a.kind='primary' AND a.status='ended'))[1],
         incomplete.source_position_name
       ) AS primary_position_name,
@@ -93,6 +93,7 @@ export class PeopleService {
         AND appointment_draft.status IN ('draft','pending_approval','approved')),false) AS has_planned_primary,
       photo.id AS photo_document_id
       FROM employees e LEFT JOIN appointments a ON a.employee_id=e.id
+      LEFT JOIN organization_nodes current_position ON current_position.id=a.position_id
       LEFT JOIN legacy_incomplete_employees incomplete ON incomplete.employee_id=e.id AND incomplete.completed_at IS NULL
       LEFT JOIN personnel_change_drafts appointment_draft ON appointment_draft.id=a.draft_id
       LEFT JOIN LATERAL (
@@ -165,8 +166,10 @@ export class PeopleService {
     if (!row) throw new NotFoundException('Сотрудник не найден');
     const appointments = await this.db.pool.query<{id:string;kind:'primary'|'secondary';position_id:string;position_name:string;
       fte:string;effective_from:string;effective_to:string|null;status:'planned'|'active'|'ended'|'cancelled'}>(
-      `SELECT a.id,a.kind,a.position_id,a.position_name,a.fte::text,a.effective_from::text,a.effective_to::text,a.status
+      `SELECT a.id,a.kind,a.position_id,coalesce(n.name,a.position_name) AS position_name,
+        a.fte::text,a.effective_from::text,a.effective_to::text,a.status
        FROM appointments a JOIN personnel_change_drafts d ON d.id=a.draft_id
+       LEFT JOIN organization_nodes n ON n.id=a.position_id
        WHERE a.employee_id=$1 AND (a.status IN ('active','ended')
          OR (a.status='planned' AND d.type='hire' AND d.status<>'rejected'))
        ORDER BY a.effective_from,a.kind`, [id]);

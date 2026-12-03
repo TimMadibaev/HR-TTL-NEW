@@ -1,8 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { employeeStatusSchema,integrationEmployeeFieldSchema,integrationEmployeeSchema,
-  type IntegrationEmployee,type IntegrationEmployeeField,type IntegrationEmployeesPage,type OrganizationNode } from '@ttl-hr/contracts';
+  type IntegrationEmployee,type IntegrationEmployeeField,type IntegrationEmployeesPage } from '@ttl-hr/contracts';
 import { DatabaseService } from '../database.service';
-import { approvedStructure } from '../organization/approved-structure';
 import { getConfig } from '../config';
 import { decryptPii } from '../people/pii.crypto';
 import type { IntegrationClientContext } from './integration.guard';
@@ -15,13 +14,6 @@ const fieldScope:Record<IntegrationEmployeeField,string>={
   inn:'employees.fields.sensitive',passportSeries:'employees.fields.sensitive',passportNumber:'employees.fields.sensitive',
 };
 const fieldOrder=integrationEmployeeFieldSchema.options;
-
-function findNode(id:string,nodes:OrganizationNode[]=approvedStructure.roots):OrganizationNode|null{
-  for(const node of nodes){if(node.id===id)return node;const found=findNode(id,node.children);if(found)return found;}return null;
-}
-function descendantPositions(node:OrganizationNode):string[]{
-  return [...(node.kind==='position'?[node.id]:[]),...node.children.flatMap(descendantPositions)];
-}
 
 type EmployeeRow={id:string;full_name:string;status:'candidate'|'active'|'on_leave'|'suspended'|'terminated';birth_date:string;
   inn_ciphertext:string|null;passport_series_ciphertext:string|null;passport_number_ciphertext:string|null;
@@ -51,10 +43,20 @@ export class IntegrationsService {
     return fields;
   }
 
-  private positions(units:string[]):string[]|null{
-    const unique=[...new Set(units)];const nodes=unique.map((id)=>findNode(id));
-    if(nodes.some((node)=>!node))return null;
-    return [...new Set(nodes.flatMap((node)=>descendantPositions(node!)))];
+  private async positions(units:string[]):Promise<string[]|null>{
+    const unique=[...new Set(units)];
+    const nodes=await this.db.pool.query<{id:string;kind:'unit'|'position';parent_id:string|null}>(
+      'SELECT id,kind,parent_id FROM organization_nodes');
+    const byId=new Map(nodes.rows.map((node)=>[node.id,node]));
+    if(unique.some((id)=>!byId.has(id)))return null;
+    return nodes.rows.filter((node)=>node.kind==='position'&&unique.some((rootId)=>{
+      const visited=new Set<string>();let current:string|null=node.id;
+      while(current&&!visited.has(current)){
+        if(current===rootId)return true;
+        visited.add(current);current=byId.get(current)?.parent_id??null;
+      }
+      return false;
+    })).map((node)=>node.id);
   }
 
   async employees(client:IntegrationClientContext,raw:{fields?:string;limit?:string;cursor?:string;status?:string})
@@ -77,7 +79,7 @@ export class IntegrationsService {
       throw new BadRequestException('Неизвестный статус сотрудника');
     }
     const normalizedStatus=status===null?null:status.data;
-    const positions=this.positions(client.allowedUnitIds);
+    const positions=await this.positions(client.allowedUnitIds);
     if(!positions?.length){
       await this.audit(client.id,'request_denied',fields,cursorSupplied,[],'UNIT_SCOPE_INVALID');
       throw new ForbiddenException('Организационная область интеграции недоступна');
@@ -89,7 +91,8 @@ export class IntegrationsService {
     }
     const rows=await this.db.pool.query<EmployeeRow>(`SELECT e.id,concat_ws(' ',e.last_name,e.first_name,e.middle_name) full_name,
       e.status,e.birth_date::text,e.inn_ciphertext,e.passport_series_ciphertext,e.passport_number_ciphertext,
-      primary_assignment.position_id primary_position_id,primary_assignment.position_name primary_position_name,
+      primary_assignment.position_id primary_position_id,
+      coalesce(current_position.name,primary_assignment.position_name) primary_position_name,
       coalesce(stats.total_fte,0)::text total_fte,coalesce(stats.secondary_count,0)::text secondary_count
       FROM employees e
       JOIN LATERAL (SELECT a.position_id,a.position_name FROM appointments a
@@ -98,6 +101,7 @@ export class IntegrationsService {
             OR (e.status='terminated' AND a.status='ended'))
         ORDER BY (a.status='active') DESC,(a.status='planned') DESC,a.effective_from DESC,a.id DESC LIMIT 1
       ) primary_assignment ON true
+      LEFT JOIN organization_nodes current_position ON current_position.id=primary_assignment.position_id
       LEFT JOIN LATERAL (SELECT
         sum(a.fte) FILTER (WHERE a.status=CASE WHEN e.status='candidate' THEN 'planned' ELSE 'active' END) total_fte,
         count(*) FILTER (WHERE a.kind='secondary' AND a.status=CASE WHEN e.status='candidate' THEN 'planned' ELSE 'active' END) secondary_count

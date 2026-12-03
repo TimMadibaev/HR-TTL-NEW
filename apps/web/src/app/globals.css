@@ -849,10 +849,13 @@ button:disabled { cursor: not-allowed; }
 .dictionary-logo-preview > div svg { font-size:24px; color:var(--color-primary); }
 .dictionary-logo-preview p { margin:0; }
 .dictionary-form { display:grid; gap:16px; margin-top:22px; }
+.dictionary-source-name { display:grid; gap:7px; padding:14px 16px; border:1px solid var(--color-border); border-radius:11px; background:var(--color-background); }
+.dictionary-source-name span { color:var(--color-subtle-foreground); font-size:12px; }
+.dictionary-source-name strong { color:var(--color-text); font-size:15px; }
 .dictionary-form-grid { display:grid; grid-template-columns:2fr 1fr; gap:14px; }
 .dictionary-form input:disabled { background:var(--color-muted); color:var(--color-subtle-foreground); }
 .dictionary-dialog { max-width:620px; }
-@media (max-width: 700px) { .dictionary-toolbar { align-items:stretch; flex-direction:column; padding:18px; } .dictionary-select-label { min-width:0; } .dictionary-toolbar > button { width:100%; } .dictionary-profile-grid,.dictionary-form-grid { grid-template-columns:1fr; } .dictionary-profile-grid .is-full { grid-column:auto; } .dictionary-organization-panel { padding:18px; } .dictionary-logo-preview { align-items:flex-start; flex-direction:column; } .dictionary-pagination { justify-content:space-between; padding-inline:18px; } }
+@media (max-width: 700px) { .dictionary-toolbar { align-items:stretch; flex-direction:column; padding:18px; } .dictionary-select-label { min-width:0; } .dictionary-toolbar > button,.dictionary-toolbar > a { width:100%; } .dictionary-profile-grid,.dictionary-form-grid { grid-template-columns:1fr; } .dictionary-profile-grid .is-full { grid-column:auto; } .dictionary-organization-panel { padding:18px; } .dictionary-logo-preview { align-items:flex-start; flex-direction:column; } .dictionary-pagination { justify-content:space-between; padding-inline:18px; } }
 @media (max-width: 520px) { .admin-module-tabs { display: grid; grid-template-columns: 1fr; } .admin-module-tab { width: 100%; } }
 @media (max-width: 650px) { .organization-change-action,.organization-request-list li { align-items: stretch; flex-direction: column; } .organization-change-action > button,.organization-change-buttons > button { width: 100%; justify-content: center; } .organization-decision-form { width: 100%; padding: 14px 0 0; border-top: 1px solid var(--color-divider); border-left: 0; } }
 
