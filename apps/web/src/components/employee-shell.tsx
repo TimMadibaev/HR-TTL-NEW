@@ -22,7 +22,7 @@ const sectionMeta={dashboard:[faChartLine,'Дашборд'],staffing:[faBriefcas
   approvals:[faClipboardCheck,'Согласования'],access:[faShieldHalved,'Права доступа'],printing:[faIdCard,'Печать удостоверений'],
   notifications:[faBell,'Уведомления'],reports:[faFileExport,'Отчёты и экспорт'],operations:[faServer,'Контроль системы'],
   imports:[faFileImport,'Импорт данных'],
-  users:[faUserShield,'Пользователи'],
+  users:[faUserShield,'Пользователи и доступ'],
   'break-glass':[faKey,'Аварийный доступ']} as const;
 
 export function EmployeeShell({ children, section = 'employees' }: { children: (session: AuthSession) => ReactNode; section?: keyof typeof sectionMeta }) {

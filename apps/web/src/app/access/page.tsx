@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { AccessWorkspace } from '@/components/access-workspace';
+import { UserAccessWorkspace } from '@/components/user-access-workspace';
 
-export const metadata: Metadata = { title: 'Права доступа' };
-export default function AccessPage() { return <AccessWorkspace />; }
+export const metadata: Metadata = { title: 'Пользователи и доступ' };
+export default function AccessPage() { return <UserAccessWorkspace />; }

@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import { UserManagementWorkspace } from '@/components/user-management-workspace';
+import { UserAccessWorkspace } from '@/components/user-access-workspace';
 
-export const metadata: Metadata = { title: 'Пользователи системы' };
+export const metadata: Metadata = { title: 'Пользователи и доступ' };
 
 export default function UsersPage() {
-  return <UserManagementWorkspace />;
+  return <UserAccessWorkspace />;
 }

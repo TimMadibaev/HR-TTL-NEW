@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCircleCheck, faKey, faPlus, faRotateRight, faShieldHalved, faUserCheck, faUserLock, faXmark } from '@fortawesome/free-solid-svg-icons';
-import type { CreateManagedUser, ManagedUser, ResetManagedUserPassword, UpdateManagedUser, UserRole } from '@ttl-hr/contracts';
+import type { AuthSession, CreateManagedUser, ManagedUser, ResetManagedUserPassword, UpdateManagedUser, UserRole } from '@ttl-hr/contracts';
 import { getEmployees } from '@/lib/employees';
 import { createManagedUser, getManagedUsers, resetManagedUserPassword, updateManagedUser } from '@/lib/user-management';
 import { EmployeeShell } from './employee-shell';
@@ -61,7 +61,7 @@ function PasswordForm({ busy, onSubmit, onCancel }: { busy: boolean; onSubmit: (
   </form>;
 }
 
-export function UserManagementWorkspace() {
+export function UserManagementContent({ session, compact = false }: { session: AuthSession; compact?: boolean }) {
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -100,9 +100,9 @@ export function UserManagementWorkspace() {
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Не удалось изменить пароль.'); }
     finally { setBusy(false); }
   }
-  return <EmployeeShell section="users">{(session) => <>
-    <div className="content-heading"><div><div className="section-eyebrow">АДМИНИСТРИРОВАНИЕ</div><h1>Пользователи системы</h1><p>Создавайте учётные записи, назначайте роли и управляйте безопасностью входа.</p></div><button className="secondary-button" type="button" onClick={() => void refresh()} disabled={loading}><FontAwesomeIcon icon={faRotateRight} aria-hidden="true" /> Обновить</button></div>
-    <div className="approval-summary"><FontAwesomeIcon icon={faShieldHalved} aria-hidden="true" /><span>Изменения аккаунтов доступны по вашей роли и записываются в журнал. Администратор всегда видит все данные.</span></div>
+  return <>
+    {!compact && <div className="content-heading"><div><div className="section-eyebrow">АДМИНИСТРИРОВАНИЕ</div><h1>Пользователи системы</h1><p>Создавайте учётные записи, назначайте роли и управляйте безопасностью входа.</p></div><button className="secondary-button" type="button" onClick={() => void refresh()} disabled={loading}><FontAwesomeIcon icon={faRotateRight} aria-hidden="true" /> Обновить</button></div>}
+    {!compact && <div className="approval-summary"><FontAwesomeIcon icon={faShieldHalved} aria-hidden="true" /><span>Изменения аккаунтов доступны по вашей роли и записываются в журнал. Администратор всегда видит все данные.</span></div>}
     {error && <div className="form-error approval-feedback" role="alert">{error}</div>}{notice && <div className="approval-success approval-feedback" role="status"><FontAwesomeIcon icon={faCircleCheck} aria-hidden="true" /> {notice}</div>}
     {setupUri && <section className="employee-info-panel user-management-setup" role="status"><div><h2>Настройка 2FA</h2><p>Скопируйте URI в приложение-аутентификатор. После закрытия окна URI больше не будет показан.</p><code>{setupUri}</code></div><button className="secondary-button" type="button" onClick={() => setSetupUri(null)}>Понятно</button></section>}
     <section className="employee-info-panel user-management-security"><div><h2>Доступ к операциям</h2><p className="detail-muted">Доступ определяется вашей активной сессией, ролью и настроенными правами. Повторный ввод пароля не требуется.</p></div>{verified ? <p className="security-verified"><FontAwesomeIcon icon={faUserCheck} aria-hidden="true" /> Сессия подтверждена.</p> : <ReauthBox csrfToken={session.csrfToken} onVerified={setVerifiedUntil} />}</section>
@@ -112,6 +112,10 @@ export function UserManagementWorkspace() {
     </section>
     <Dialog.Root open={createOpen || Boolean(editing)} onOpenChange={(open) => { if (!open) closeDialogs(); }}><Dialog.Portal><Dialog.Overlay className="dialog-overlay" /><Dialog.Content className="staffing-dialog user-management-dialog" aria-describedby="user-management-dialog-description"><div className="staffing-dialog-heading"><div><Dialog.Title>{editing ? 'Изменить пользователя' : 'Добавить пользователя'}</Dialog.Title><Dialog.Description id="user-management-dialog-description">Доступ к разделу будет определяться ролью и индивидуальными правами.</Dialog.Description></div><Dialog.Close asChild><button className="icon-button" type="button" aria-label="Закрыть окно" title="Закрыть окно"><FontAwesomeIcon icon={faXmark} aria-hidden="true" /></button></Dialog.Close></div>{editing ? <UserForm user={editing} employees={employees} busy={busy} onSubmit={(input) => void saveUser(input, session.csrfToken)} onCancel={closeDialogs} /> : <UserForm employees={employees} busy={busy} onSubmit={(input) => void saveUser(input, session.csrfToken)} onCancel={closeDialogs} />}</Dialog.Content></Dialog.Portal></Dialog.Root>
     <Dialog.Root open={Boolean(passwordUser)} onOpenChange={(open) => { if (!open) setPasswordUser(null); }}><Dialog.Portal><Dialog.Overlay className="dialog-overlay" /><Dialog.Content className="staffing-dialog user-management-dialog" aria-describedby="password-dialog-description"><div className="staffing-dialog-heading"><div><Dialog.Title>Изменить пароль</Dialog.Title><Dialog.Description id="password-dialog-description">Пользователь: {passwordUser?.displayName}</Dialog.Description></div><Dialog.Close asChild><button className="icon-button" type="button" aria-label="Закрыть окно" title="Закрыть окно"><FontAwesomeIcon icon={faXmark} aria-hidden="true" /></button></Dialog.Close></div><PasswordForm busy={busy} onSubmit={(input) => void resetPassword(input, session.csrfToken)} onCancel={closeDialogs} /></Dialog.Content></Dialog.Portal></Dialog.Root>
-    <p className="user-management-footnote"><FontAwesomeIcon icon={faUserLock} aria-hidden="true" /> Для тонкой настройки доступа к рабочим, личным и защищённым данным используйте раздел «Права доступа».</p>
-  </>}</EmployeeShell>;
+    {!compact && <p className="user-management-footnote"><FontAwesomeIcon icon={faUserLock} aria-hidden="true" /> Для тонкой настройки доступа к рабочим, личным и защищённым данным используйте вкладку «Права доступа».</p>}
+  </>;
+}
+
+export function UserManagementWorkspace() {
+  return <EmployeeShell section="users">{(session) => <UserManagementContent session={session} />}</EmployeeShell>;
 }

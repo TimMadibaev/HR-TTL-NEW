@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBell, faBriefcase, faChartLine, faClipboardCheck, faDiagramProject, faFileExport, faFileImport, faIdCard, faKey, faServer, faShieldHalved, faUsers, faUserShield } from '@fortawesome/free-solid-svg-icons';
+import { faBell, faBriefcase, faChartLine, faClipboardCheck, faDiagramProject, faFileExport, faFileImport, faIdCard, faKey, faServer, faUsers, faUserShield } from '@fortawesome/free-solid-svg-icons';
 import { getUnreadNotificationCount } from '@/lib/notifications';
 
 const items = [
@@ -17,8 +17,7 @@ const items = [
   { href: '/reports', label: 'Отчёты и экспорт', icon: faFileExport, roles: ['platform_admin', 'hr_admin', 'hr_specialist'] },
   { href: '/imports', label: 'Импорт данных', icon: faFileImport, roles: ['platform_admin', 'hr_admin', 'hr_specialist', 'general_director'] },
   { href: '/print-jobs', label: 'Печать удостоверений', icon: faIdCard, roles: ['platform_admin', 'hr_admin', 'hr_specialist'] },
-  { href: '/users', label: 'Пользователи', icon: faUserShield, roles: ['platform_admin'] },
-  { href: '/access', label: 'Права доступа', icon: faShieldHalved, roles: ['platform_admin'] },
+  { href: '/users', label: 'Пользователи и доступ', icon: faUserShield, roles: ['platform_admin'], aliases: ['/access'] },
   { href: '/operations', label: 'Контроль системы', icon: faServer, roles: ['platform_admin'] },
   { href: '/break-glass', label: 'Аварийный доступ', icon: faKey, roles: ['platform_admin','general_director'] },
 ] as const;
@@ -31,7 +30,7 @@ export function WorkspaceNavigation({ role, onNavigate }: { role: string; onNavi
   return <nav className="workspace-nav" aria-label="Основная навигация">
     <div className="nav-group-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
     {items.filter((item) => item.roles === null || (item.roles as readonly string[]).includes(role)).map((item) => {
-      const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+      const active = pathname === item.href || pathname.startsWith(`${item.href}/`) || ('aliases' in item && item.aliases?.some((alias) => pathname === alias || pathname.startsWith(`${alias}/`)));
       return <Link key={item.href} href={item.href} className={`nav-link${active ? ' nav-link-active' : ''}`} aria-current={active ? 'page' : undefined} onClick={onNavigate}>
         <FontAwesomeIcon icon={item.icon} aria-hidden="true" /><span>{item.label}</span>{item.href==='/notifications'&&unread>0&&<span className="nav-notification-badge" aria-label={`${unread} непрочитанных`}>{unread>99?'99+':unread}</span>}
       </Link>;

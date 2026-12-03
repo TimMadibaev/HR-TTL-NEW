@@ -214,6 +214,12 @@ button:disabled { cursor: not-allowed; }
 .content-heading h1 { margin: 8px 0 6px; font-size: clamp(27px, 2.4vw, 34px); font-weight: 700; letter-spacing: -.04em; line-height: 1.2; }
 .content-heading p { margin: 0; color: var(--color-subtle-foreground); font-size: 13px; line-height: 1.6; }
 .content-heading-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.user-access-summary { align-items: flex-start; }
+.user-access-summary strong { color: var(--color-text); }
+.admin-module-tabs { display: flex; align-items: center; gap: 8px; margin: 0 0 19px; padding: 5px; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-surface); box-shadow: 0 2px 7px var(--shadow-color-card); }
+.admin-module-tab { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 9px 16px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--color-subtle-foreground); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; transition: background-color .18s ease, border-color .18s ease, color .18s ease; }
+.admin-module-tab:hover { color: var(--color-text); background: var(--color-background); }
+.admin-module-tab.is-active { border-color: var(--color-primary-border); background: var(--color-primary-subtle); color: var(--color-primary-hover); }
 .structure-view-switch { display: inline-flex; align-items: center; gap: 3px; padding: 3px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); }
 .structure-view-switch button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: var(--color-muted-foreground); font-size: 12px; font-weight: 700; cursor: pointer; transition: background-color var(--motion-fast), color var(--motion-fast), box-shadow var(--motion-fast); }
 .structure-view-switch button:hover { color: var(--color-primary-hover); background: var(--color-primary-subtle); }
@@ -795,6 +801,7 @@ button:disabled { cursor: not-allowed; }
 @media (max-width: 1000px) { .approval-detail-grid, .access-grid { grid-template-columns: 1fr; } }
 @media (max-width: 650px) { .approval-row { gap: 8px; padding-inline: 14px; } .approval-row > svg { display: none; } .approval-status { white-space: normal; text-align: center; } .approval-action-panel { align-items: stretch; flex-direction: column; } .approval-decision-form, .reauth-box { width: 100%; } .approval-order-fields, .access-subject-fields, .access-preview-form, .access-manager-form { display: grid; grid-template-columns: 1fr; } .approval-assignment-list li { display: grid; } .approval-assignment-list li > div:last-child { text-align: left; } }
 @media (max-width: 700px) { .user-management-security,.user-management-heading,.user-management-setup { display: grid; } .user-management-summary { grid-template-columns: 1fr; } .user-management-grid { grid-template-columns: 1fr; } .user-management-table-wrap { margin-inline: -18px; } .user-management-table th,.user-management-table td { padding-inline: 14px; } }
+@media (max-width: 520px) { .admin-module-tabs { display: grid; grid-template-columns: 1fr; } .admin-module-tab { width: 100%; } }
 @media (max-width: 650px) { .organization-change-action,.organization-request-list li { align-items: stretch; flex-direction: column; } .organization-change-action > button,.organization-change-buttons > button { width: 100%; justify-content: center; } .organization-decision-form { width: 100%; padding: 14px 0 0; border-top: 1px solid var(--color-divider); border-left: 0; } }
 
 /* Private employee documents */

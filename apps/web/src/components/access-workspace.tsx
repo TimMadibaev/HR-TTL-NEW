@@ -43,7 +43,7 @@ async function loadSettings() {
     employees:employeePage.items.map((item)=>({id:item.id,fullName:item.fullName})) };
 }
 
-function AccessSettings({ session }: { session: AuthSession }) {
+export function AccessSettings({ session, compact = false }: { session: AuthSession; compact?: boolean }) {
   const [users, setUsers] = useState<AccessUser[]>([]);
   const [policies, setPolicies] = useState<AccessPolicy[]>([]);
   const [actionPermissions,setActionPermissions]=useState<ActionPermission[]>([]);
@@ -131,8 +131,8 @@ function AccessSettings({ session }: { session: AuthSession }) {
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Не удалось проверить итоговый доступ.'); }
   }
   return <>
-    <div className="content-heading"><div><div className="section-eyebrow">АДМИНИСТРИРОВАНИЕ</div><h1>Права доступа</h1><p>Настройте, кто видит рабочие, личные и защищённые сведения в карточках сотрудников.</p></div><button className="secondary-button" type="button" onClick={() => void refresh()} disabled={loading}><FontAwesomeIcon icon={faRotateRight} aria-hidden="true" /> Обновить</button></div>
-    <div className="approval-summary"><FontAwesomeIcon icon={faShieldHalved} aria-hidden="true" /><span>Администратор всегда видит все данные. Право окончательно утверждать кадровые изменения принадлежит только генеральному директору и здесь не меняется.</span></div>
+    {!compact && <div className="content-heading"><div><div className="section-eyebrow">АДМИНИСТРИРОВАНИЕ</div><h1>Права доступа</h1><p>Настройте, кто видит рабочие, личные и защищённые сведения в карточках сотрудников.</p></div><button className="secondary-button" type="button" onClick={() => void refresh()} disabled={loading}><FontAwesomeIcon icon={faRotateRight} aria-hidden="true" /> Обновить</button></div>}
+    {!compact && <div className="approval-summary"><FontAwesomeIcon icon={faShieldHalved} aria-hidden="true" /><span>Администратор всегда видит все данные. Право окончательно утверждать кадровые изменения принадлежит только генеральному директору и здесь не меняется.</span></div>}
     <DocumentScanAlerts />
     {error && <div className="form-error approval-feedback" role="alert">{error}</div>}{notice && <div className="approval-success approval-feedback" role="status"><FontAwesomeIcon icon={faCircleCheck} aria-hidden="true" /> {notice}</div>}
     {loading ? <div className="employee-empty" aria-live="polite">Загружаем настройки…</div> : <>
