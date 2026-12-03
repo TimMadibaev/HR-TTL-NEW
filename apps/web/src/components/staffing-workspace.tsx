@@ -28,7 +28,6 @@ import {
   getStaffing,
   getStaffingChangeRequests,
 } from "@/lib/staffing";
-import { reauthenticate } from "@/lib/workflow";
 
 function positions(
   nodes: OrganizationNode[],
@@ -227,7 +226,6 @@ function Workspace({ session }: { session: AuthSession }) {
       .submitter as HTMLButtonElement | null;
     const decision = submitter?.value === "reject" ? "reject" : "approve";
     try {
-      await reauthenticate(String(data.get("password")), session.csrfToken);
       await decideStaffingChangeRequest(
         id,
         decision === "approve"
@@ -627,15 +625,6 @@ function Workspace({ session }: { session: AuthSession }) {
                         <label>
                           Причина отклонения
                           <textarea name="reason" maxLength={1000} />
-                        </label>
-                        <label>
-                          Пароль
-                          <input
-                            name="password"
-                            type="password"
-                            autoComplete="current-password"
-                            required
-                          />
                         </label>
                         <div>
                           <button

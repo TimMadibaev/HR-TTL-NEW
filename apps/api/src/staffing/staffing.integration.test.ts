@@ -54,8 +54,6 @@ test('staffing changes require HR preparation and the general director final dec
     const repeated=staffingChangeRequestSchema.parse(await (await send('hr','/change-requests',createBody)).json());assert.equal(repeated.id,request.id);
     assert.equal((await send('hr','/change-requests',{...createBody,plannedFte:.75})).status,409);
     const approve={decision:'approve',orderNumber:'ШР-001',orderDate:today};
-    assert.equal((await send('director',`/change-requests/${request.id}/director-decision`,approve)).status,403);
-    await pool.query('UPDATE sessions SET reauthenticated_at=now() WHERE user_id=$1',[users.director]);
     const approved=staffingChangeRequestSchema.parse(await (await send('director',`/change-requests/${request.id}/director-decision`,approve)).json());
     assert.equal(approved.status,'applied');
     const getSummary=async(key:keyof typeof users)=>staffingSummarySchema.parse(await (await fetch(base,{headers:{Cookie:`ttl_hr_session=${tokens[key]}`}})).json());

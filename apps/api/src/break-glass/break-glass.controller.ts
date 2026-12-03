@@ -21,7 +21,7 @@ export class BreakGlassController{
   private async mutation(req:AuthenticatedRequest):Promise<void>{
     if(req.headers.origin!==getConfig().appOrigin||!this.auth.verifyCsrf(req.auth.rawToken,req.headers['x-csrf-token']))
       throw new ForbiddenException('Недопустимый источник запроса');
-    await this.auth.requireFreshReauth(req.auth);
+    await this.auth.requireFreshReauth(req.auth, true);
   }
   @Get()
   async list(@Req() req:AuthenticatedRequest){return breakGlassRequestsSchema.parse(await this.breakGlass.list(req.auth.user));}

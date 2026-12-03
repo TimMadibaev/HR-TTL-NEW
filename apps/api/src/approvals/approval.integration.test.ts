@@ -10,7 +10,7 @@ import { ApprovalService } from './approval.service';
 import { getConfig } from '../config';
 import { HeadManagerFixture } from '../test/head-manager-fixture';
 
-test('local access policies and hire approval enforce role, branch, reauth and future effective date', async (context) => {
+test('local access policies and hire approval enforce role, branch and future effective date', async (context) => {
   const config=getConfig();
   if (config.appEnv!=='local' || !['localhost','127.0.0.1','[::1]'].includes(new URL(config.databaseUrl).hostname)) {
     context.skip('Local PostgreSQL only');return;
@@ -40,7 +40,6 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     const mutate=(key:keyof typeof ids,path:string,method:string,body:unknown)=>fetch(`${base}${path}`,{
       method,headers:{Cookie:`ttl_hr_session=${tokens[key]}`,Origin:config.appOrigin,
         'X-CSRF-Token':csrf(key),'Content-Type':'application/json'},body:JSON.stringify(body)});
-    const reauth=(key:keyof typeof ids)=>mutate(key,'/auth/reauth','POST',{password});
 
     const draftInput={type:'hire',employee:{lastName:'Тест',firstName:'Маршрут',birthDate:'1993-05-06',
       inn:String(Math.floor(Math.random()*1e12)).padStart(12,'0')},assignments:[
@@ -67,7 +66,6 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     const policy={subjectType:'user',subjectId:ids.hr,category:'sensitive',effect:'deny',scope:'company',
       reason:'Ограничение для проверки доступа'};
     assert.equal((await mutate('admin','/access/policies','PUT',policy)).status,403);
-    assert.equal((await reauth('admin')).status,200);
     const deniedAdmin=await mutate('admin','/access/policies','PUT',{
       ...policy,subjectType:'role',subjectId:'platform_admin'});
     assert.equal(deniedAdmin.status,403);
@@ -108,8 +106,7 @@ test('local access policies and hire approval enforce role, branch, reauth and f
     assert.equal((await mutate('admin',`/personnel-change-drafts/${draftId}/director-decision`,'POST',{
       decision:'approve',orderNumber:'ТЕСТ-1',orderDate:'2029-12-01'})).status,403);
     assert.equal((await mutate('director',`/personnel-change-drafts/${draftId}/director-decision`,'POST',{
-      decision:'approve',orderNumber:'ТЕСТ-1',orderDate:'2029-12-01'})).status,403);
-    assert.equal((await reauth('director')).status,200);
+      decision:'approve',orderNumber:'ТЕСТ-1',orderDate:'2029-12-01'})).status,409);
     assert.equal((await mutate('director',`/personnel-change-drafts/${draftId}/director-decision`,'POST',{
       decision:'approve',orderNumber:'ТЕСТ-1',orderDate:'2029-12-01'})).status,409);
     const managerApproved=await mutate('manager',`/personnel-change-drafts/${draftId}/manager-decision`,'POST',{

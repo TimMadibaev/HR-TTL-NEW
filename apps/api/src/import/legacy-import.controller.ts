@@ -14,7 +14,6 @@ export class LegacyImportController{
   private async mutation(req:AuthenticatedRequest):Promise<void>{
     if(req.headers.origin!==getConfig().appOrigin||!this.auth.verifyCsrf(req.auth.rawToken,req.headers['x-csrf-token']))
       throw new ForbiddenException('Недопустимый источник запроса');
-    await this.auth.requireFreshReauth(req.auth);
   }
   @Get()
   async list(@Req() req:AuthenticatedRequest){assertCoreModulesEnabled();return legacyImportRunsSchema.parse(await this.imports.list(req.auth.user));}

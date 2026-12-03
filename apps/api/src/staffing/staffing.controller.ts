@@ -39,7 +39,6 @@ export class StaffingController {
     if(req.auth.user.role!=='general_director')throw new ForbiddenException('Решение принимает генеральный директор');
     if(req.headers.origin!==getConfig().appOrigin||!this.auth.verifyCsrf(req.auth.rawToken,req.headers['x-csrf-token']))
       throw new ForbiddenException('Недопустимый источник запроса');
-    await this.auth.requireFreshReauth(req.auth);
     const parsed=staffingChangeDecisionSchema.safeParse(body);
     if(!parsed.success)throw new BadRequestException(parsed.error.issues[0]?.message??'Проверьте решение');
     return staffingChangeRequestSchema.parse(await this.staffing.decide(id,parsed.data,req.auth.user));

@@ -56,7 +56,6 @@ export class ApprovalController {
   async directorDecision(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:unknown) {
     localOnly();assertId(id);this.assertMutation(req);
     if (req.auth.user.role!=='general_director') throw new ForbiddenException('Окончательное решение принимает генеральный директор');
-    await this.auth.requireFreshReauth(req.auth);
     const parsed=personnelDecisionSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException('Проверьте решение и реквизиты приказа');
     return personnelDraftDetailSchema.parse(await this.approvals.directorDecision(

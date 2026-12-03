@@ -19,7 +19,7 @@ export class ReportingController {
   }
   @Post() @HttpCode(201)
   async create(@Body() body:unknown,@Req() req:AuthenticatedRequest):Promise<EmployeeExportJob>{
-    this.assertMutation(req);await this.auth.requireFreshReauth(req.auth);const parsed=createEmployeeExportSchema.safeParse(body);
+    this.assertMutation(req);const parsed=createEmployeeExportSchema.safeParse(body);
     if(!parsed.success)throw new BadRequestException('Проверьте параметры экспорта');
     return employeeExportJobSchema.parse(await this.reporting.create(parsed.data,req.auth.user,
       req.ip??req.socket.remoteAddress??'unknown',req.headers['user-agent']??null));

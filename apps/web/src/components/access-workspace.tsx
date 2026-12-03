@@ -23,7 +23,7 @@ const categories: Array<{ id: AccessCategory; label: string; description: string
 const roleLabels: Record<string, string> = { platform_admin: 'Администратор', hr_admin: 'Руководитель HR', hr_specialist: 'Кадровик', department_manager: 'Руководитель подразделения', general_director: 'Генеральный директор' };
 const editableRoles = ['hr_admin', 'hr_specialist', 'department_manager', 'general_director'];
 const actionCapabilities:Array<{id:ActionCapability;label:string;description:string}>=[
-  {id:'employee_export.create',label:'Создавать экспорт',description:'Запускать новое задание после повторного подтверждения пароля'},
+  {id:'employee_export.create',label:'Создавать экспорт',description:'Запускать новое задание в рамках разрешённых прав'},
   {id:'employee_export.list_own',label:'Просматривать свои задания',description:'Видеть список экспортов, созданных этим пользователем'},
   {id:'employee_export.list_all',label:'Просматривать все задания',description:'Видеть задания экспорта всех пользователей'},
   {id:'employee_export.download_own',label:'Скачивать свои файлы',description:'Скачивать готовые экспорты, созданные этим пользователем'},

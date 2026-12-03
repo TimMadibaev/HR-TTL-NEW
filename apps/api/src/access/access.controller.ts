@@ -20,7 +20,6 @@ export class AccessController {
     if (req.headers.origin !== getConfig().appOrigin || !this.auth.verifyCsrf(req.auth.rawToken, req.headers['x-csrf-token'])) {
       throw new ForbiddenException('Недопустимый источник запроса');
     }
-    await this.auth.requireFreshReauth(req.auth);
   }
 
   @Get('users')

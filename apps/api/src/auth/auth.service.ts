@@ -155,7 +155,8 @@ export class AuthService {
     } finally { client.release(); }
   }
 
-  async requireFreshReauth(context: AuthContext): Promise<void> {
+  async requireFreshReauth(context: AuthContext, strict = false): Promise<void> {
+    if (!strict) return;
     const result = await this.db.pool.query(
       "SELECT 1 FROM sessions WHERE token_hash=$1 AND user_id=$2 AND reauthenticated_at > now() - interval '10 minutes' AND expires_at > now()",
       [tokenHash(context.rawToken), context.user.id],

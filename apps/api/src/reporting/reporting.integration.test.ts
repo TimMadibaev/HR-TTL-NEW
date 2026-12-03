@@ -10,7 +10,7 @@ import { Pool } from 'pg';
 import { AppModule } from '../app.module';
 import { getConfig } from '../config';
 
-test('employee export requires reauth, stays encrypted, expires access and audits downloads',async(context)=>{
+test('employee export follows access permissions, stays encrypted, expires access and audits downloads',async(context)=>{
   const config=getConfig();if(config.appEnv!=='local'||!['localhost','127.0.0.1','[::1]'].includes(new URL(config.databaseUrl).hostname)){
     context.skip('Local PostgreSQL only');return;
   }
@@ -40,8 +40,6 @@ test('employee export requires reauth, stays encrypted, expires access and audit
     const legacyList=employeeExportJobsSchema.parse(await (await fetch(base,{headers:{Cookie:`ttl_hr_session=${token}`}})).json());
     assert.equal(legacyList.items.find((item)=>item.id===legacyJob)?.employeeStatus,'all');
     const create=()=>fetch(base,{method:'POST',headers,body:JSON.stringify({employeeStatus:'active',idempotencyKey:key})});
-    assert.equal((await create()).status,403);
-    await pool.query('UPDATE sessions SET reauthenticated_at=now() WHERE user_id=$1',[user]);
     const created=await create();assert.equal(created.status,201,await created.clone().text());
     const job=employeeExportJobSchema.parse(await created.json());jobId=job.id;
     assert.equal(job.canDownload,true);

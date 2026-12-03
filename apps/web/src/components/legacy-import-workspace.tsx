@@ -251,7 +251,7 @@ function ImportCenter({ session }: { session: AuthSession }) {
     {message && <div className="approval-success import-feedback" role="status">{message}</div>}
 
     <section className="import-verification" aria-labelledby="import-verification-title">
-      <div><h2 id="import-verification-title">Подтверждение для решений</h2><p>Просмотр доступен сразу. Регистрация и решение требуют свежего пароля и действуют 10 минут.</p></div>
+      <div><h2 id="import-verification-title">Доступ к решениям</h2><p>Регистрация и решение доступны в рамках активной сессии и настроенных прав.</p></div>
       {verified ? <div className="import-verified" role="status"><FontAwesomeIcon icon={faCircleCheck} aria-hidden="true" />
         <span><strong>Личность подтверждена</strong><small>Действует до {dateTime(verifiedUntil!)}</small></span></div>
         : <ReauthBox csrfToken={session.csrfToken} onVerified={setVerifiedUntil} />}
