@@ -32,10 +32,6 @@ function pathTo(id:string,nodes:OrganizationNode[]=approvedStructure.roots,path:
   return null;
 }
 
-function descendantPositionIds(node:OrganizationNode):string[]{
-  return [node.kind==='position'?[node.id]:[],...node.children.map(descendantPositionIds)].flat();
-}
-
 function publicRequest(row:RequestRow):OrganizationChangeRequest{
   return organizationChangeRequestSchema.parse({id:row.id,nodeId:row.node_id,nodeName:row.node_name,action:row.action,
   newName:row.new_name,newParentId:row.new_parent_id,newKind:row.new_kind,
@@ -63,8 +59,7 @@ export class OrganizationService implements OnModuleInit{
       await client.query('BEGIN');
       for(const node of flatten(approvedStructure.roots)){
         await client.query(`INSERT INTO organization_nodes(id,name,kind,parent_id,snapshot_version)
-          VALUES ($1,$2,$3,$4,$5) ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,kind=EXCLUDED.kind,
-          parent_id=EXCLUDED.parent_id,snapshot_version=EXCLUDED.snapshot_version,updated_at=now()`,
+          VALUES ($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING`,
         [node.id,node.name,node.kind,node.parentId,approvedStructure.snapshotVersion]);
         await client.query(`INSERT INTO organization_node_versions
           (id,node_id,parent_id,status,effective_from,version)
@@ -144,7 +139,8 @@ export class OrganizationService implements OnModuleInit{
 
   async createRequest(input:CreateOrganizationChangeRequest,actor:AuthUser):Promise<OrganizationChangeRequest>{
     if(!['platform_admin','hr_admin','hr_specialist'].includes(actor.role))throw new ForbiddenException('Проект изменения структуры создаёт кадровик или администратор');
-    const path=pathTo(input.nodeId);const node=path?.at(-1);
+    const structure=await this.tree();
+    const path=pathTo(input.nodeId,structure.roots);const node=path?.at(-1);
     if(!node)throw new BadRequestException('Ветка отсутствует в утверждённой структуре');
     if(input.action==='create'){
       if(node.kind!=='unit')throw new BadRequestException('Новый элемент можно добавить только в подразделение');
@@ -155,9 +151,9 @@ export class OrganizationService implements OnModuleInit{
     if((input.action==='rename')&&!input.newName)throw new BadRequestException('Укажите новое название');
     if(input.action==='move'){
       if(!input.newParentId)throw new BadRequestException('Выберите новое родительское подразделение');
-      const parent=pathTo(input.newParentId)?.at(-1);
+      const parent=pathTo(input.newParentId,structure.roots)?.at(-1);
       if(!parent||parent.kind!=='unit')throw new BadRequestException('Новое место должно быть подразделением');
-      if(input.newParentId===node.id||pathTo(input.newParentId)?.some((item)=>item.id===node.id))throw new BadRequestException('Нельзя переместить ветку внутрь самой себя');
+      if(input.newParentId===node.id||pathTo(input.newParentId,structure.roots)?.some((item)=>item.id===node.id))throw new BadRequestException('Нельзя переместить ветку внутрь самой себя');
     }
     const today=await this.today();if(input.effectiveDate<today)throw new BadRequestException('Дата изменения не может быть прошедшей');
     const current=await this.db.pool.query<VersionRow>(`SELECT id,node_id,parent_id,status,effective_from::text,effective_to::text,version
@@ -195,8 +191,12 @@ export class OrganizationService implements OnModuleInit{
   }
 
   private async assertBranchEmpty(client:PoolClient,nodeId:string,effectiveDate:string):Promise<void>{
-    const node=pathTo(nodeId)?.at(-1);if(!node)throw new ConflictException('Ветка структуры больше не существует');
-    const positions=descendantPositionIds(node);if(!positions.length)return;
+    const branch=await client.query<{id:string;kind:'unit'|'position'}>(`WITH RECURSIVE branch AS (
+      SELECT id,kind FROM organization_nodes WHERE id=$1
+      UNION ALL SELECT child.id,child.kind FROM organization_nodes child JOIN branch parent ON child.parent_id=parent.id
+    ) SELECT id,kind FROM branch`,[nodeId]);
+    if(!branch.rowCount)throw new ConflictException('Ветка структуры больше не существует');
+    const positions=branch.rows.filter((item)=>item.kind==='position').map((item)=>item.id);if(!positions.length)return;
     const occupied=await client.query<{count:string}>(`SELECT count(*)::text count FROM appointments
       WHERE position_id=ANY($1::text[]) AND status IN ('active','planned')
         AND (effective_to IS NULL OR effective_to>=$2::date)`,[positions,effectiveDate]);
