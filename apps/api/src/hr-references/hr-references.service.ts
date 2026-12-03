@@ -27,7 +27,7 @@ export class HrReferencesService {
   async catalog(category: HrReferenceCategory): Promise<{ category:HrReferenceCategory; items:HrReferenceEntry[]; total:number }> {
     if (!categories.includes(category)) throw new BadRequestException('Неизвестный раздел справочника');
     await this.syncOrganizationNodes();
-    const result = await this.db.pool.query<EntryRow>(`${entrySelect} WHERE e.category=$1 AND e.is_active=true ORDER BY e.sort_order,lower(e.name_ru)`, [category]);
+    const result = await this.db.pool.query<EntryRow>(`SELECT id,category,code,name_ru,name_tg,name_en,source_node_id,sort_order,is_active,created_at,updated_at,'0'::text AS usage_count FROM hr_reference_entries WHERE category=$1 AND is_active=true ORDER BY sort_order,lower(name_ru)`, [category]);
     return hrReferenceCatalogSchema.parse({ category, items:result.rows.map(publicEntry), total:result.rowCount });
   }
 
