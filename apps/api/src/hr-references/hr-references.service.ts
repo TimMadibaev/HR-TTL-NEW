@@ -21,7 +21,7 @@ export class HrReferencesService {
 
   async syncOrganizationNodes(): Promise<void> {
     const nodes = await this.db.pool.query<{id:string;name:string;kind:'unit'|'position'}>(`SELECT id,name,kind FROM organization_nodes`);
-    for (const node of nodes.rows) await this.db.pool.query(`INSERT INTO hr_reference_entries(id,category,code,name_ru,source_node_id) VALUES ($1,$2,$3,$4,$3) ON CONFLICT (source_node_id) DO NOTHING`, [randomUUID(), node.kind === 'unit' ? 'department' : 'position', node.id, node.name]);
+    for (const node of nodes.rows) await this.db.pool.query(`INSERT INTO hr_reference_entries(id,category,code,name_ru,source_node_id) SELECT $1,$2,$3,$4,$3 WHERE NOT EXISTS (SELECT 1 FROM hr_reference_entries WHERE source_node_id=$3)`, [randomUUID(), node.kind === 'unit' ? 'department' : 'position', node.id, node.name]);
   }
 
   async catalog(category: HrReferenceCategory): Promise<{ category:HrReferenceCategory; items:HrReferenceEntry[]; total:number }> {
