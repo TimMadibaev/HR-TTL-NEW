@@ -18,8 +18,9 @@ const isStructureCategory=(category:HrReferenceCategory):category is 'department
 const alphabetical=new Intl.Collator('ru',{sensitivity:'base',numeric:true});
 const localDate=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dushanbe'}).format(new Date());
 function structureUnits(nodes:OrganizationNode[]):Array<{id:string;name:string}>{
-  return nodes.flatMap((node)=>node.kind==='unit'&&node.effectiveStatus==='active'
-    ?[{id:node.id,name:node.name},...structureUnits(node.children)]:[]).sort((a,b)=>alphabetical.compare(a.name,b.name));
+  return nodes.flatMap((node)=>node.effectiveStatus==='active'
+    ?[...(node.kind==='unit'?[{id:node.id,name:node.name}]:[]),...structureUnits(node.children)]:[])
+    .sort((a,b)=>alphabetical.compare(a.name,b.name));
 }
 
 function EntryForm({entry,category,busy,onSubmit,onCancel}:{entry:HrReferenceEntry|null;category:HrReferenceCategory;busy:boolean;onSubmit:(value:HrReferenceUpsert,basis:string)=>void;onCancel:()=>void}){
@@ -125,7 +126,9 @@ export function HrDictionariesContent({session}:{session:AuthSession}){
   async function openCreate(){
     setError(null);setEditing(null);
     if(isStructureCategory(category)){
-      try{const tree=await getOrganizationTree();setUnits(structureUnits(tree.roots));}
+      try{const tree=await getOrganizationTree();const availableUnits=structureUnits(tree.roots);
+        if(!availableUnits.length){setError('В действующей структуре нет подразделений для добавления элемента.');return;}
+        setUnits(availableUnits);}
       catch(cause){setError(cause instanceof Error?cause.message:'Не удалось загрузить подразделения.');return;}
     }
     setDialogOpen(true);
