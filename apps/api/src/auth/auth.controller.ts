@@ -34,7 +34,7 @@ export class AuthController {
   async login(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<AuthSession> {
     assertSameOrigin(req);
     const parsed = loginRequestSchema.safeParse(body);
-    if (!parsed.success) throw new BadRequestException('Проверьте email, пароль и шестизначный код');
+    if (!parsed.success) throw new BadRequestException('Проверьте email и пароль; код 2FA указывается только для аккаунтов с включённой защитой');
     const context = await this.auth.login(parsed.data, req.ip ?? req.socket.remoteAddress ?? 'unknown');
     res.cookie(cookieName(), context.rawToken, { ...cookieOptions(), maxAge: 12 * 60 * 60 * 1000 });
     return this.auth.response(context);

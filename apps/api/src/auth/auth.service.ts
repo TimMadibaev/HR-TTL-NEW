@@ -14,6 +14,7 @@ interface UserRow {
   role: AuthUser['role'];
   password_hash: string;
   totp_secret_ciphertext: string;
+  totp_enabled: boolean;
 }
 
 export interface AuthContext {
@@ -54,16 +55,16 @@ export class AuthService {
         throw new HttpException('Слишком много попыток. Повторите через 15 минут.', 429);
       }
       const result = await client.query<UserRow>(
-        'SELECT id, email, display_name, role, password_hash, totp_secret_ciphertext FROM users WHERE lower(email) = $1 AND active = true',
+        'SELECT id, email, display_name, role, password_hash, totp_secret_ciphertext, totp_enabled FROM users WHERE lower(email) = $1 AND active = true',
         [email],
       );
       const user = result.rows[0];
       const passwordOkay = user ? await argon2.verify(user.password_hash, input.password) : false;
-      const totpStep = user && passwordOkay
+      const totpStep = user && passwordOkay && user.totp_enabled
         ? matchingTotpStep(decryptSecret(user.totp_secret_ciphertext, this.config.mfaKey), input.totpCode)
         : null;
-      let mfaOkay = totpStep !== null;
-      if (user && mfaOkay) {
+      let mfaOkay = Boolean(user && passwordOkay && (!user.totp_enabled || totpStep !== null));
+      if (user && user.totp_enabled && mfaOkay) {
         const consumed = await client.query(
           'UPDATE users SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2)',
           [user.id, totpStep],
@@ -96,7 +97,7 @@ export class AuthService {
   async session(rawToken: string | undefined): Promise<AuthContext> {
     if (!rawToken || !/^[a-f0-9]{64}$/.test(rawToken)) throw new UnauthorizedException();
     const result = await this.db.pool.query<UserRow>(
-      `SELECT u.id, u.email, u.display_name, u.role, u.password_hash, u.totp_secret_ciphertext
+      `SELECT u.id, u.email, u.display_name, u.role, u.password_hash, u.totp_secret_ciphertext, u.totp_enabled
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = $1 AND s.expires_at > now()
          AND s.last_seen_at > now() - interval '30 minutes' AND u.active = true`,

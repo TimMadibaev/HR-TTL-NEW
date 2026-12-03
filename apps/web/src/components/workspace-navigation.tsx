@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBell, faBriefcase, faChartLine, faClipboardCheck, faDiagramProject, faFileExport, faFileImport, faIdCard, faKey, faServer, faShieldHalved, faUsers } from '@fortawesome/free-solid-svg-icons';
+import { faBell, faBriefcase, faChartLine, faClipboardCheck, faDiagramProject, faFileExport, faFileImport, faIdCard, faKey, faServer, faShieldHalved, faUsers, faUserShield } from '@fortawesome/free-solid-svg-icons';
 import { getUnreadNotificationCount } from '@/lib/notifications';
 
 const items = [
@@ -17,6 +17,7 @@ const items = [
   { href: '/reports', label: 'Отчёты и экспорт', icon: faFileExport, roles: ['platform_admin', 'hr_admin', 'hr_specialist'] },
   { href: '/imports', label: 'Импорт данных', icon: faFileImport, roles: ['platform_admin', 'hr_admin', 'hr_specialist', 'general_director'] },
   { href: '/print-jobs', label: 'Печать удостоверений', icon: faIdCard, roles: ['platform_admin', 'hr_admin', 'hr_specialist'] },
+  { href: '/users', label: 'Пользователи', icon: faUserShield, roles: ['platform_admin'] },
   { href: '/access', label: 'Права доступа', icon: faShieldHalved, roles: ['platform_admin'] },
   { href: '/operations', label: 'Контроль системы', icon: faServer, roles: ['platform_admin'] },
   { href: '/break-glass', label: 'Аварийный доступ', icon: faKey, roles: ['platform_admin','general_director'] },

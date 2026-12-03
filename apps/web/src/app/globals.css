@@ -742,6 +742,43 @@ button:disabled { cursor: not-allowed; }
 .access-policy-list li span { display: grid; gap: 4px; min-width: 0; }
 .access-policy-list strong, .access-categories strong { color: var(--color-text); font-size: 13px; }
 .access-policy-list small, .access-categories small { color: var(--color-subtle-foreground); font-size: 12px; line-height: 1.45; }
+.field-optional { color: var(--color-subtle-foreground); font-size: 11px; font-weight: 400; }
+.user-management-security { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 19px; }
+.user-management-security h2 { margin: 0 0 6px; }
+.user-management-security p { margin: 0; }
+.security-verified { display: inline-flex; align-items: center; gap: 8px; color: var(--color-success-deep); font-size: 13px; font-weight: 700; }
+.user-management-summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; margin-bottom: 19px; }
+.user-management-summary article { display: flex; flex-direction: column; gap: 7px; padding: 18px 20px; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-surface); box-shadow: 0 2px 7px var(--shadow-color-card); }
+.user-management-summary span { color: var(--color-subtle-foreground); font-size: 12px; }
+.user-management-summary strong { color: var(--color-foreground); font-size: 26px; line-height: 1; font-variant-numeric: tabular-nums; }
+.user-management-panel { overflow: hidden; }
+.user-management-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
+.user-management-heading h2 { margin: 0 0 6px; }
+.user-management-heading p { margin: 0; }
+.user-management-table-wrap { overflow-x: auto; margin: 0 -24px -24px; }
+.user-management-table { width: 100%; min-width: 860px; border-collapse: collapse; }
+.user-management-table th,.user-management-table td { padding: 13px 18px; border-top: 1px solid var(--color-divider); text-align: left; vertical-align: middle; font-size: 13px; }
+.user-management-table th { color: var(--color-subtle-foreground); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; background: var(--color-background); }
+.user-management-table td:first-child { display: grid; gap: 3px; }
+.user-management-table td:first-child strong { color: var(--color-text); }
+.user-management-table td:first-child small { color: var(--color-subtle-foreground); font-size: 12px; }
+.user-management-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.user-status { display: inline-flex; align-items: center; min-height: 26px; padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.user-status.is-active { color: var(--color-success-deep); background: var(--color-positive-subtle); }
+.user-status.is-disabled { color: var(--color-danger-deep); background: var(--color-danger-subtle); }
+.user-management-dialog { width: min(720px,calc(100vw - 32px)); }
+.user-management-form { display: grid; gap: 18px; }
+.user-management-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.user-management-form label { display: grid; gap: 7px; color: var(--color-text); font-size: 12px; font-weight: 600; }
+.user-management-form input:not([type='checkbox']),.user-management-form select { width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid var(--color-disabled); border-radius: 9px; background: var(--color-surface); color: var(--color-foreground); font: inherit; }
+.user-management-checks { display: grid; gap: 10px; padding: 13px 14px; border: 1px solid var(--color-divider); border-radius: 11px; background: var(--color-background); }
+.user-management-checks label { display: flex; align-items: center; gap: 9px; }
+.user-management-checks input { width: 18px; height: 18px; accent-color: var(--color-primary); }
+.user-management-setup { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 19px; border-color: var(--color-positive-border); background: var(--color-positive-surface); }
+.user-management-setup h2 { margin: 0 0 6px; }
+.user-management-setup p { margin: 0 0 10px; color: var(--color-muted-foreground); }
+.user-management-setup code { display: block; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 9px; color: var(--color-text); background: var(--color-surface); font-size: 11px; line-height: 1.5; }
+.user-management-footnote { display: flex; align-items: center; gap: 8px; margin: 16px 0 0; color: var(--color-subtle-foreground); font-size: 12px; }
 .access-categories { display: grid; gap: 10px; margin-top: 18px; padding-top: 17px; border-top: 1px solid var(--color-divider); }
 .access-categories > div { display: grid; gap: 3px; }
 .access-locked { display: flex; gap: 8px; margin: 12px 0 0; color: var(--color-subtle-foreground); font-size: 12px; }
@@ -757,6 +794,7 @@ button:disabled { cursor: not-allowed; }
 .access-action-panel h3 { margin: 0 0 12px; color: var(--color-text); font-size: 14px; }
 @media (max-width: 1000px) { .approval-detail-grid, .access-grid { grid-template-columns: 1fr; } }
 @media (max-width: 650px) { .approval-row { gap: 8px; padding-inline: 14px; } .approval-row > svg { display: none; } .approval-status { white-space: normal; text-align: center; } .approval-action-panel { align-items: stretch; flex-direction: column; } .approval-decision-form, .reauth-box { width: 100%; } .approval-order-fields, .access-subject-fields, .access-preview-form, .access-manager-form { display: grid; grid-template-columns: 1fr; } .approval-assignment-list li { display: grid; } .approval-assignment-list li > div:last-child { text-align: left; } }
+@media (max-width: 700px) { .user-management-security,.user-management-heading,.user-management-setup { display: grid; } .user-management-summary { grid-template-columns: 1fr; } .user-management-grid { grid-template-columns: 1fr; } .user-management-table-wrap { margin-inline: -18px; } .user-management-table th,.user-management-table td { padding-inline: 14px; } }
 @media (max-width: 650px) { .organization-change-action,.organization-request-list li { align-items: stretch; flex-direction: column; } .organization-change-action > button,.organization-change-buttons > button { width: 100%; justify-content: center; } .organization-decision-form { width: 100%; padding: 14px 0 0; border-top: 1px solid var(--color-divider); border-left: 0; } }
 
 /* Private employee documents */

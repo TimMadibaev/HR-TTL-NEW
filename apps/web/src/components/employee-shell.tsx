@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faArrowRightFromBracket, faBars, faBell, faBriefcase, faChartLine, faClipboardCheck, faFileExport, faFileImport, faIdCard, faKey, faServer, faShieldHalved, faUsers, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faArrowRightFromBracket, faBars, faBell, faBriefcase, faChartLine, faClipboardCheck, faFileExport, faFileImport, faIdCard, faKey, faServer, faShieldHalved, faUsers, faUserShield, faXmark } from '@fortawesome/free-solid-svg-icons';
 import type { AuthSession } from '@ttl-hr/contracts';
 import { Brand } from './brand';
 import { ApiError, getSession, logout } from '@/lib/api';
@@ -22,6 +22,7 @@ const sectionMeta={dashboard:[faChartLine,'Дашборд'],staffing:[faBriefcas
   approvals:[faClipboardCheck,'Согласования'],access:[faShieldHalved,'Права доступа'],printing:[faIdCard,'Печать удостоверений'],
   notifications:[faBell,'Уведомления'],reports:[faFileExport,'Отчёты и экспорт'],operations:[faServer,'Контроль системы'],
   imports:[faFileImport,'Импорт данных'],
+  users:[faUserShield,'Пользователи'],
   'break-glass':[faKey,'Аварийный доступ']} as const;
 
 export function EmployeeShell({ children, section = 'employees' }: { children: (session: AuthSession) => ReactNode; section?: keyof typeof sectionMeta }) {

@@ -44,17 +44,19 @@ import { LegacyImportService } from './import/legacy-import.service';
 import { LegacyProfileUploadController } from './import/legacy-profile-upload.controller';
 import { LegacyIncompleteUploadController } from './import/legacy-incomplete-upload.controller';
 import { LegacyPhotoUploadController } from './import/legacy-photo-upload.controller';
+import { UserManagementController } from './user-management/user-management.controller';
+import { UserManagementService } from './user-management/user-management.service';
 
 @Module({
   controllers: [AuthController, HealthController, OrganizationController, PeopleController, AccessController, ApprovalController,
     DocumentsController, DocumentAlertsController, ContractsController, CredentialsController, PublicCredentialsController,
     PrintAgentController, NotificationsController, DashboardController, StaffingController, ReportingController,OperationsController,
     IntegrationsController,BreakGlassController,LegacyImportController,LegacyProfileUploadController,LegacyIncompleteUploadController,
-    LegacyPhotoUploadController],
+    LegacyPhotoUploadController,UserManagementController],
   providers: [DatabaseService, AuthService, SessionGuard, OrganizationService,PeopleService, AccessService, ApprovalService, DocumentsService,
     ContractsService, CredentialsService, PrintArtifactCleanupService, PrintAgentGuard, PrintAgentService, NotificationsService,
     DashboardService, StaffingService, ReportingService,OperationsService,IntegrationGuard,IntegrationsService,BreakGlassService,
-    LegacyImportService,
+    LegacyImportService,UserManagementService,
     {provide:APP_GUARD,useClass:ApiRateLimitGuard}],
 })
 export class AppModule {}

@@ -47,12 +47,12 @@ export function LoginForm() {
         </div>
       </div>
       <div className="field">
-        <label htmlFor="totpCode">Код подтверждения</label>
+        <label htmlFor="totpCode">Код 2FA <span className="field-optional">если включён</span></label>
         <div className="input-leading-icon">
           <FontAwesomeIcon icon={faLock} aria-hidden="true" />
-          <input id="totpCode" name="totpCode" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} placeholder="6 цифр" title="Введите 6 цифр из приложения аутентификации" required disabled={pending} />
+          <input id="totpCode" name="totpCode" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} placeholder="6 цифр или оставьте пустым" title="Введите 6 цифр из приложения аутентификации, если 2FA включена" disabled={pending} />
         </div>
-        <p className="field-hint"><FontAwesomeIcon icon={faShieldHalved} aria-hidden="true" /> Код обновляется в вашем приложении аутентификации.</p>
+        <p className="field-hint"><FontAwesomeIcon icon={faShieldHalved} aria-hidden="true" /> Код требуется только для аккаунтов с включённой 2FA.</p>
       </div>
       {error && <div className="form-error" role="alert">{error}</div>}
       <button className="primary-button login-submit" type="submit" disabled={pending}>

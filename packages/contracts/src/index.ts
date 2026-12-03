@@ -14,7 +14,7 @@ export type AuthUser = z.infer<typeof authUserSchema>;
 export const loginRequestSchema = z.strictObject({
   email: z.email().max(254),
   password: z.string().min(1).max(1024),
-  totpCode: z.string().regex(/^\d{6}$/),
+  totpCode: z.string().regex(/^\d{6}$/).or(z.literal('')),
 });
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 
@@ -327,6 +327,35 @@ export const accessEffectSchema = z.enum(['allow', 'deny']);
 export const accessScopeSchema = z.enum(['company', 'unit']);
 export const accessUserSchema = z.object({ id: z.uuid(), email: z.email(), displayName: z.string(), role: userRoleSchema });
 export const accessUsersSchema = z.object({ items: z.array(accessUserSchema) });
+
+export const managedUserSchema = z.object({
+  id: z.uuid(), email: z.email(), displayName: z.string().min(1), role: userRoleSchema,
+  active: z.boolean(), totpEnabled: z.boolean(), employeeId: z.uuid().nullable(),
+  employeeName: z.string().nullable(), createdAt: z.iso.datetime(),
+});
+export type ManagedUser = z.infer<typeof managedUserSchema>;
+export const managedUsersSchema = z.object({ items: z.array(managedUserSchema) });
+export const managedUserMutationSchema = managedUserSchema.extend({ setupUri: z.string().url().nullable() });
+export const createManagedUserSchema = z.strictObject({
+  email: z.email().max(254), displayName: z.string().trim().min(1).max(200), role: userRoleSchema,
+  employeeId: z.uuid().nullable().optional(), password: z.string().min(12).max(1024),
+  passwordConfirmation: z.string().min(12).max(1024), totpEnabled: z.boolean(),
+}).superRefine((value, context) => {
+  if (value.password !== value.passwordConfirmation) context.addIssue({ code: 'custom', path: ['passwordConfirmation'], message: 'Пароли не совпадают' });
+});
+export type CreateManagedUser = z.infer<typeof createManagedUserSchema>;
+export const updateManagedUserSchema = z.strictObject({
+  email: z.email().max(254).optional(), displayName: z.string().trim().min(1).max(200).optional(),
+  role: userRoleSchema.optional(), employeeId: z.uuid().nullable().optional(), active: z.boolean().optional(),
+  totpEnabled: z.boolean().optional(),
+});
+export type UpdateManagedUser = z.infer<typeof updateManagedUserSchema>;
+export const resetManagedUserPasswordSchema = z.strictObject({
+  password: z.string().min(12).max(1024), passwordConfirmation: z.string().min(12).max(1024),
+}).superRefine((value, context) => {
+  if (value.password !== value.passwordConfirmation) context.addIssue({ code: 'custom', path: ['passwordConfirmation'], message: 'Пароли не совпадают' });
+});
+export type ResetManagedUserPassword = z.infer<typeof resetManagedUserPasswordSchema>;
 export const accessPolicySchema = z.object({
   id: z.uuid(), subjectType: accessSubjectSchema, subjectId: z.string(), category: accessCategorySchema,
   effect: accessEffectSchema, scope: accessScopeSchema, unitId: z.string().nullable(),

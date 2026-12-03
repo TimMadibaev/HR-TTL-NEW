@@ -42,9 +42,9 @@ function Queue({ session }: { session: AuthSession }) {
         if (cause instanceof ApiError && cause.status === 401) { router.replace('/login'); return; }
         setError(cause instanceof Error ? cause.message : 'Не удалось загрузить изменения структуры.');
       });
-    } else setOrganizationItems([]);
+    }
     return () => { active = false; };
-  }, [retry, router]);
+  }, [retry, router, session.user.role]);
   const pendingCount = items?.filter((item) => item.status === 'pending_approval').length ?? 0;
   const organizationPending = organizationItems?.filter((item) => item.status === 'pending_approval') ?? [];
   const totalPendingCount = pendingCount + organizationPending.length;
