@@ -72,7 +72,7 @@ INSERT INTO hr_reference_entries (id,category,code,name_ru,name_tg,sort_order) V
   (gen_random_uuid(),'driver_license_category','D1','D1',NULL,110),
   (gen_random_uuid(),'driver_license_category','D1E','D1E',NULL,120),
   (gen_random_uuid(),'driver_license_category','DE','DE',NULL,130)
-ON CONFLICT (category, lower(code)) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS hr_reference_audit_events (
   id bigserial PRIMARY KEY,
