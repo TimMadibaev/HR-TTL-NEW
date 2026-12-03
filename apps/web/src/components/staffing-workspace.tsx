@@ -9,7 +9,9 @@ import {
   faCircleExclamation,
   faCirclePlus,
   faClipboardCheck,
+  faPen,
   faRotate,
+  faTrashCan,
   faUserCheck,
   faUserPlus,
   faXmark,
@@ -21,7 +23,7 @@ import type {
   StaffingSummary,
 } from "@ttl-hr/contracts";
 import { EmployeeShell } from "./employee-shell";
-import { getOrganizationTree } from "@/lib/api";
+import { createOrganizationChangeRequest, getOrganizationTree } from "@/lib/api";
 import {
   createStaffingChangeRequest,
   decideStaffingChangeRequest,
@@ -62,7 +64,7 @@ const date = (value: string) => value.split("-").reverse().join(".");
 const actionLabel = {
   create: "Новая единица",
   update: "Изменение",
-  close: "Закрытие",
+  close: "Удаление из расписания",
 } as const;
 const statusLabel = {
   pending_approval: "Ждёт директора",
@@ -71,6 +73,10 @@ const statusLabel = {
   rejected: "Отклонено",
   conflicted: "Требует проверки",
 } as const;
+const localDate = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dushanbe" }).format(
+    new Date(),
+  );
 
 function ChangeLine({
   request,
@@ -121,9 +127,18 @@ function Workspace({ session }: { session: AuthSession }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [action, setAction] = useState<"create" | "update" | "close">("create");
   const [targetSlotId, setTargetSlotId] = useState("");
+  const [positionId, setPositionId] = useState("");
+  const [plannedFte, setPlannedFte] = useState("1");
   const [isHead, setIsHead] = useState(false);
+  const [renameDialogOpen, setRenameDialogOpen] = useState(false);
+  const [renamePositionId, setRenamePositionId] = useState("");
+  const [renamePositionName, setRenamePositionName] = useState("");
+  const [renameBusy, setRenameBusy] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
   const lastSubmission = useRef<{ fingerprint: string; key: string } | null>(null);
-  const canCreate = ["hr_specialist", "hr_admin"].includes(session.user.role);
+  const canCreate = ["platform_admin", "hr_specialist", "hr_admin"].includes(
+    session.user.role,
+  );
   const canDecide = session.user.role === "general_director";
   useEffect(() => {
     let alive = true;
@@ -161,6 +176,24 @@ function Workspace({ session }: { session: AuthSession }) {
     [summary],
   );
   const pending = requests.filter((item) => item.status === "pending_approval");
+  function openProject(nextAction: typeof action, item?: StaffingSummary["items"][number]) {
+    setAction(nextAction);
+    setTargetSlotId(item?.id ?? "");
+    setPositionId(nextAction === "update" ? item?.positionId ?? "" : "");
+    setPlannedFte(nextAction === "update" ? String(item?.plannedFte ?? 1) : "1");
+    setIsHead(nextAction === "update" ? item?.isHead ?? false : false);
+    setError(null);
+    setDialogOpen(true);
+  }
+  function openRename(item: StaffingSummary["items"][number]) {
+    setRenamePositionId(item.positionId);
+    setRenamePositionName(
+      options.find((option) => option.id === item.positionId)?.name ??
+        item.positionName,
+    );
+    setRenameError(null);
+    setRenameDialogOpen(true);
+  }
   async function refresh() {
     const [staffing, changes] = await Promise.all([
       getStaffing(),
@@ -184,9 +217,9 @@ function Workspace({ session }: { session: AuthSession }) {
           action === "create" ? undefined : String(data.get("targetSlotId")),
         code: action === "create" ? String(data.get("code")) : undefined,
         positionId:
-          action === "close" ? undefined : String(data.get("positionId")),
+          action === "close" ? undefined : positionId || String(data.get("positionId")),
         plannedFte:
-          action === "close" ? undefined : Number(data.get("plannedFte")),
+          action === "close" ? undefined : Number(plannedFte || data.get("plannedFte")),
         isHead: action === "close" ? false : isHead,
         effectiveDate: String(data.get("effectiveDate")),
         notes: String(data.get("notes") || "") || undefined,
@@ -203,6 +236,8 @@ function Workspace({ session }: { session: AuthSession }) {
       lastSubmission.current = null;
       form.reset();
       setTargetSlotId("");
+      setPositionId("");
+      setPlannedFte("1");
       setIsHead(false);
       setDialogOpen(false);
       setNotice("Проект сохранён и направлен генеральному директору.");
@@ -212,6 +247,36 @@ function Workspace({ session }: { session: AuthSession }) {
       );
     } finally {
       setBusy(false);
+    }
+  }
+  async function submitRename(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (renameBusy || !renamePositionId) return;
+    setRenameBusy(true);
+    setRenameError(null);
+    const data = new FormData(event.currentTarget);
+    try {
+      await createOrganizationChangeRequest(
+        {
+          nodeId: renamePositionId,
+          action: "rename",
+          effectiveDate: String(data.get("effectiveDate")),
+          newName: String(data.get("newName")),
+          basis: String(data.get("basis")),
+          idempotencyKey: `staffing-rename-${crypto.randomUUID()}`,
+        },
+        session.csrfToken,
+      );
+      setRenameDialogOpen(false);
+      setNotice("Проект переименования должности отправлен генеральному директору.");
+    } catch (cause) {
+      setRenameError(
+        cause instanceof Error
+          ? cause.message
+          : "Не удалось подготовить переименование должности.",
+      );
+    } finally {
+      setRenameBusy(false);
     }
   }
   async function submitDecision(event: FormEvent<HTMLFormElement>, id: string) {
@@ -266,6 +331,7 @@ function Workspace({ session }: { session: AuthSession }) {
         </div>
         <div className="staffing-heading-actions">
           {canCreate && (
+            <>
               <Dialog.Root
                 open={dialogOpen}
                 onOpenChange={(open) => {
@@ -317,9 +383,13 @@ function Workspace({ session }: { session: AuthSession }) {
                         <select
                           value={action}
                           onChange={(event) => {
-                            setAction(event.target.value as typeof action);
+                            const nextAction = event.target.value as typeof action;
+                            const selected = active.find((item) => item.id === targetSlotId);
+                            setAction(nextAction);
                             setTargetSlotId("");
-                            setIsHead(false);
+                            setPositionId(nextAction === "update" ? selected?.positionId ?? "" : "");
+                            setPlannedFte(nextAction === "update" ? String(selected?.plannedFte ?? 1) : "1");
+                            setIsHead(nextAction === "update" ? selected?.isHead ?? false : false);
                           }}
                         >
                           <option value="create">Новая штатная единица</option>
@@ -335,8 +405,11 @@ function Workspace({ session }: { session: AuthSession }) {
                             required
                             value={targetSlotId}
                             onChange={(event) => {
+                              const selected = active.find((item) => item.id === event.target.value);
                               setTargetSlotId(event.target.value);
-                              setIsHead(active.find((item) => item.id === event.target.value)?.isHead ?? false);
+                              setPositionId(selected?.positionId ?? "");
+                              setPlannedFte(String(selected?.plannedFte ?? 1));
+                              setIsHead(selected?.isHead ?? false);
                             }}
                           >
                             <option value="">Выберите единицу</option>
@@ -366,7 +439,12 @@ function Workspace({ session }: { session: AuthSession }) {
                         <>
                           <label>
                             Должность
-                            <select name="positionId" required>
+                            <select
+                              name="positionId"
+                              required
+                              value={positionId}
+                              onChange={(event) => setPositionId(event.target.value)}
+                            >
                               <option value="">Выберите должность</option>
                               {options.map((item) => (
                                 <option key={item.id} value={item.id}>
@@ -384,7 +462,8 @@ function Workspace({ session }: { session: AuthSession }) {
                               min="0.01"
                               max="1"
                               step="0.01"
-                              defaultValue="1"
+                              value={plannedFte}
+                              onChange={(event) => setPlannedFte(event.target.value)}
                             />
                           </label>
                           <label className="staffing-checkbox-label">
@@ -437,6 +516,66 @@ function Workspace({ session }: { session: AuthSession }) {
                 </Dialog.Content>
               </Dialog.Portal>
             </Dialog.Root>
+              <Dialog.Root
+                open={renameDialogOpen}
+                onOpenChange={(open) => {
+                  setRenameDialogOpen(open);
+                  if (open) setRenameError(null);
+                }}
+              >
+                <Dialog.Portal>
+                  <Dialog.Overlay className="drawer-overlay" />
+                  <Dialog.Content
+                    className="staffing-dialog"
+                    aria-describedby="staffing-rename-description"
+                  >
+                    <div className="staffing-dialog-heading">
+                      <div>
+                        <span className="panel-overline">ПЕРЕИМЕНОВАНИЕ ДОЛЖНОСТИ</span>
+                        <Dialog.Title>Изменить название должности</Dialog.Title>
+                      </div>
+                      <Dialog.Close asChild>
+                        <button className="icon-button" type="button" aria-label="Закрыть" title="Закрыть">
+                          <FontAwesomeIcon icon={faXmark} />
+                        </button>
+                      </Dialog.Close>
+                    </div>
+                    <Dialog.Description id="staffing-rename-description">
+                      Изменение будет отправлено генеральному директору и вступит в силу после утверждения.
+                    </Dialog.Description>
+                    {renameError && <div className="workspace-alert" role="alert">{renameError}</div>}
+                    <form onSubmit={submitRename}>
+                      <div className="staffing-form-grid">
+                        <label className="staffing-wide">
+                          Должность
+                          <input value={renamePositionName} readOnly aria-readonly="true" />
+                        </label>
+                        <label className="staffing-wide">
+                          Новое название
+                          <input name="newName" defaultValue={renamePositionName} minLength={2} maxLength={200} required />
+                        </label>
+                        <label>
+                          Дата вступления
+                          <input name="effectiveDate" type="date" min={localDate()} defaultValue={localDate()} required />
+                        </label>
+                        <label className="staffing-wide">
+                          Основание
+                          <textarea name="basis" minLength={3} maxLength={2000} required rows={4} placeholder="Приказ или решение руководства" />
+                        </label>
+                      </div>
+                      <div className="staffing-dialog-actions">
+                        <Dialog.Close asChild>
+                          <button className="secondary-button" type="button">Отмена</button>
+                        </Dialog.Close>
+                        <button className="primary-button" type="submit" disabled={renameBusy}>
+                          <FontAwesomeIcon icon={faPen} aria-hidden="true" /> {renameBusy ? "Отправляем…" : "Направить директору"}
+                        </button>
+                      </div>
+                    </form>
+                  </Dialog.Content>
+                </Dialog.Portal>
+              </Dialog.Root>
+            </>
           )}
           <button
             className="secondary-button"
@@ -525,6 +664,7 @@ function Workspace({ session }: { session: AuthSession }) {
                       <th>Занято</th>
                       <th className="staffing-table-vacant-column">Вакантно</th>
                       <th>С даты</th>
+                      {canCreate && <th>Действия</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -551,6 +691,42 @@ function Workspace({ session }: { session: AuthSession }) {
                           </span>
                         </td>
                         <td>{date(item.effectiveFrom)}</td>
+                        {canCreate && (
+                          <td>
+                            <div className="staffing-row-actions">
+                              <button
+                                className="staffing-action-button"
+                                type="button"
+                                onClick={() => openProject("update", item)}
+                                aria-label={`Изменить штатную единицу ${item.code}`}
+                                title="Изменить штатную единицу"
+                              >
+                                <FontAwesomeIcon icon={faPen} aria-hidden="true" />
+                                <span>Изменить</span>
+                              </button>
+                              <button
+                                className="staffing-action-button staffing-action-danger"
+                                type="button"
+                                onClick={() => openProject("close", item)}
+                                aria-label={`Удалить штатную единицу ${item.code}`}
+                                title="Удалить из штатного расписания"
+                              >
+                                <FontAwesomeIcon icon={faTrashCan} aria-hidden="true" />
+                                <span>Удалить</span>
+                              </button>
+                              <button
+                                className="staffing-action-button"
+                                type="button"
+                                onClick={() => openRename(item)}
+                                aria-label={`Переименовать должность ${item.positionName}`}
+                                title="Переименовать должность"
+                              >
+                                <FontAwesomeIcon icon={faPen} aria-hidden="true" />
+                                <span>Название</span>
+                              </button>
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>

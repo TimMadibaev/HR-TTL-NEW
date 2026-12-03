@@ -9,7 +9,7 @@ import { AppModule } from '../app.module';
 import { getConfig } from '../config';
 import { HeadManagerFixture } from '../test/head-manager-fixture';
 
-test('staffing changes require HR preparation and the general director final decision',async(context)=>{
+test('staffing changes require HR or administrator preparation and the general director final decision',async(context)=>{
   const config=getConfig();
   if(config.appEnv!=='local'||!['localhost','127.0.0.1','[::1]'].includes(new URL(config.databaseUrl).hostname)){
     context.skip('Local PostgreSQL only');return;
@@ -19,7 +19,7 @@ test('staffing changes require HR preparation and the general director final dec
   const users={director:randomUUID(),hr:randomUUID(),manager:randomUUID(),admin:randomUUID()};
   const roles={director:'general_director',hr:'hr_specialist',manager:'department_manager',admin:'platform_admin'} as const;
   const tokens={director:randomBytes(32).toString('hex'),hr:randomBytes(32).toString('hex'),manager:randomBytes(32).toString('hex'),admin:randomBytes(32).toString('hex')};
-  const employee=randomUUID(),draft=randomUUID(),appointment=randomUUID();const code=`TEST-${randomUUID()}`;const futureCode=`FUTURE-${randomUUID()}`;
+  const employee=randomUUID(),draft=randomUUID(),appointment=randomUUID();const code=`TEST-${randomUUID()}`;const adminCode=`ADMIN-${randomUUID()}`;const futureCode=`FUTURE-${randomUUID()}`;
   const requestIds:string[]=[];let app:Awaited<ReturnType<typeof NestFactory.create>>|undefined;
   try{
     for(const key of Object.keys(users) as Array<keyof typeof users>){
@@ -43,7 +43,9 @@ test('staffing changes require HR preparation and the general director final dec
     const createBody={action:'create',code,positionId:'first-deputy',plannedFte:1,isHead:true,effectiveDate:today,
       basis:'Утверждённое штатное расписание',idempotencyKey:`key-${randomUUID()}`};
     assert.equal((await send('manager','/change-requests',createBody)).status,403);
-    assert.equal((await send('admin','/change-requests',createBody)).status,403);
+    const adminCreate=await send('admin','/change-requests',{...createBody,code:adminCode,idempotencyKey:`admin-${randomUUID()}`});
+    assert.equal(adminCreate.status,201,await adminCreate.clone().text());
+    const adminRequest=staffingChangeRequestSchema.parse(await adminCreate.json());requestIds.push(adminRequest.id);
     assert.equal((await send('hr','/change-requests',createBody,tokens.manager)).status,403);
     const created=await send('hr','/change-requests',createBody);assert.equal(created.status,201);
     const request=staffingChangeRequestSchema.parse(await created.json());requestIds.push(request.id);assert.equal(request.status,'pending_approval');

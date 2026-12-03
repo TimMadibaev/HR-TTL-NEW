@@ -22,14 +22,6 @@ type RequestRow={id:string;action:'create'|'update'|'close';target_slot_id:strin
   created_by_name:string;decided_by:string|null;decided_by_name:string|null;decided_at:Date|null;
   rejection_reason:string|null;conflict_reason:string|null;order_number:string|null;order_date:string|null};
 
-function findPosition(id:string,nodes=approvedStructure.roots):{id:string;name:string}|null {
-  for(const node of nodes){
-    if(node.id===id&&node.kind==='position')return {id:node.id,name:node.name};
-    const nested=findPosition(id,node.children);if(nested)return nested;
-  }
-  return null;
-}
-
 function publicRequest(row:RequestRow):StaffingChangeRequest{
   return staffingChangeRequestSchema.parse({id:row.id,action:row.action,targetSlotId:row.target_slot_id,status:row.status,
     code:row.code,positionId:row.position_id,positionName:row.position_name,plannedFte:Number(row.planned_fte),
@@ -63,11 +55,13 @@ export class StaffingService implements OnModuleInit,OnModuleDestroy {
   async summary(user:AuthUser):Promise<StaffingSummary>{
     await this.applyDue();const context=await this.access.context(user);
     const [slots,occupancy,slotOccupancy]=await Promise.all([
-      this.db.pool.query<SlotRow>(`SELECT id,code,position_id,position_name,planned_fte::text,is_head,
-        effective_from::text,effective_to::text,status,notes,created_at,version,
-        (status='active' AND effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
-          AND (effective_to IS NULL OR effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)) is_current
-        FROM staffing_slots ORDER BY position_name,code,effective_from DESC`),
+      this.db.pool.query<SlotRow>(`SELECT s.id,s.code,s.position_id,
+        COALESCE(n.name,s.position_name) position_name,s.planned_fte::text,s.is_head,
+        s.effective_from::text,s.effective_to::text,s.status,s.notes,s.created_at,s.version,
+        (s.status='active' AND s.effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
+          AND (s.effective_to IS NULL OR s.effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)) is_current
+        FROM staffing_slots s LEFT JOIN organization_nodes n ON n.id=s.position_id
+        ORDER BY COALESCE(n.name,s.position_name),s.code,s.effective_from DESC`),
       this.db.pool.query<OccupancyRow>(`SELECT position_id,coalesce(sum(fte),0)::text occupied_fte
         FROM appointments WHERE status='active' GROUP BY position_id`),
       this.db.pool.query<SlotOccupancyRow>(`SELECT staffing_slot_id,coalesce(sum(fte),0)::text occupied_fte
@@ -105,7 +99,7 @@ export class StaffingService implements OnModuleInit,OnModuleDestroy {
   async createRequest(input:CreateStaffingChangeRequest,actor:AuthUser):Promise<StaffingChangeRequest>{
     let selected:{id:string;name:string};let target:SlotRow|null=null;
     if(input.action==='create'){
-      const found=findPosition(input.positionId!);if(!found)throw new BadRequestException('Выберите должность из утверждённой структуры');selected=found;
+      const found=await this.organization.findPosition(input.positionId!);if(!found)throw new BadRequestException('Выберите должность из утверждённой структуры');selected={id:found.id,name:found.name};
     }else{
       const found=await this.db.pool.query<SlotRow>(`SELECT id,code,position_id,position_name,planned_fte::text,is_head,
         effective_from::text,effective_to::text,status,notes,created_at,version,true is_current FROM staffing_slots WHERE id=$1`,[input.targetSlotId]);
@@ -113,11 +107,11 @@ export class StaffingService implements OnModuleInit,OnModuleDestroy {
       if(target.status==='closed')throw new ConflictException('Штатная единица уже закрыта');
       if(input.effectiveDate<target.effective_from)throw new BadRequestException('Дата изменения не может быть раньше начала действия штатной единицы');
       if(input.action==='update'){
-        const proposed=findPosition(input.positionId!);if(!proposed)throw new BadRequestException('Выберите должность из утверждённой структуры');selected=proposed;
+        const proposed=await this.organization.findPosition(input.positionId!);if(!proposed)throw new BadRequestException('Выберите должность из утверждённой структуры');selected={id:proposed.id,name:proposed.name};
       }else selected={id:target.position_id,name:target.position_name};
     }
     if(input.action!=='close')await this.organization.assertPositionAssignable(selected.id,input.effectiveDate);
-    await this.access.assertCanCreateDraft(actor,target?[target.position_id,selected.id]:[selected.id]);
+    await this.access.assertCanCreateDraft(actor,target?[target.position_id,selected.id]:[selected.id],true);
     const normalized={action:input.action,targetSlotId:input.targetSlotId??null,code:input.action==='create'?input.code!:target!.code,
       positionId:selected.id,plannedFte:input.action==='close'?Number(target!.planned_fte):input.plannedFte!,effectiveDate:input.effectiveDate,
       isHead:input.action==='close'?target!.is_head:input.isHead,
