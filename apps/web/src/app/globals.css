@@ -1324,5 +1324,10 @@ button:disabled { cursor: not-allowed; }
 .brand-wordmark { min-width: 0; }
 .brand-wordmark small { white-space: normal; overflow-wrap: anywhere; }
 .topbar-company { max-width: 32rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.organization-logo-upload { margin: 24px 0; }
-.organization-logo-upload label { display: grid; gap: 12px; font-weight: 600; }
+.organization-logo-upload { display: flex; align-items: center; gap: 24px; margin: 24px 0 32px; }
+.organization-logo-upload .dictionary-logo-preview { width: 160px; min-height: 120px; flex-shrink: 0; justify-content: center; align-items: center; }
+.organization-logo-upload .dictionary-logo-preview img { width: 128px; height: 96px; }
+.organization-logo-controls { display: grid; justify-items: start; gap: 12px; }
+.organization-logo-controls h3, .organization-logo-controls p { margin: 0; }
+.organization-logo-controls .detail-muted { max-width: 580px; }
+@media (max-width: 700px) { .organization-logo-upload { align-items: flex-start; flex-direction: column; gap: 16px; } }

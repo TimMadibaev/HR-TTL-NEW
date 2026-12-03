@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { hrOrganizationProfileSchema, hrReferenceCatalogSchema, hrReferenceEntrySchema, type AuthUser, type HrReferenceCategory, type HrReferenceEntry, type HrOrganizationProfile } from '@ttl-hr/contracts';
 import { DatabaseService } from '../database.service';
-import { validateUpload } from '../documents/file-validation';
+import { prepareOrganizationLogo } from './organization-logo';
 import { scanWithClamd } from '../documents/clamd';
 import { getConfig } from '../config';
 import { ServiceUnavailableException } from '@nestjs/common';
@@ -22,9 +22,7 @@ function publicEntry(row: EntryRow): HrReferenceEntry { return hrReferenceEntryS
 export class HrReferencesService {
   constructor(private readonly db: DatabaseService) {}
   async uploadLogo(file:Express.Multer.File,actorId:string):Promise<HrOrganizationProfile> {
-    if(!file.buffer.length || file.buffer.length>2097152 || !['image/png','image/jpeg'].includes(file.mimetype))
-      throw new BadRequestException('Выберите PNG или JPG размером до 2 МБ');
-    const mime=validateUpload(file.originalname,file.mimetype,file.buffer);
+    const {content,mime}=await prepareOrganizationLogo(file);
     const config=getConfig();
     let clean=false;
     try {clean=(await scanWithClamd(file.buffer,config.clamdHost,config.clamdPort))==='clean';}
@@ -32,7 +30,7 @@ export class HrReferencesService {
     if(!clean) throw new BadRequestException('Файл не прошёл проверку безопасности');
     await this.db.pool.query(`UPDATE hr_organization_profile SET logo_content=$1,logo_mime=$2,
       logo_url=$3,updated_at=now(),updated_by=$4 WHERE id=1`,
-      [file.buffer,mime,`/api/v1/organization-brand/logo?v=${randomUUID()}`,actorId]);
+      [content,mime,`/api/v1/organization-brand/logo?v=${randomUUID()}`,actorId]);
     return this.profile();
   }
   async logo():Promise<{content:Buffer;mime:string}> {

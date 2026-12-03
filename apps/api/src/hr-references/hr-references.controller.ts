@@ -18,7 +18,7 @@ export class HrReferencesController {
   @UseInterceptors(FileInterceptor('file',{storage:memoryStorage(),limits:{fileSize:2*1024*1024,files:1,fields:0}}))
   async uploadLogo(@Req() req:AuthenticatedRequest,@UploadedFile() file:Express.Multer.File) {
     this.require(req,true);
-    if(!file) throw new BadRequestException('Выберите PNG или JPG');
+    if(!file) throw new BadRequestException('Выберите PNG, JPG или SVG');
     return this.references.uploadLogo(file,req.auth.user.id);
   }
   private require(req:AuthenticatedRequest, mutation=false) { if(mutation) this.references.assertManager(req.auth.user); if(mutation && (req.headers.origin!==getConfig().appOrigin || !this.auth.verifyCsrf(req.auth.rawToken,req.headers['x-csrf-token']))) throw new BadRequestException('Недопустимый источник запроса'); }
