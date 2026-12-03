@@ -37,3 +37,30 @@ test('rename request accepts a department added after the initial structure snap
   assert.equal(result.nodeId,'unit-new');
   assert.equal(result.status,'pending_approval');
 });
+
+test('new position request retains its Tajik title for director approval',async()=>{
+  const actor:AuthUser={id:'00000000-0000-4000-8000-000000000001',email:'hr@example.invalid',displayName:'HR',role:'hr_admin'};
+  let retained=false;
+  const db={pool:{query:async(sql:string,params:unknown[]=[])=>{
+    if(sql.includes('::date::text today'))return {rows:[{today:'2026-12-03'}],rowCount:1};
+    if(sql.includes('FROM organization_node_versions'))return {rows:[{id:'v1',node_id:'unit-hr',parent_id:'ceo',status:'active',effective_from:'2026-01-01',effective_to:null,version:1}],rowCount:1};
+    if(sql.includes('INSERT INTO organization_change_requests')){
+      assert.equal(params[2],'create');assert.equal(params[10],'Мудири кадрҳо');retained=true;
+      return {rows:[],rowCount:1};
+    }
+    if(sql.includes('INSERT INTO organization_audit_events'))return {rows:[],rowCount:1};
+    if(sql.includes('FROM organization_change_requests'))return {rows:[{id:'00000000-0000-4000-8000-000000000003',node_id:'unit-hr',
+      node_name:'Начальник отдела кадров',action:'create',new_name:'Начальник отдела кадров',new_name_tg:'Мудири кадрҳо',
+      new_parent_id:'unit-hr',new_kind:'position',status:'pending_approval',effective_date:'2026-12-03',basis:'Приказ №3',
+      created_by_name:'HR',created_at:new Date('2026-12-03T00:00:00Z'),decided_by_name:null,decided_at:null,
+      rejection_reason:null,conflict_reason:null,order_number:null,order_date:null}],rowCount:1};
+    throw new Error(`Unexpected query: ${sql}`);
+  }}} as unknown as DatabaseService;
+  const service=new OrganizationService(db);
+  service.tree=async()=>({snapshotVersion:'2026-05-19',source:'approved-company-structure',roots:[{id:'ceo',name:'Генеральный директор',kind:'unit',status:'active',effectiveStatus:'active',children:[
+    {id:'unit-hr',name:'Отдел кадров',kind:'unit',status:'active',effectiveStatus:'active',children:[]},
+  ]}]} as OrganizationTree);
+  const result=await service.createRequest({nodeId:'unit-hr',action:'create',newKind:'position',newName:'Начальник отдела кадров',
+    newNameTg:'Мудири кадрҳо',effectiveDate:'2026-12-03',basis:'Приказ №3',idempotencyKey:'create-hr-head'},actor);
+  assert.equal(result.newNameTg,'Мудири кадрҳо');assert.equal(retained,true);
+});

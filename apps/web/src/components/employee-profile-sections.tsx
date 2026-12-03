@@ -1,9 +1,10 @@
 'use client';
 
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faAddressCard, faBriefcase, faIdBadge, faPhone, faUserShield } from '@fortawesome/free-solid-svg-icons';
 import type { EmployeeDetail } from '@ttl-hr/contracts';
+import { getHrReferenceCatalog } from '@/lib/hr-references';
 
 type TabId='overview'|'work'|'contacts'|'personal'|'restricted';
 const tabs:Array<{id:TabId;label:string;icon:typeof faAddressCard}>=[
@@ -13,9 +14,6 @@ const tabs:Array<{id:TabId;label:string;icon:typeof faAddressCard}>=[
   {id:'personal',label:'Личные сведения',icon:faIdBadge},
   {id:'restricted',label:'Ограниченный доступ',icon:faUserShield},
 ];
-
-const maritalLabels:Record<string,string>={single:'Не состоит в браке',married:'Состоит в браке',
-  divorced:'Разведён(а)',widowed:'Вдовец / вдова'};
 
 function formatDate(value:string|null):string {
   return value ? new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC'}).format(new Date(`${value}T00:00:00Z`)) : 'Не указана';
@@ -35,6 +33,14 @@ function NoAccess({category}:{category:string}) {
 
 export function EmployeeProfileSections({record}:{record:EmployeeDetail}) {
   const [active,setActive]=useState<TabId>('overview');
+  const [maritalLabels,setMaritalLabels]=useState<Record<string,string>>({});
+  const [licenseLabels,setLicenseLabels]=useState<Record<string,string>>({});
+  const [positionLabels,setPositionLabels]=useState<Record<string,string>>({});
+  useEffect(()=>{void Promise.all([getHrReferenceCatalog('marital_status',true),getHrReferenceCatalog('driver_license_category',true),getHrReferenceCatalog('position',true)])
+    .then(([marital,licenses,positions])=>{setMaritalLabels(Object.fromEntries(marital.items.map((item)=>[item.code,item.nameRu])));
+      setLicenseLabels(Object.fromEntries(licenses.items.map((item)=>[item.code,item.nameRu])));
+      setPositionLabels(Object.fromEntries(positions.items.filter((item)=>item.sourceNodeId).map((item)=>[item.sourceNodeId!,item.nameTg??''])));})
+    .catch(()=>undefined);},[]);
   const buttons=useRef<Array<HTMLButtonElement|null>>([]);
   const primary=record.assignments.find((item)=>item.kind==='primary'&&item.status!=='cancelled');
   const organization=primary?.organizationPath?.join(' / ')||'Не указано';
@@ -70,7 +76,7 @@ export function EmployeeProfileSections({record}:{record:EmployeeDetail}) {
       </dl></TabPanel>
     <TabPanel id="work" selected={active==='work'}><dl className="employee-profile-details">
         <Detail label="Подразделение">{organization}</Detail>
-        <Detail label="Должность на таджикском">{text(record.profile.work.positionNameTg)}</Detail>
+        <Detail label="Должность на таджикском">{text(primary?.positionId?positionLabels[primary.positionId]||record.profile.work.positionNameTg:record.profile.work.positionNameTg)}</Detail>
         <Detail label="Рабочий город">{text(record.profile.work.city)}</Detail>
         <Detail label="Офис / кабинет">{text(record.profile.work.office)}</Detail>
         <Detail label="Служебный телефон">{text(record.profile.work.phoneOffice)}</Detail>
@@ -95,7 +101,7 @@ export function EmployeeProfileSections({record}:{record:EmployeeDetail}) {
         <Detail label="Паспорт">{[record.employee.passportSeries,record.employee.passportNumber].filter(Boolean).join(' ')||'Не указан'}</Detail>
         <Detail label="СИН">{text(record.profile.restricted.sin,'Не указан')}</Detail>
         <Detail label="Воинская обязанность">{record.profile.restricted.militaryDuty===null?'Не указано':record.profile.restricted.militaryDuty?'Да':'Нет'}</Detail>
-        <Detail label="Водительское удостоверение">{text(record.profile.restricted.driverLicense)}</Detail>
+        <Detail label="Водительское удостоверение">{record.profile.restricted.driverLicense?licenseLabels[record.profile.restricted.driverLicense]??record.profile.restricted.driverLicense:'Не указано'}</Detail>
         <Detail label="Удостоверение выдано">{formatDate(record.profile.restricted.badgeIssueDate)}</Detail>
         <Detail label="Удостоверение действует до">{formatDate(record.profile.restricted.badgeValidUntil)}</Detail>
       </dl>:<NoAccess category="Данные ограниченного доступа" />}</TabPanel>

@@ -256,6 +256,22 @@ export class PeopleService {
     };
     try {
       await client.query('BEGIN');await this.lockEmployee(client,id);
+      const previousProfile=await client.query<{work_city:string|null;work_office:string|null;marital_status:string|null;driver_license_ciphertext:string|null}>(
+        'SELECT work_city,work_office,marital_status,driver_license_ciphertext FROM employee_profiles WHERE employee_id=$1 FOR UPDATE',[id]);
+      const previous=previousProfile.rows[0];
+      const selectedValue=async(category:'city'|'office'|'marital_status'|'driver_license_category',candidate:string|null|undefined,currentValue:string|null):Promise<string|null>=>{
+        const next=value(candidate);if(next===undefined||next===null)return next??null;
+        if(next===currentValue)return next;
+        const found=await client.query<{code:string;name_ru:string}>(`SELECT code,name_ru FROM hr_reference_entries
+          WHERE category=$1 AND is_active=true AND (code=$2 OR name_ru=$2) LIMIT 1`,[category,next]);
+        if(!found.rowCount)throw new BadRequestException(`Выберите действующее значение из справочника: ${category}`);
+        return category==='city'||category==='office'?found.rows[0]!.name_ru:found.rows[0]!.code;
+      };
+      const workCity=await selectedValue('city',input.profile.workCity,previous?.work_city??null);
+      const workOffice=await selectedValue('office',input.profile.workOffice,previous?.work_office??null);
+      const maritalStatus=input.profile.personal?await selectedValue('marital_status',input.profile.personal.maritalStatus,previous?.marital_status??null):null;
+      const currentLicense=previous?.driver_license_ciphertext?decryptPii(piiKey,id,'driver_license',previous.driver_license_ciphertext):null;
+      const driverLicense=input.profile.restricted?await selectedValue('driver_license_category',input.profile.restricted.driverLicense,currentLicense):null;
       const currentInn=decryptPii(piiKey,id,'inn',current.inn_ciphertext);
       const currentPassportSeries=decryptPii(piiKey,id,'passport_series',current.passport_series_ciphertext);
       const currentPassportNumber=decryptPii(piiKey,id,'passport_number',current.passport_number_ciphertext);
@@ -301,12 +317,12 @@ export class PeopleService {
           source_system='manual',source_payload_sha256=NULL,updated_at=now(),updated_by=EXCLUDED.updated_by`,[
         id,value(input.profile.lastNameTg),value(input.profile.firstNameTg),value(input.profile.middleNameTg),
         value(input.profile.positionNameTg),value(input.profile.phoneOffice),value(input.profile.phoneShort),
-        value(input.profile.workEmail),value(input.profile.workCity),value(input.profile.workOffice),input.profile.contractUntil,
+        value(input.profile.workEmail),workCity,workOffice,input.profile.contractUntil,
         ciphertext('birth_place',input.profile.personal?.birthPlace),ciphertext('phone_mobile',input.profile.personal?.phoneMobile),
         ciphertext('phone_mobile2',input.profile.personal?.phoneMobile2),ciphertext('telegram',input.profile.personal?.telegram),
-        ciphertext('address',input.profile.personal?.address),input.profile.personal?.maritalStatus,
+        ciphertext('address',input.profile.personal?.address),maritalStatus,
         ciphertext('children',input.profile.personal?.children),ciphertext('sin',input.profile.restricted?.sin),
-        input.profile.restricted?.militaryDuty,ciphertext('driver_license',input.profile.restricted?.driverLicense),
+        input.profile.restricted?.militaryDuty,ciphertext('driver_license',driverLicense),
         input.profile.restricted?.badgeIssueDate,input.profile.restricted?.badgeValidUntil,user.id,
         input.profile.personal!==undefined,input.profile.restricted!==undefined]);
       const changed=['employee.lastName','employee.firstName','employee.middleName','profile.work',

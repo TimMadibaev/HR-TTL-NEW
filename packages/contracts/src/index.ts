@@ -54,7 +54,7 @@ export const organizationChangeActionSchema=z.enum(['create','archive','restore'
 export const organizationChangeStatusSchema=z.enum(['pending_approval','approved','applied','rejected','conflicted']);
 export const organizationChangeRequestSchema=z.object({
   id:z.uuid(),nodeId:z.string().min(1),nodeName:z.string().min(1),action:organizationChangeActionSchema,
-    newName:z.string().min(1).nullable(),newParentId:z.string().min(1).nullable(),newKind:z.enum(['unit','position']).nullable(),
+    newName:z.string().min(1).nullable(),newNameTg:z.string().nullable().default(null),newParentId:z.string().min(1).nullable(),newKind:z.enum(['unit','position']).nullable(),
   status:organizationChangeStatusSchema,effectiveDate:z.iso.date(),basis:z.string().min(1),
   createdByName:z.string().min(1),createdAt:z.iso.datetime(),decidedByName:z.string().nullable(),
   decidedAt:z.iso.datetime().nullable(),rejectionReason:z.string().nullable(),conflictReason:z.string().nullable(),
@@ -63,7 +63,7 @@ export const organizationChangeRequestSchema=z.object({
 export const organizationChangeRequestsSchema=z.object({items:z.array(organizationChangeRequestSchema)});
 export const createOrganizationChangeRequestSchema=z.strictObject({
     nodeId:z.string().min(1),action:organizationChangeActionSchema,effectiveDate:z.iso.date(),
-  newName:z.string().trim().min(2).max(200).optional(),newParentId:z.string().min(1).optional(),
+  newName:z.string().trim().min(2).max(200).optional(),newNameTg:z.string().trim().max(240).optional(),newParentId:z.string().min(1).optional(),
     newKind:z.enum(['unit','position']).optional(),
   basis:z.string().trim().min(3).max(2000),
   idempotencyKey:z.string().trim().min(8).max(128).regex(/^[A-Za-z0-9._-]+$/),
@@ -153,7 +153,7 @@ export const updateEmployeeProfileRequestSchema=z.strictObject({
     personal:z.strictObject({
       birthPlace:z.string().trim().max(500).nullable(),phoneMobile:z.string().trim().max(100).nullable(),
       phoneMobile2:z.string().trim().max(100).nullable(),telegram:z.string().trim().max(100).nullable(),
-      address:z.string().trim().max(1000).nullable(),maritalStatus:z.enum(['single','married','divorced','widowed']).nullable(),
+      address:z.string().trim().max(1000).nullable(),maritalStatus:z.string().trim().max(120).nullable(),
       children:z.string().trim().max(1000).nullable(),
     }).optional(),
     restricted:z.strictObject({
@@ -641,7 +641,7 @@ export const hrReferenceCategorySchema=z.enum(['department','position','city','o
 export type HrReferenceCategory=z.infer<typeof hrReferenceCategorySchema>;
 export const hrReferenceEntrySchema=z.object({
   id:z.uuid(),category:hrReferenceCategorySchema,code:z.string(),nameRu:z.string(),nameTg:z.string().nullable(),nameEn:z.string().nullable(),
-  sourceNodeId:z.string().nullable(),sortOrder:z.number().int(),isActive:z.boolean(),usageCount:z.number().int().nonnegative(),createdAt:z.iso.datetime(),updatedAt:z.iso.datetime(),
+  sourceNodeId:z.string().nullable(),sortOrder:z.number().int(),isActive:z.boolean(),canRestore:z.boolean().default(false),usageCount:z.number().int().nonnegative(),createdAt:z.iso.datetime(),updatedAt:z.iso.datetime(),
 });
 export type HrReferenceEntry=z.infer<typeof hrReferenceEntrySchema>;
 export const hrReferenceCatalogSchema=z.object({category:hrReferenceCategorySchema,items:z.array(hrReferenceEntrySchema),total:z.number().int().nonnegative()});

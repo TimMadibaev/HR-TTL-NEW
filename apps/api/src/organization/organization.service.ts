@@ -10,7 +10,7 @@ import { approvedStructure } from './approved-structure';
 type FlatNode={id:string;name:string;kind:'unit'|'position';parentId:string|null};
 type VersionRow={id:string;node_id:string;parent_id:string|null;status:'active'|'reorganized'|'archived';
   effective_from:string;effective_to:string|null;version:number};
-type RequestRow={id:string;node_id:string;node_name:string;action:'create'|'archive'|'restore'|'rename'|'move';new_name:string|null;new_parent_id:string|null;new_kind:'unit'|'position'|null;
+type RequestRow={id:string;node_id:string;node_name:string;action:'create'|'archive'|'restore'|'rename'|'move';new_name:string|null;new_name_tg:string|null;new_parent_id:string|null;new_kind:'unit'|'position'|null;
   status:'pending_approval'|'approved'|'applied'|'rejected'|'conflicted';effective_date:string;basis:string;
   created_by_name:string;created_at:Date;decided_by_name:string|null;decided_at:Date|null;
   rejection_reason:string|null;conflict_reason:string|null;order_number:string|null;order_date:string|null};
@@ -34,14 +34,14 @@ function pathTo(id:string,nodes:OrganizationNode[]=approvedStructure.roots,path:
 
 function publicRequest(row:RequestRow):OrganizationChangeRequest{
   return organizationChangeRequestSchema.parse({id:row.id,nodeId:row.node_id,nodeName:row.node_name,action:row.action,
-  newName:row.new_name,newParentId:row.new_parent_id,newKind:row.new_kind,
+  newName:row.new_name,newNameTg:row.new_name_tg??null,newParentId:row.new_parent_id,newKind:row.new_kind,
     status:row.status,effectiveDate:row.effective_date,basis:row.basis,createdByName:row.created_by_name,
     createdAt:row.created_at.toISOString(),decidedByName:row.decided_by_name,
     decidedAt:row.decided_at?.toISOString()??null,rejectionReason:row.rejection_reason,
     conflictReason:row.conflict_reason,orderNumber:row.order_number,orderDate:row.order_date});
 }
 
-const requestSelect=`SELECT r.id,r.node_id,COALESCE(r.new_name,n.name) node_name,r.action,r.new_name,r.new_parent_id,r.new_kind,r.status,r.effective_date::text,r.basis,
+const requestSelect=`SELECT r.id,r.node_id,COALESCE(r.new_name,n.name) node_name,r.action,r.new_name,r.new_name_tg,r.new_parent_id,r.new_kind,r.status,r.effective_date::text,r.basis,
   creator.display_name created_by_name,r.created_at,decider.display_name decided_by_name,r.decided_at,
   r.rejection_reason,r.conflict_reason,r.order_number,r.order_date::text
   FROM organization_change_requests r JOIN organization_nodes n ON n.id=r.node_id
@@ -93,9 +93,10 @@ export class OrganizationService implements OnModuleInit{
       AND (effective_to IS NULL OR effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)
       ORDER BY node_id,effective_from DESC,version DESC`);
     const status=new Map(states.rows.map((row)=>[row.node_id,row.status]));
-    const nodeMap=new Map(nodeRows.rows.map((row)=>[row.id,{id:row.id,name:row.name,kind:row.kind,status:'active' as const,effectiveStatus:'active' as const,children:[] as OrganizationNode[]} ]));
+    const effectiveRows=nodeRows.rows.filter((row)=>status.has(row.id));
+    const nodeMap=new Map(effectiveRows.map((row)=>[row.id,{id:row.id,name:row.name,kind:row.kind,status:'active' as const,effectiveStatus:'active' as const,children:[] as OrganizationNode[]} ]));
     const roots:OrganizationNode[]=[];
-    for(const row of nodeRows.rows){const current=nodeMap.get(row.id)!;if(row.parent_id&&nodeMap.has(row.parent_id))nodeMap.get(row.parent_id)!.children.push(current);else roots.push(current);}
+    for(const row of effectiveRows){const current=nodeMap.get(row.id)!;if(row.parent_id&&nodeMap.has(row.parent_id))nodeMap.get(row.parent_id)!.children.push(current);else roots.push(current);}
     const decorate=(nodes:OrganizationNode[],inherited:OrganizationNode['status']='active'):OrganizationNode[]=>nodes.map((node)=>{
       const own=status.get(node.id)??'active';const effective=inherited==='active'?own:inherited;
       return {...node,status:own,effectiveStatus:effective,children:decorate(node.children,effective)};
@@ -164,13 +165,14 @@ export class OrganizationService implements OnModuleInit{
     const required=input.action==='archive'?'active':input.action==='restore'?'archived':'active';
     if(current.rows[0]!.status!==required)throw new ConflictException(input.action==='archive'
       ?'Архивировать можно только действующую ветку':'Восстановить можно только архивную ветку');
-    const normalized={nodeId:node.id,action:input.action,effectiveDate:input.effectiveDate,basis:input.basis.trim(),newName:input.newName?.trim()??null,newParentId:input.action==='create'?node.id:(input.newParentId??null),newKind:input.newKind??null};
+    const normalized={nodeId:node.id,action:input.action,effectiveDate:input.effectiveDate,basis:input.basis.trim(),newName:input.newName?.trim()??null,
+      newNameTg:input.action==='create'?input.newNameTg?.trim()||null:null,newParentId:input.action==='create'?node.id:(input.newParentId??null),newKind:input.newKind??null};
     const fingerprint=createHash('sha256').update(JSON.stringify(normalized)).digest('hex');const id=randomUUID();
     try{
       await this.db.pool.query(`INSERT INTO organization_change_requests
-        (id,node_id,action,expected_version,effective_date,basis,idempotency_key,request_fingerprint,created_by,new_name,new_parent_id,new_kind)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [id,node.id,input.action,current.rows[0]!.version,input.effectiveDate,normalized.basis,input.idempotencyKey,fingerprint,actor.id,normalized.newName,normalized.newParentId,normalized.newKind]);
+        (id,node_id,action,expected_version,effective_date,basis,idempotency_key,request_fingerprint,created_by,new_name,new_name_tg,new_parent_id,new_kind)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [id,node.id,input.action,current.rows[0]!.version,input.effectiveDate,normalized.basis,input.idempotencyKey,fingerprint,actor.id,normalized.newName,normalized.newNameTg,normalized.newParentId,normalized.newKind]);
       await this.db.pool.query(`INSERT INTO organization_audit_events(request_id,node_id,actor_id,event_type,reason)
         VALUES ($1,$2,$3,'request_created',$4)`,[id,node.id,actor.id,normalized.basis]);
     }catch(error){
@@ -210,7 +212,7 @@ export class OrganizationService implements OnModuleInit{
     try{
       await client.query('BEGIN');
       const request=await client.query<{node_id:string;action:'create'|'archive'|'restore'|'rename'|'move';expected_version:number;
-        status:string;effective_date:string;new_name:string|null;new_parent_id:string|null;new_kind:'unit'|'position'|null}>(`SELECT node_id,action,expected_version,status,effective_date::text,new_name,new_parent_id,new_kind
+        status:string;effective_date:string;new_name:string|null;new_name_tg:string|null;new_parent_id:string|null;new_kind:'unit'|'position'|null}>(`SELECT node_id,action,expected_version,status,effective_date::text,new_name,new_name_tg,new_parent_id,new_kind
         FROM organization_change_requests WHERE id=$1 FOR UPDATE`,[id]);
       if(!request.rowCount)throw new BadRequestException('Проект изменения структуры не найден');
       const row=request.rows[0]!;if(row.status!=='pending_approval')throw new ConflictException('Решение по проекту уже принято');
@@ -235,9 +237,14 @@ export class OrganizationService implements OnModuleInit{
             const newId=`${row.new_kind}-${randomUUID()}`;
             await client.query(`INSERT INTO organization_nodes(id,name,kind,parent_id,snapshot_version) VALUES ($1,$2,$3,$4,$5)`,[newId,row.new_name,row.new_kind,row.node_id,approvedStructure.snapshotVersion]);
             await client.query(`INSERT INTO organization_node_versions (id,node_id,parent_id,status,effective_from,version,created_by,source_request_id) VALUES ($1,$2,$3,'active',$4,1,$5,$6)`,[randomUUID(),newId,row.node_id,row.effective_date,actor.id,id]);
+            await client.query(`INSERT INTO hr_reference_entries (id,category,code,name_ru,name_tg,source_node_id,created_by,updated_by)
+              VALUES ($1,$2,$3,$4,$5,$3,$6,$6)`,[randomUUID(),row.new_kind==='unit'?'department':'position',newId,row.new_name,row.new_name_tg,actor.id]);
           }
           if(row.action==='archive')await this.assertBranchEmpty(client,row.node_id,row.effective_date);
-          if(row.action==='rename')await client.query('UPDATE organization_nodes SET name=$2,updated_at=now() WHERE id=$1',[row.node_id,row.new_name]);
+          if(row.action==='rename'){
+            await client.query('UPDATE organization_nodes SET name=$2,updated_at=now() WHERE id=$1',[row.node_id,row.new_name]);
+            await client.query('UPDATE hr_reference_entries SET name_ru=$2,updated_at=now() WHERE source_node_id=$1',[row.node_id,row.new_name]);
+          }
           if(row.action==='move')await client.query('UPDATE organization_nodes SET parent_id=$2,updated_at=now() WHERE id=$1',[row.node_id,row.new_parent_id]);
           if(row.action!=='create') await client.query(`UPDATE organization_node_versions SET effective_to=$2::date-1 WHERE id=$1`,[version.id,row.effective_date]);
           if(row.action!=='create') await client.query(`INSERT INTO organization_node_versions

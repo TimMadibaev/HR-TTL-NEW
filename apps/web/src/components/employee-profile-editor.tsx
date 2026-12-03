@@ -7,7 +7,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBriefcase,faCircleExclamation,faFloppyDisk,faPenToSquare,faXmark } from '@fortawesome/free-solid-svg-icons';
 import { findInitialPositionMapping,type AuthSession,type EmployeeDetail,type UpdateEmployeeProfileRequest } from '@ttl-hr/contracts';
 import { createAssignPrimaryDraft,createTransferPrimaryDraft,updateEmployeeProfile } from '@/lib/employees';
-import { driverLicenseCategories,organizationDepartments,workOffices,type OrganizationPositionOption } from '@/lib/hr-reference-data';
+import { organizationDepartments,type OrganizationPositionOption } from '@/lib/hr-reference-data';
 import { getHrReferenceCatalog } from '@/lib/hr-references';
 
 const value=(input:FormDataEntryValue|null):string|null=>{
@@ -29,18 +29,21 @@ export function EmployeeProfileEditor({record,session,onSaved,canCreateDraft,pos
   const [assignmentBasis,setAssignmentBasis]=useState('');
   const [referenceCities,setReferenceCities]=useState<string[]>([]);
   const [referenceOffices,setReferenceOffices]=useState<string[]>([]);
-  const [referenceMarital,setReferenceMarital]=useState<{code:string;name:string}[]>([]);
-  const [referenceLicenses,setReferenceLicenses]=useState<string[]>([]);
-  useEffect(()=>{void Promise.all([getHrReferenceCatalog('city'),getHrReferenceCatalog('office'),getHrReferenceCatalog('marital_status'),getHrReferenceCatalog('driver_license_category')]).then(([cities,offices,marital,licenses])=>{setReferenceCities(cities.items.map((item)=>item.nameRu));setReferenceOffices(offices.items.map((item)=>item.nameRu));setReferenceMarital(marital.items.map((item)=>({code:item.code,name:item.nameRu})));setReferenceLicenses(licenses.items.map((item)=>item.code));}).catch(()=>undefined);},[]);
+  const [referenceMarital,setReferenceMarital]=useState<{code:string;name:string;isActive:boolean}[]>([]);
+  const [referenceLicenses,setReferenceLicenses]=useState<{code:string;name:string;isActive:boolean}[]>([]);
+  const [referenceError,setReferenceError]=useState<string|null>(null);
+  useEffect(()=>{void Promise.all([getHrReferenceCatalog('city'),getHrReferenceCatalog('office'),getHrReferenceCatalog('marital_status',true),getHrReferenceCatalog('driver_license_category',true)]).then(([cities,offices,marital,licenses])=>{setReferenceCities(cities.items.map((item)=>item.nameRu));setReferenceOffices(offices.items.map((item)=>item.nameRu));setReferenceMarital(marital.items.map((item)=>({code:item.code,name:item.nameRu,isActive:item.isActive})));setReferenceLicenses(licenses.items.map((item)=>({code:item.code,name:item.nameRu,isActive:item.isActive})));setReferenceError(null);}).catch(()=>setReferenceError('Не удалось загрузить справочники HR. Обновите страницу перед сохранением карточки.'));},[]);
   const departments=organizationDepartments(positions);
   const legacySuggestion=findInitialPositionMapping(record.legacyIncomplete?.departmentName,
     record.legacyIncomplete?.positionName);
   const suggestedPosition=legacySuggestion
     ?positions.find((item)=>item.id===legacySuggestion.targetPositionId):undefined;
   const cityOptions=record.profile.work.city&&!referenceCities.includes(record.profile.work.city)?[record.profile.work.city,...referenceCities]:referenceCities;
-  const officeOptions=(record.profile.work.office&&!referenceOffices.includes(record.profile.work.office)?[record.profile.work.office,...referenceOffices]:referenceOffices.length?referenceOffices:[...workOffices]);
-  const licenseOptions=(record.profile.restricted.driverLicense&&!referenceLicenses.includes(record.profile.restricted.driverLicense)?[record.profile.restricted.driverLicense,...referenceLicenses]:referenceLicenses.length?referenceLicenses:[...driverLicenseCategories]);
-  const maritalOptions=referenceMarital.length?referenceMarital:[{code:'single',name:'Не состоит в браке'},{code:'married',name:'Состоит в браке'},{code:'divorced',name:'Разведён(а)'},{code:'widowed',name:'Вдовец / вдова'}];
+  const officeOptions=record.profile.work.office&&!referenceOffices.includes(record.profile.work.office)?[record.profile.work.office,...referenceOffices]:referenceOffices;
+  const licenseOptions=referenceLicenses.filter((item)=>item.isActive||item.code===record.profile.restricted.driverLicense);
+  if(record.profile.restricted.driverLicense&&!licenseOptions.some((item)=>item.code===record.profile.restricted.driverLicense))licenseOptions.unshift({code:record.profile.restricted.driverLicense,name:record.profile.restricted.driverLicense,isActive:false});
+  const maritalOptions=referenceMarital.filter((item)=>item.isActive||item.code===record.profile.personal.maritalStatus);
+  if(record.profile.personal.maritalStatus&&!maritalOptions.some((item)=>item.code===record.profile.personal.maritalStatus))maritalOptions.unshift({code:record.profile.personal.maritalStatus,name:record.profile.personal.maritalStatus,isActive:false});
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();if(busy)return;const data=new FormData(event.currentTarget);setBusy(true);setError(null);
     const request:UpdateEmployeeProfileRequest={reason:String(data.get('reason')??'').trim(),employee:{
@@ -51,14 +54,14 @@ export function EmployeeProfileEditor({record,session,onSaved,canCreateDraft,pos
         passportNumber:value(data.get('passportNumber'))}:{}),
     },profile:{
       lastNameTg:value(data.get('lastNameTg')),firstNameTg:value(data.get('firstNameTg')),
-      middleNameTg:value(data.get('middleNameTg')),positionNameTg:value(data.get('positionNameTg')),
+      middleNameTg:value(data.get('middleNameTg')),positionNameTg:record.profile.work.positionNameTg,
       phoneOffice:value(data.get('phoneOffice')),phoneShort:value(data.get('phoneShort')),
       workEmail:value(data.get('workEmail')),workCity:value(data.get('workCity')),
       workOffice:value(data.get('workOffice')),contractUntil:value(data.get('contractUntil')),
       ...(record.visibility.personal?{personal:{birthPlace:value(data.get('birthPlace')),
         phoneMobile:value(data.get('phoneMobile')),phoneMobile2:value(data.get('phoneMobile2')),
         telegram:value(data.get('telegram')),address:value(data.get('address')),
-        maritalStatus:value(data.get('maritalStatus')) as 'single'|'married'|'divorced'|'widowed'|null,
+        maritalStatus:value(data.get('maritalStatus')),
         children:value(data.get('children'))}}:{}),
       ...(record.visibility.sensitive?{restricted:{sin:value(data.get('sin')),
         militaryDuty:data.get('militaryDuty')===''?null:data.get('militaryDuty')==='true',
@@ -105,6 +108,7 @@ export function EmployeeProfileEditor({record,session,onSaved,canCreateDraft,pos
         </Dialog.Description></div><Dialog.Close asChild><button className="icon-button" type="button" disabled={busy}
           aria-label="Закрыть"><FontAwesomeIcon icon={faXmark} aria-hidden="true"/></button></Dialog.Close></div>
       {error&&<div className="form-error employee-editor-global-error" role="alert"><FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true"/> {error}</div>}
+      {referenceError&&<div className="form-error employee-editor-global-error" role="alert">{referenceError}</div>}
       {canCreateDraft&&<form className="employee-editor-form employee-assignment-editor" onSubmit={(event)=>void submitAssignment(event)}>
         <fieldset><legend><FontAwesomeIcon icon={faBriefcase} aria-hidden="true"/> Должность и подразделение</legend>
           {hasPlannedPrimary&&!primary?<p className="field-hint">Основная должность уже указана в открытом кадровом проекте. Сначала завершите его согласование.</p>
@@ -142,12 +146,11 @@ export function EmployeeProfileEditor({record,session,onSaved,canCreateDraft,pos
           <label>Фамилия на таджикском<input name="lastNameTg" maxLength={120} defaultValue={record.profile.nameTg.lastName??''}/></label>
           <label>Имя на таджикском<input name="firstNameTg" maxLength={120} defaultValue={record.profile.nameTg.firstName??''}/></label>
           <label>Отчество на таджикском<input name="middleNameTg" maxLength={120} defaultValue={record.profile.nameTg.middleName??''}/></label>
-          <label>Должность на таджикском<input name="positionNameTg" maxLength={200} defaultValue={record.profile.work.positionNameTg??''}/></label>
           <label>Служебный телефон<input name="phoneOffice" maxLength={100} defaultValue={record.profile.work.phoneOffice??''}/></label>
           <label>Внутренний номер<input name="phoneShort" maxLength={50} defaultValue={record.profile.work.phoneShort??''}/></label>
           <label>Рабочая почта<input name="workEmail" type="email" maxLength={254} defaultValue={record.profile.work.email??''}/></label>
-          <label>Рабочий город<select name="workCity" defaultValue={record.profile.work.city??''}><option value="">Не указан</option>{cityOptions.map((city)=><option key={city} value={city}>{city}</option>)}</select></label>
-          <label>Офис<select name="workOffice" defaultValue={record.profile.work.office??''}><option value="">Не указан</option>{officeOptions.map((office)=><option key={office} value={office}>{office}</option>)}</select></label>
+          <label>Рабочий город<select key={referenceCities.join('|')} name="workCity" defaultValue={record.profile.work.city??''}><option value="">Не указан</option>{cityOptions.map((city)=><option key={city} value={city}>{city}</option>)}</select></label>
+          <label>Офис<select key={referenceOffices.join('|')} name="workOffice" defaultValue={record.profile.work.office??''}><option value="">Не указан</option>{officeOptions.map((office)=><option key={office} value={office}>{office}</option>)}</select></label>
           <label>Договор действует до<input name="contractUntil" type="date" defaultValue={record.profile.work.contractUntil??''}/></label>
         </div></fieldset>
         {record.visibility.personal&&<fieldset><legend>Личные сведения</legend><div className="employee-editor-grid">
@@ -156,7 +159,7 @@ export function EmployeeProfileEditor({record,session,onSaved,canCreateDraft,pos
           <label>Дополнительный телефон<input name="phoneMobile2" maxLength={100} defaultValue={record.profile.personal.phoneMobile2??''}/></label>
           <label>Telegram<input name="telegram" maxLength={100} defaultValue={record.profile.personal.telegram??''}/></label>
           <label className="employee-editor-wide">Адрес<textarea name="address" maxLength={1000} rows={2} defaultValue={record.profile.personal.address??''}/></label>
-          <label>Семейное положение<select name="maritalStatus" defaultValue={record.profile.personal.maritalStatus??''}><option value="">Не указано</option>{maritalOptions.map((option)=><option key={option.code} value={option.code}>{option.name}</option>)}</select></label>
+          <label>Семейное положение<select key={maritalOptions.map((item)=>item.code).join('|')} name="maritalStatus" defaultValue={record.profile.personal.maritalStatus??''}><option value="">Не указано</option>{maritalOptions.map((option)=><option key={option.code} value={option.code}>{option.name}</option>)}</select></label>
           <label>Дети<input name="children" maxLength={1000} defaultValue={record.profile.personal.children??''}/></label>
         </div></fieldset>}
         {record.visibility.sensitive&&<fieldset><legend>Ограниченный доступ</legend><div className="employee-editor-grid">
@@ -165,12 +168,12 @@ export function EmployeeProfileEditor({record,session,onSaved,canCreateDraft,pos
           <label>Номер паспорта<input name="passportNumber" maxLength={32} defaultValue={record.employee.passportNumber??''}/></label>
           <label>СИН<input name="sin" maxLength={100} defaultValue={record.profile.restricted.sin??''}/></label>
           <label>Воинская обязанность<select name="militaryDuty" defaultValue={record.profile.restricted.militaryDuty===null?'':String(record.profile.restricted.militaryDuty)}><option value="">Не указано</option><option value="true">Да</option><option value="false">Нет</option></select></label>
-          <label>Категория водительских прав<select name="driverLicense" defaultValue={record.profile.restricted.driverLicense??''}><option value="">Нет / не указано</option>{licenseOptions.map((category)=><option key={category} value={category}>{category}</option>)}</select></label>
+          <label>Категория водительских прав<select key={licenseOptions.map((item)=>item.code).join('|')} name="driverLicense" defaultValue={record.profile.restricted.driverLicense??''}><option value="">Нет / не указано</option>{licenseOptions.map((item)=><option key={item.code} value={item.code}>{item.name}</option>)}</select></label>
           <label>Удостоверение выдано<input name="badgeIssueDate" type="date" defaultValue={record.profile.restricted.badgeIssueDate??''}/></label>
           <label>Удостоверение действует до<input name="badgeValidUntil" type="date" defaultValue={record.profile.restricted.badgeValidUntil??''}/></label>
         </div></fieldset>}
         <label className="employee-editor-reason">Основание изменения<textarea name="reason" required minLength={3} maxLength={500} rows={3}/><small>Например: заявление сотрудника, сверка документов или исправление ошибки.</small></label>
-        <div className="employee-editor-actions"><Dialog.Close asChild><button className="secondary-button" type="button" disabled={busy}>Отмена</button></Dialog.Close><button className="primary-button" type="submit" disabled={busy}><FontAwesomeIcon icon={faFloppyDisk} aria-hidden="true"/> {busy?'Сохраняем…':'Сохранить изменения'}</button></div>
+        <div className="employee-editor-actions"><Dialog.Close asChild><button className="secondary-button" type="button" disabled={busy}>Отмена</button></Dialog.Close><button className="primary-button" type="submit" disabled={busy||Boolean(referenceError)}><FontAwesomeIcon icon={faFloppyDisk} aria-hidden="true"/> {busy?'Сохраняем…':'Сохранить изменения'}</button></div>
       </form>
     </Dialog.Content></ReducedMotionConfig></Dialog.Portal>
   </Dialog.Root>;

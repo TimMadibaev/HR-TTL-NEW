@@ -10,15 +10,16 @@ import { ServiceUnavailableException } from '@nestjs/common';
 const categories: HrReferenceCategory[] = ['department','position','city','office','marital_status','driver_license_category'];
 const alphabetical = new Intl.Collator('ru', { sensitivity: 'base', numeric: true });
 const isStructureCategory = (category: HrReferenceCategory) => category === 'department' || category === 'position';
-type EntryRow = { id:string; category:HrReferenceCategory; code:string; name_ru:string; name_tg:string|null; name_en:string|null; source_node_id:string|null; sort_order:number; is_active:boolean; created_at:Date; updated_at:Date; usage_count:string };
+type EntryRow = { id:string; category:HrReferenceCategory; code:string; name_ru:string; name_tg:string|null; name_en:string|null; source_node_id:string|null; sort_order:number; is_active:boolean; own_status?:string; created_at:Date; updated_at:Date; usage_count:string };
 const entrySelect = `SELECT e.id,e.category,e.code,e.name_ru,e.name_tg,e.name_en,e.source_node_id,e.sort_order,e.is_active,e.created_at,e.updated_at,
   CASE WHEN e.category='position' THEN (SELECT count(*)::text FROM staffing_slots s WHERE s.position_id=e.source_node_id)
        WHEN e.category='department' THEN (SELECT count(*)::text FROM organization_nodes n WHERE n.parent_id=e.source_node_id AND n.kind='position')
-       WHEN e.category='city' THEN (SELECT count(*)::text FROM employee_profiles p WHERE p.work_city=e.code)
-       WHEN e.category='office' THEN (SELECT count(*)::text FROM employee_profiles p WHERE p.work_office=e.code)
+       WHEN e.category='city' THEN (SELECT count(*)::text FROM employee_profiles p WHERE p.work_city IN (e.code,e.name_ru))
+       WHEN e.category='office' THEN (SELECT count(*)::text FROM employee_profiles p WHERE p.work_office IN (e.code,e.name_ru))
+       WHEN e.category='marital_status' THEN (SELECT count(*)::text FROM employee_profiles p WHERE p.marital_status=e.code)
        ELSE '0' END AS usage_count FROM hr_reference_entries e`;
 
-function publicEntry(row: EntryRow): HrReferenceEntry { return hrReferenceEntrySchema.parse({ id:row.id, category:row.category, code:row.code, nameRu:row.name_ru, nameTg:row.name_tg, nameEn:row.name_en, sourceNodeId:row.source_node_id, sortOrder:row.sort_order, isActive:row.is_active, usageCount:Number(row.usage_count ?? 0), createdAt:row.created_at.toISOString(), updatedAt:row.updated_at.toISOString() }); }
+function publicEntry(row: EntryRow): HrReferenceEntry { return hrReferenceEntrySchema.parse({ id:row.id, category:row.category, code:row.code, nameRu:row.name_ru, nameTg:row.name_tg, nameEn:row.name_en, sourceNodeId:row.source_node_id, sortOrder:row.sort_order, isActive:row.is_active, canRestore:isStructureCategory(row.category)?row.own_status==='archived':!row.is_active, usageCount:Number(row.usage_count ?? 0), createdAt:row.created_at.toISOString(), updatedAt:row.updated_at.toISOString() }); }
 
 @Injectable()
 export class HrReferencesService {
@@ -53,23 +54,42 @@ export class HrReferencesService {
       FROM organization_nodes n ON CONFLICT DO NOTHING`);
   }
 
-  async catalog(category: HrReferenceCategory): Promise<{ category:HrReferenceCategory; items:HrReferenceEntry[]; total:number }> {
+  async catalog(category: HrReferenceCategory,includeArchived=false): Promise<{ category:HrReferenceCategory; items:HrReferenceEntry[]; total:number }> {
     if (!categories.includes(category)) throw new BadRequestException('Неизвестный раздел справочника');
     if (isStructureCategory(category)) await this.syncOrganizationNodes();
     const result = isStructureCategory(category)
       ? await this.db.pool.query<EntryRow>(`SELECT e.id,e.category,e.code,n.name AS name_ru,e.name_tg,e.name_en,
-          e.source_node_id,e.sort_order,coalesce(v.status,'active')='active' AS is_active,e.created_at,e.updated_at,
+          e.source_node_id,e.sort_order,v.status='active' AS is_active,v.status AS own_status,e.created_at,e.updated_at,
           CASE WHEN e.category='department' THEN
             (SELECT count(*)::text FROM organization_nodes child WHERE child.parent_id=n.id AND child.kind='position')
           ELSE (SELECT count(*)::text FROM staffing_slots slot WHERE slot.position_id=n.id) END AS usage_count
           FROM organization_nodes n JOIN hr_reference_entries e ON e.source_node_id=n.id AND e.category=$1
-          LEFT JOIN LATERAL (SELECT status FROM organization_node_versions
+          JOIN LATERAL (SELECT status FROM organization_node_versions
             WHERE node_id=n.id AND effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
               AND (effective_to IS NULL OR effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)
             ORDER BY effective_from DESC,version DESC LIMIT 1) v ON true
           WHERE n.kind=$2`, [category, category === 'department' ? 'unit' : 'position'])
-      : await this.db.pool.query<EntryRow>(`${entrySelect} WHERE e.category=$1 AND e.is_active=true`, [category]);
-    const items=result.rows.map(publicEntry).sort((a,b)=>alphabetical.compare(a.nameRu,b.nameRu)||a.id.localeCompare(b.id));
+      : await this.db.pool.query<EntryRow>(`${entrySelect} WHERE e.category=$1 AND ($2::boolean OR e.is_active=true)`, [category,includeArchived]);
+    let activeByNode:Map<string,{parentId:string|null;status:string}>|null=null;
+    if(isStructureCategory(category)){
+      const hierarchy=await this.db.pool.query<{id:string;parent_id:string|null;status:string}>(`SELECT n.id,n.parent_id,v.status
+        FROM organization_nodes n JOIN LATERAL (SELECT status FROM organization_node_versions
+          WHERE node_id=n.id AND effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
+            AND (effective_to IS NULL OR effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)
+          ORDER BY effective_from DESC,version DESC LIMIT 1) v ON true`);
+      activeByNode=new Map(hierarchy.rows.map((row)=>[row.id,{parentId:row.parent_id,status:row.status}]));
+    }
+    const nodeActive=(id:string|null):boolean=>{
+      if(!id||!activeByNode)return true;
+      const seen=new Set<string>();let current:string|null=id;
+      while(current){if(seen.has(current))return false;seen.add(current);
+        const state=activeByNode.get(current);if(!state||state.status!=='active')return false;current=state.parentId;
+      }
+      return true;
+    };
+    const items=result.rows.map((row)=>publicEntry({...row,is_active:row.is_active&&nodeActive(row.source_node_id)}))
+      .filter((item)=>includeArchived||item.isActive)
+      .sort((a,b)=>alphabetical.compare(a.nameRu,b.nameRu)||a.id.localeCompare(b.id));
     return hrReferenceCatalogSchema.parse({ category, items, total:items.length });
   }
 
@@ -88,9 +108,11 @@ export class HrReferencesService {
     const client=await this.db.pool.connect();
     try { await client.query('BEGIN');
       let row:EntryRow;
-      if (previous) { await client.query(`UPDATE hr_reference_entries SET name_ru=$1,name_tg=$2,name_en=$3,sort_order=$4,is_active=true,updated_at=now(),updated_by=$5 WHERE id=$6`,[nameRu,input.nameTg||null,input.nameEn||null,input.sortOrder??0,actorId,previous.id]); row={...previous,name_ru:nameRu,name_tg:input.nameTg||null,name_en:input.nameEn||null,sort_order:input.sortOrder??0,is_active:true,updated_at:new Date(),usage_count:previous.usage_count}; }
+      if (previous) { await client.query(`UPDATE hr_reference_entries SET name_ru=$1,name_tg=$2,name_en=$3,sort_order=$4,is_active=true,updated_at=now(),updated_by=$5 WHERE id=$6`,[nameRu,input.nameTg||null,input.nameEn||null,input.sortOrder??0,actorId,previous.id]);
+        if(input.category==='city'||input.category==='office')await client.query(`UPDATE employee_profiles SET ${input.category==='city'?'work_city':'work_office'}=$3 WHERE ${input.category==='city'?'work_city':'work_office'} IN ($1,$2)`,[previous.name_ru,previous.code,nameRu]);
+        row={...previous,name_ru:nameRu,name_tg:input.nameTg||null,name_en:input.nameEn||null,sort_order:input.sortOrder??0,is_active:true,updated_at:new Date(),usage_count:previous.usage_count}; }
       else { const inserted=await client.query<EntryRow>(`INSERT INTO hr_reference_entries(id,category,code,name_ru,name_tg,name_en,sort_order,created_by,updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8) RETURNING *, '0'::text AS usage_count`,[randomUUID(),input.category,code,nameRu,input.nameTg||null,input.nameEn||null,input.sortOrder??0,actorId]); row=inserted.rows[0]!; }
-      await client.query(`INSERT INTO hr_reference_audit_events(entry_id,actor_id,event_type,before_data,after_data) VALUES ($1,$2,$3,$4,$5)`,[row.id,actorId,previous?'updated':'created',previous?JSON.stringify(previous):null,JSON.stringify(row)]);
+      await client.query(`INSERT INTO hr_reference_audit_events(entry_id,actor_id,event_type,before_data,after_data) VALUES ($1,$2,$3,$4,$5)`,[row.id,actorId,previous?(previous.is_active?'updated':'restored'):'created',previous?JSON.stringify(previous):null,JSON.stringify(row)]);
       await client.query('COMMIT');
       const fresh=await this.db.pool.query<EntryRow>(`${entrySelect} WHERE e.id=$1`,[row.id]); return publicEntry(fresh.rows[0]!);
     } catch(error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }

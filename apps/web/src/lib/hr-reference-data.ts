@@ -1,12 +1,5 @@
 import type { OrganizationNode } from '@ttl-hr/contracts';
 
-export const workOffices=[
-  'Головной офис','Офис продаж г.Душанбе №1','Офис продаж г.Душанбе №2',
-  'Офис Радио Наво','Технический центр','ЦО',
-] as const;
-
-export const driverLicenseCategories=['A','A1','B','B1','BE','C','C1','C1E','CE','D','D1','D1E','DE'] as const;
-
 export type OrganizationPositionOption={id:string;name:string;departmentId:string;departmentName:string};
 
 export function organizationPositionOptions(nodes:OrganizationNode[]):OrganizationPositionOption[] {
