@@ -24,7 +24,7 @@ export function LoginForm() {
         password: String(data.get('password') ?? ''),
         totpCode: String(data.get('totpCode') ?? '').trim(),
       });
-      router.replace('/structure');
+      router.replace('/dashboard');
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Не удалось войти. Повторите попытку.');
       setPending(false);
