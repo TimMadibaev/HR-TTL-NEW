@@ -64,3 +64,27 @@ test('new position request retains its Tajik title for director approval',async(
     newNameTg:'Мудири кадрҳо',effectiveDate:'2026-12-03',basis:'Приказ №3',idempotencyKey:'create-hr-head'},actor);
   assert.equal(result.newNameTg,'Мудири кадрҳо');assert.equal(retained,true);
 });
+
+test('approved position transfer updates its department and title in one decision',async()=>{
+  const actor:AuthUser={id:'00000000-0000-4000-8000-000000000001',email:'director@example.invalid',displayName:'Director',role:'general_director'};
+  let moved=false;let renamed=false;let versionParent='';
+  const request={id:'00000000-0000-4000-8000-000000000004',node_id:'position-electrician',node_name:'Главный электрик',
+    action:'move',new_name:'Главный электрик',new_name_tg:null,new_parent_id:'unit-technical',new_kind:null,
+    status:'applied',effective_date:'2026-12-04',basis:'Приказ №4',created_by_name:'HR',created_at:new Date('2026-12-04T00:00:00Z'),
+    decided_by_name:'Director',decided_at:new Date('2026-12-04T01:00:00Z'),rejection_reason:null,conflict_reason:null,order_number:null,order_date:null};
+  const query=async(sql:string,params:unknown[]=[])=>{
+    if(sql==='BEGIN'||sql==='COMMIT'||sql==='ROLLBACK')return {rows:[],rowCount:0};
+    if(sql.includes('::date::text today'))return {rows:[{today:'2026-12-04'}],rowCount:1};
+    if(sql.includes('FROM organization_change_requests')&&sql.includes('FOR UPDATE'))return {rows:[{...request,status:'pending_approval',expected_version:1}],rowCount:1};
+    if(sql.includes('FROM organization_node_versions'))return {rows:[{id:'v1',node_id:request.node_id,parent_id:'unit-old',status:'active',effective_from:'2026-01-01',effective_to:null,version:1}],rowCount:1};
+    if(sql.includes('UPDATE organization_nodes SET name=')){renamed=true;assert.equal(params[1],'Главный электрик');return {rows:[],rowCount:1};}
+    if(sql.includes('UPDATE organization_nodes SET parent_id=')){moved=true;assert.equal(params[1],'unit-technical');return {rows:[],rowCount:1};}
+    if(sql.includes('INSERT INTO organization_node_versions')){versionParent=String(params[2]);return {rows:[],rowCount:1};}
+    if(sql.includes('FROM organization_change_requests'))return {rows:[request],rowCount:1};
+    if(sql.includes('UPDATE hr_reference_entries')||sql.includes('UPDATE organization_node_versions')||sql.includes('UPDATE organization_change_requests')||sql.includes('INSERT INTO organization_audit_events'))return {rows:[],rowCount:1};
+    throw new Error(`Unexpected query: ${sql}`);
+  };
+  const db={pool:{connect:async()=>({query,release:()=>{}}),query}} as unknown as DatabaseService;
+  const result=await new OrganizationService(db).decide(request.id,{decision:'approve'},actor);
+  assert.equal(result.status,'applied');assert.equal(moved,true);assert.equal(renamed,true);assert.equal(versionParent,'unit-technical');
+});

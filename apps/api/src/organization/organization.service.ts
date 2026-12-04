@@ -42,7 +42,7 @@ function publicRequest(row:RequestRow):OrganizationChangeRequest{
     conflictReason:row.conflict_reason,orderNumber:row.order_number,orderDate:row.order_date});
 }
 
-const requestSelect=`SELECT r.id,r.node_id,COALESCE(r.new_name,n.name) node_name,r.action,r.new_name,r.new_name_tg,r.new_parent_id,r.new_kind,r.status,r.effective_date::text,r.basis,
+const requestSelect=`SELECT r.id,r.node_id,CASE WHEN r.action='move' THEN n.name ELSE COALESCE(r.new_name,n.name) END node_name,r.action,r.new_name,r.new_name_tg,r.new_parent_id,r.new_kind,r.status,r.effective_date::text,r.basis,
   creator.display_name created_by_name,r.created_at,decider.display_name decided_by_name,r.decided_at,
   r.rejection_reason,r.conflict_reason,r.order_number,r.order_date::text
   FROM organization_change_requests r JOIN organization_nodes n ON n.id=r.node_id
@@ -243,7 +243,7 @@ export class OrganizationService implements OnModuleInit{
               VALUES ($1,$2,$3,$4,$5,$3,$6,$6)`,[randomUUID(),row.new_kind==='unit'?'department':'position',newId,row.new_name,row.new_name_tg,actor.id]);
           }
           if(row.action==='archive')await this.assertBranchEmpty(client,row.node_id,row.effective_date);
-          if(row.action==='rename'){
+          if(row.action==='rename'||(row.action==='move'&&row.new_name)){
             await client.query('UPDATE organization_nodes SET name=$2,updated_at=now() WHERE id=$1',[row.node_id,row.new_name]);
             await client.query('UPDATE hr_reference_entries SET name_ru=$2,updated_at=now() WHERE source_node_id=$1',[row.node_id,row.new_name]);
           }
@@ -251,7 +251,7 @@ export class OrganizationService implements OnModuleInit{
           if(row.action!=='create') await client.query(`UPDATE organization_node_versions SET effective_to=$2::date-1 WHERE id=$1`,[version.id,row.effective_date]);
           if(row.action!=='create') await client.query(`INSERT INTO organization_node_versions
             (id,node_id,parent_id,status,effective_from,version,created_by,source_request_id)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,[randomUUID(),row.node_id,version.parent_id,
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,[randomUUID(),row.node_id,row.action==='move'?row.new_parent_id:version.parent_id,
             row.action==='archive'?'archived':'active',row.effective_date,version.version+1,actor.id,id]);
           const today=await this.today(client);const status=row.effective_date<=today?'applied':'approved';
           await client.query(`UPDATE organization_change_requests SET status=$2,decided_by=$3,decided_at=now(),

@@ -5,9 +5,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowRight, faBuilding, faClipboardCheck, faRotateRight } from '@fortawesome/free-solid-svg-icons';
-import { ApiError, getOrganizationChangeRequests } from '@/lib/api';
+import { ApiError, getOrganizationChangeRequests, getOrganizationTree } from '@/lib/api';
 import { draftStatusLabels, getPersonnelDrafts, type PersonnelDraft } from '@/lib/workflow';
-import type { AuthSession, OrganizationChangeRequest } from '@ttl-hr/contracts';
+import type { AuthSession, OrganizationChangeRequest, OrganizationNode } from '@ttl-hr/contracts';
 import { EmployeeShell } from './employee-shell';
 import { OrganizationDecisionForm } from './organization-change-panel';
 import { ReauthBox } from './reauth-box';
@@ -18,6 +18,9 @@ const changeLabels:Record<PersonnelDraft['changeType'],string>={
   hire:'Приём',assign_primary:'Назначение',end_secondary:'Завершение совмещения',transfer_primary:'Перевод',terminate_employee:'Увольнение',
   contract_create:'Трудовой договор',
 };
+function nodeNames(nodes:OrganizationNode[]):Record<string,string>{
+  return Object.fromEntries(nodes.flatMap((node)=>[[node.id,node.name],...Object.entries(nodeNames(node.children))]));
+}
 
 function Queue({ session }: { session: AuthSession }) {
   const router = useRouter();
@@ -25,6 +28,7 @@ function Queue({ session }: { session: AuthSession }) {
   const canSubmit = ['platform_admin', 'hr_specialist', 'hr_admin'].includes(session.user.role);
   const [items, setItems] = useState<PersonnelDraft[] | null>(null);
   const [organizationItems, setOrganizationItems] = useState<OrganizationChangeRequest[] | null>(null);
+  const [organizationNames, setOrganizationNames] = useState<Record<string,string>>({});
   const [organizationVerifiedUntil, setOrganizationVerifiedUntil] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>(isDirector ? 'pending_approval' : 'all');
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +46,7 @@ function Queue({ session }: { session: AuthSession }) {
         if (cause instanceof ApiError && cause.status === 401) { router.replace('/login'); return; }
         setError(cause instanceof Error ? cause.message : 'Не удалось загрузить изменения структуры.');
       });
+      getOrganizationTree().then((value)=>{if(active)setOrganizationNames(nodeNames(value.roots));}).catch(()=>{});
     }
     return () => { active = false; };
   }, [retry, router, session.user.role]);
@@ -62,7 +67,7 @@ function Queue({ session }: { session: AuthSession }) {
       <div className="panel-heading"><div><span className="panel-overline"><FontAwesomeIcon icon={faBuilding} aria-hidden="true" /> СТРУКТУРА КОМПАНИИ</span><h2 id="organization-approvals-heading">Изменения структуры</h2></div></div>
       <p className="detail-muted">Новые должности и подразделения вступят в силу только после вашего решения и приказа.</p>
       <ul className="approval-list">{organizationPending.map((item) => <li key={item.id} className="approval-organization-item">
-        <div className="approval-row approval-row-static"><span className="approval-row-main"><strong>{item.action === 'create' ? 'Добавление' : item.action === 'rename' ? 'Переименование' : item.action === 'move' ? 'Перемещение' : item.action === 'archive' ? 'Удаление из структуры' : 'Восстановление'} · {item.nodeName}</strong><small>Дата вступления {item.effectiveDate.split('-').reverse().join('.')} · создан {date(item.createdAt)} · {item.basis}</small></span><span className="approval-status approval-status-pending_approval">Ожидает решения</span></div>
+        <div className="approval-row approval-row-static"><span className="approval-row-main"><strong>{item.action === 'create' ? 'Добавление' : item.action === 'rename' ? 'Переименование' : item.action === 'move' ? 'Перемещение' : item.action === 'archive' ? 'Удаление из структуры' : 'Восстановление'} · {item.nodeName}</strong>{item.action==='move'&&item.newParentId&&<small>Новое подразделение: {organizationNames[item.newParentId]??'Загружается…'}{item.newName?' · новое название: '+item.newName:''}</small>}<small>Дата вступления {item.effectiveDate.split('-').reverse().join('.')} · создан {date(item.createdAt)} · {item.basis}</small></span><span className="approval-status approval-status-pending_approval">Ожидает решения</span></div>
         {organizationVerifiedUntil && new Date(organizationVerifiedUntil) > new Date() ? <OrganizationDecisionForm request={item} session={session} onChanged={async () => { setOrganizationItems(await getOrganizationChangeRequests()); }} /> : null}
       </li>)}</ul>
       {(!organizationVerifiedUntil || new Date(organizationVerifiedUntil) <= new Date()) && <ReauthBox csrfToken={session.csrfToken} onVerified={setOrganizationVerifiedUntil} />}
