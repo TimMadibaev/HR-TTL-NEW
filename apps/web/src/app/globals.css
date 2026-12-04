@@ -816,13 +816,14 @@ button:disabled { cursor: not-allowed; }
 @media (max-width: 700px) { .user-management-security,.user-management-heading,.user-management-setup { display: grid; } .user-management-summary { grid-template-columns: 1fr; } .user-management-grid { grid-template-columns: 1fr; } .user-management-table-wrap { margin-inline: -18px; } .user-management-table th,.user-management-table td { padding-inline: 14px; } }
 
 .dictionary-heading { margin-bottom: 20px; }
-.dictionary-policy { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 18px 22px; margin-bottom: 16px; }
-.dictionary-policy h2 { margin: 0 0 4px; font-size: 1.05rem; }
-.dictionary-policy p { margin: 0; max-width: 74ch; }
-.dictionary-policy-control { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; font-weight: 700; cursor: pointer; }
-.dictionary-policy-control input { width: 20px; height: 20px; accent-color: var(--color-primary); cursor: pointer; }
-.dictionary-policy-control input:disabled { cursor: wait; }
-@media (max-width: 700px) { .dictionary-policy { align-items: flex-start; flex-direction: column; } }
+.admin-approval-policy { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 18px 22px; margin-bottom: 16px; }
+.admin-approval-policy h2 { margin: 0 0 4px; font-size: 1.05rem; }
+.admin-approval-policy p { margin: 0; max-width: 74ch; }
+.admin-approval-policy p.form-error,.admin-approval-policy p.approval-success { margin-top: 10px; }
+.admin-approval-policy-control { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; font-weight: 700; cursor: pointer; }
+.admin-approval-policy-control input { width: 20px; height: 20px; accent-color: var(--color-primary); cursor: pointer; }
+.admin-approval-policy-control input:disabled { cursor: wait; }
+@media (max-width: 700px) { .admin-approval-policy { align-items: flex-start; flex-direction: column; } }
 .dictionary-summary { margin-bottom: 20px; }
 .dictionary-panel { margin-top: 20px; padding: 0; overflow: hidden; }
 .dictionary-panel-hidden { display: none; }

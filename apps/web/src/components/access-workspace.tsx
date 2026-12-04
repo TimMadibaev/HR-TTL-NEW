@@ -6,6 +6,7 @@ import { faCircleCheck, faRotateRight, faShieldHalved } from '@fortawesome/free-
 import type { AuthSession, OrganizationNode } from '@ttl-hr/contracts';
 import { getOrganizationTree } from '@/lib/api';
 import { getEmployees } from '@/lib/employees';
+import { getAdminApprovalPolicy, setAdminApprovalPolicy } from '@/lib/admin-approval-policy';
 import {
   deleteAccessPolicy,deleteActionPermission,getAccessPolicies,getAccessUsers,getActionPermissions,getEffectiveAccess,
   getManagerMappings,putAccessPolicy,putActionPermission,type AccessCategory,type AccessPolicy,
@@ -40,6 +41,42 @@ async function loadSettings() {
   ]);
   return { users,policies,actionPermissions,managers,organization:nodes(tree.roots),
     employees:employeePage.items.map((item)=>({id:item.id,fullName:item.fullName})) };
+}
+
+function AdminApprovalPolicySetting({ session }: { session: AuthSession }) {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getAdminApprovalPolicy()
+      .then((value) => { if (active) setEnabled(value); })
+      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : 'Не удалось загрузить настройку согласования.'); });
+    return () => { active = false; };
+  }, []);
+
+  async function changePolicy(next: boolean) {
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      setEnabled(await setAdminApprovalPolicy(next, session.csrfToken));
+      setNotice(next ? 'Администратор может применять изменения без решения директора.' : 'Для изменений администратора снова требуется решение директора.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Не удалось изменить настройку.');
+    } finally { setBusy(false); }
+  }
+
+  return <section className="employee-info-panel admin-approval-policy" aria-labelledby="admin-approval-policy-title">
+    <div><h2 id="admin-approval-policy-title">Изменения администратора без согласования</h2>
+      <p className="detail-muted" id="admin-approval-policy-description">Когда включено, администратор применяет изменения без решения генерального директора. Для остальных пользователей маршрут согласования сохраняется. Действия записываются в журнал.</p>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {notice && <p className="approval-success" role="status">{notice}</p>}
+    </div>
+    <label className="admin-approval-policy-control"><input type="checkbox" checked={enabled ?? false} disabled={enabled === null || busy}
+      aria-describedby="admin-approval-policy-description" onChange={(event) => void changePolicy(event.target.checked)} />
+      <span>{enabled === null ? (error ? 'Недоступно' : 'Загружаем…') : busy ? 'Сохраняем…' : enabled ? 'Включено' : 'Выключено'}</span></label>
+  </section>;
 }
 
 export function AccessSettings({ session, compact = false }: { session: AuthSession; compact?: boolean }) {
@@ -124,8 +161,9 @@ export function AccessSettings({ session, compact = false }: { session: AuthSess
   }
   return <>
     {!compact && <div className="content-heading"><div><div className="section-eyebrow">АДМИНИСТРИРОВАНИЕ</div><h1>Права доступа</h1><p>Настройте, кто видит рабочие, личные и защищённые сведения в карточках сотрудников.</p></div><button className="secondary-button" type="button" onClick={() => void refresh()} disabled={loading}><FontAwesomeIcon icon={faRotateRight} aria-hidden="true" /> Обновить</button></div>}
-    {!compact && <div className="approval-summary"><FontAwesomeIcon icon={faShieldHalved} aria-hidden="true" /><span>Администратор всегда видит все данные. Право окончательно утверждать кадровые изменения принадлежит только генеральному директору и здесь не меняется.</span></div>}
+    {!compact && <div className="approval-summary"><FontAwesomeIcon icon={faShieldHalved} aria-hidden="true" /><span>Администратор всегда видит все данные. Порядок утверждения кадровых изменений задаётся ниже.</span></div>}
     {!compact && <DocumentScanAlerts />}
+    <AdminApprovalPolicySetting session={session} />
     {error && <div className="form-error approval-feedback" role="alert">{error}</div>}{notice && <div className="approval-success approval-feedback" role="status"><FontAwesomeIcon icon={faCircleCheck} aria-hidden="true" /> {notice}</div>}
     {loading ? <div className="employee-empty" aria-live="polite">Загружаем настройки…</div> : <>
       <div className="access-view-tabs" role="group" aria-label="Настройки доступа"><button type="button" aria-pressed={view==='data'} className={view==='data'?'is-active':''} onClick={()=>setView('data')}>Просмотр данных</button><button type="button" aria-pressed={view==='actions'} className={view==='actions'?'is-active':''} onClick={()=>setView('actions')}>Действия</button><button type="button" aria-pressed={view==='check'} className={view==='check'?'is-active':''} onClick={()=>setView('check')}>Проверка доступа</button></div>
