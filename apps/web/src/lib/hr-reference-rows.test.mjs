@@ -25,3 +25,12 @@ test('other dictionaries retain separate rows', () => {
     position('00000000-0000-4000-8000-000000000002', 'Тест', 'Два', 1)];
   assert.equal(referenceRows('department', entries).length, 2);
 });
+
+test('cities are ordered alphabetically by Russian name regardless of stored order', () => {
+  const entries = [
+    {...position('00000000-0000-4000-8000-000000000001', 'Яван', null, 0), category: 'city', sortOrder: 1},
+    {...position('00000000-0000-4000-8000-000000000002', 'Айни', null, 0), category: 'city', sortOrder: 99},
+    {...position('00000000-0000-4000-8000-000000000003', 'Бохтар', null, 0), category: 'city', sortOrder: 0},
+  ];
+  assert.deepEqual(referenceRows('city', entries).map((entry) => entry.nameRu), ['Айни', 'Бохтар', 'Яван']);
+});
