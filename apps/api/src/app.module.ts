@@ -49,17 +49,19 @@ import { UserManagementService } from './user-management/user-management.service
 import { HrReferencesController } from './hr-references/hr-references.controller';
 import { HrReferencesService } from './hr-references/hr-references.service';
 import { OrganizationBrandController } from './hr-references/organization-brand.controller';
+import { AdminApprovalPolicyController } from './admin-approval-policy/admin-approval-policy.controller';
+import { AdminApprovalPolicyService } from './admin-approval-policy/admin-approval-policy.service';
 
 @Module({
   controllers: [AuthController, HealthController, OrganizationController, PeopleController, AccessController, ApprovalController,
     DocumentsController, DocumentAlertsController, ContractsController, CredentialsController, PublicCredentialsController,
     PrintAgentController, NotificationsController, DashboardController, StaffingController, ReportingController,OperationsController,
     IntegrationsController,BreakGlassController,LegacyImportController,LegacyProfileUploadController,LegacyIncompleteUploadController,
-    LegacyPhotoUploadController,UserManagementController,HrReferencesController,OrganizationBrandController],
+    LegacyPhotoUploadController,UserManagementController,HrReferencesController,OrganizationBrandController,AdminApprovalPolicyController],
   providers: [DatabaseService, AuthService, SessionGuard, OrganizationService,PeopleService, AccessService, ApprovalService, DocumentsService,
     ContractsService, CredentialsService, PrintArtifactCleanupService, PrintAgentGuard, PrintAgentService, NotificationsService,
     DashboardService, StaffingService, ReportingService,OperationsService,IntegrationGuard,IntegrationsService,BreakGlassService,
-    LegacyImportService,UserManagementService,HrReferencesService,
+    LegacyImportService,UserManagementService,HrReferencesService,AdminApprovalPolicyService,
     {provide:APP_GUARD,useClass:ApiRateLimitGuard}],
 })
 export class AppModule {}

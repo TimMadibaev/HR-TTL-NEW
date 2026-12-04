@@ -168,12 +168,12 @@ export class StaffingService implements OnModuleInit,OnModuleDestroy {
       }
       if(input.decision==='reject'){
         await client.query(`UPDATE staffing_change_requests SET status='rejected',decided_by=$2,decided_at=now(),rejection_reason=$3 WHERE id=$1`,[id,actor.id,input.reason]);
-        await client.query(`INSERT INTO staffing_audit_events(request_id,actor_id,event_type,reason) VALUES ($1,$2,'director_rejected',$3)`,[id,actor.id,input.reason]);
+        await client.query(`INSERT INTO staffing_audit_events(request_id,actor_id,event_type,reason) VALUES ($1,$2,$3,$4)`,[id,actor.id,actor.role==='platform_admin'?'admin_rejected':'director_rejected',input.reason]);
       }else{
         await client.query(`UPDATE staffing_change_requests SET status='approved',decided_by=$2,decided_at=now(),order_number=$3,order_date=$4 WHERE id=$1`,
           [id,actor.id,input.orderNumber,input.orderDate]);
-        await client.query(`INSERT INTO staffing_audit_events(request_id,actor_id,event_type,reason) VALUES ($1,$2,'director_approved',$3)`,
-          [id,actor.id,`Приказ ${input.orderNumber} от ${input.orderDate}`]);
+        await client.query(`INSERT INTO staffing_audit_events(request_id,actor_id,event_type,reason) VALUES ($1,$2,$3,$4)`,
+          [id,actor.id,actor.role==='platform_admin'?'admin_approved':'director_approved',`Приказ ${input.orderNumber} от ${input.orderDate}`]);
       }
       await client.query('COMMIT');
     }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}

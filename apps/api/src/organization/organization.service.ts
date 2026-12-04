@@ -5,6 +5,7 @@ import { organizationChangeRequestSchema,organizationTreeSchema,type AuthUser,
   type StaffingChangeDecision } from '@ttl-hr/contracts';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database.service';
+import { AdminApprovalPolicyService } from '../admin-approval-policy/admin-approval-policy.service';
 import { approvedStructure } from './approved-structure';
 
 type FlatNode={id:string;name:string;kind:'unit'|'position';parentId:string|null};
@@ -49,7 +50,7 @@ const requestSelect=`SELECT r.id,r.node_id,COALESCE(r.new_name,n.name) node_name
 
 @Injectable()
 export class OrganizationService implements OnModuleInit{
-  constructor(private readonly db:DatabaseService){}
+  constructor(private readonly db:DatabaseService,private readonly policy?:AdminApprovalPolicyService){}
 
   async onModuleInit():Promise<void>{await this.ensureSnapshot();}
 
@@ -207,7 +208,8 @@ export class OrganizationService implements OnModuleInit{
   }
 
   async decide(id:string,input:StaffingChangeDecision,actor:AuthUser):Promise<OrganizationChangeRequest>{
-    if(actor.role!=='general_director')throw new ForbiddenException('Решение принимает генеральный директор');
+    if(actor.role!=='general_director' && !(this.policy && await this.policy.canDecide(actor)))
+      throw new ForbiddenException('Решение принимает генеральный директор или администратор при включённой настройке');
     const client=await this.db.pool.connect();
     try{
       await client.query('BEGIN');

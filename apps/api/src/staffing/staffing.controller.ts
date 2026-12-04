@@ -7,13 +7,14 @@ import { SessionGuard } from '../auth/session.guard';
 import { getConfig } from '../config';
 import { StaffingService } from './staffing.service';
 import { assertCoreModulesEnabled } from '../release-gates';
+import { AdminApprovalPolicyService } from '../admin-approval-policy/admin-approval-policy.service';
 
 function localOnly():void { assertCoreModulesEnabled(); }
 
 @Controller('staffing')
 @UseGuards(SessionGuard)
 export class StaffingController {
-  constructor(private readonly staffing:StaffingService,private readonly auth:AuthService){}
+  constructor(private readonly staffing:StaffingService,private readonly auth:AuthService,private readonly policy:AdminApprovalPolicyService){}
 
   @Get()
   async summary(@Req() req:AuthenticatedRequest){localOnly();return staffingSummarySchema.parse(await this.staffing.summary(req.auth.user));}
@@ -36,7 +37,7 @@ export class StaffingController {
   @HttpCode(200)
   async decide(@Req() req:AuthenticatedRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:unknown){
     localOnly();
-    if(req.auth.user.role!=='general_director')throw new ForbiddenException('Решение принимает генеральный директор');
+    if(!await this.policy.canDecide(req.auth.user))throw new ForbiddenException('Решение принимает генеральный директор или администратор при включённой настройке');
     if(req.headers.origin!==getConfig().appOrigin||!this.auth.verifyCsrf(req.auth.rawToken,req.headers['x-csrf-token']))
       throw new ForbiddenException('Недопустимый источник запроса');
     const parsed=staffingChangeDecisionSchema.safeParse(body);

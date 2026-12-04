@@ -55,12 +55,14 @@ function DecisionForm({
   item,
   csrfToken,
   verified,
+  adminDirect,
   onDone,
   onError,
 }: {
   item: LegacyImportRun;
   csrfToken: string;
   verified: boolean;
+  adminDirect: boolean;
   onDone: (message: string) => Promise<void>;
   onError: (message: string) => void;
 }) {
@@ -89,8 +91,8 @@ function DecisionForm({
 
   return <form className="import-decision" onSubmit={(event) => void submit(event)}>
     <div className="import-decision-head">
-      <strong>Решение генерального директора</strong>
-      <span>{verified ? 'Личность подтверждена' : 'Сначала подтвердите личность выше'}</span>
+      <strong>{adminDirect?'Решение администратора':'Решение генерального директора'}</strong>
+      <span>{verified ? 'Доступ подтверждён' : 'Сначала подтвердите личность выше'}</span>
     </div>
     <label>Решение
       <select value={decision} onChange={(event) => setDecision(event.target.value as typeof decision)}>
@@ -123,7 +125,7 @@ function ImportCenter({ session }: { session: AuthSession }) {
   const [fileName, setFileName] = useState('');
   const [fileError, setFileError] = useState<string | null>(null);
   const canRegister = ['platform_admin', 'hr_admin', 'hr_specialist'].includes(session.user.role);
-  const verified = Boolean(verifiedUntil && new Date(verifiedUntil) > new Date());
+  const verified = session.user.role==='platform_admin'||Boolean(verifiedUntil && new Date(verifiedUntil) > new Date());
 
   const load = useCallback(async () => {
     try {
@@ -253,7 +255,7 @@ function ImportCenter({ session }: { session: AuthSession }) {
     <section className="import-verification" aria-labelledby="import-verification-title">
       <div><h2 id="import-verification-title">Доступ к решениям</h2><p>Регистрация и решение доступны в рамках активной сессии и настроенных прав.</p></div>
       {verified ? <div className="import-verified" role="status"><FontAwesomeIcon icon={faCircleCheck} aria-hidden="true" />
-        <span><strong>Личность подтверждена</strong><small>Действует до {dateTime(verifiedUntil!)}</small></span></div>
+        <span><strong>{session.user.role==='platform_admin'?'Вход администратора подтверждён':'Личность подтверждена'}</strong>{verifiedUntil&&<small>Действует до {dateTime(verifiedUntil)}</small>}</span></div>
         : <ReauthBox csrfToken={session.csrfToken} onVerified={setVerifiedUntil} />}
     </section>
 
@@ -293,7 +295,7 @@ function ImportCenter({ session }: { session: AuthSession }) {
               {item.status === 'failed' && item.failureReason && <p className="import-failure-note" role="alert"><strong>Применение остановлено: </strong>{item.failureReason}
                 {item.failedAt ? ` · ${dateTime(item.failedAt)}` : ''}</p>}
             </div>
-            {item.canDecide && <DecisionForm item={item} csrfToken={session.csrfToken} verified={verified}
+            {item.canDecide && <DecisionForm item={item} csrfToken={session.csrfToken} verified={verified} adminDirect={session.user.role==='platform_admin'}
               onError={setError} onDone={decisionDone} />}
           </li>)}</ul>}
     </section>

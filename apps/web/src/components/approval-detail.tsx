@@ -10,6 +10,7 @@ import { ApiError } from '@/lib/api';
 import { decidePersonnelDraft, draftStatusLabels, getPersonnelDraft, submitPersonnelDraft, type PersonnelDraftDetail } from '@/lib/workflow';
 import { EmployeeShell } from './employee-shell';
 import { ReauthBox } from './reauth-box';
+import { getAdminApprovalPolicy } from '@/lib/admin-approval-policy';
 
 const date = (value: string) => {
   const [year, month, day] = value.slice(0, 10).split('-').map(Number);
@@ -28,6 +29,8 @@ function Detail({ id, session }: { id: string; session: AuthSession }) {
   const [reason, setReason] = useState('');
   const [orderNumber, setOrderNumber] = useState('');
   const [orderDate, setOrderDate] = useState('');
+  const [adminDirect,setAdminDirect]=useState(false);
+  useEffect(()=>{if(session.user.role==='platform_admin')void getAdminApprovalPolicy().then(setAdminDirect).catch(()=>setAdminDirect(false));},[session.user.role]);
   useEffect(() => {
     let active = true;
     getPersonnelDraft(id).then((value) => { if (active) setRecord(value); }).catch((cause: unknown) => {
@@ -39,7 +42,7 @@ function Detail({ id, session }: { id: string; session: AuthSession }) {
   }, [id, router]);
   const canSubmit = record?.status === 'draft' && ['platform_admin', 'hr_specialist', 'hr_admin'].includes(String(session.user.role));
   const canManage = record?.status === 'pending_approval' && record.managerApprovals.some((step) => step.userId === session.user.id && step.status === 'pending');
-  const canDirector = record?.status === 'pending_approval' && record.readyForDirector && String(session.user.role) === 'general_director';
+  const canDirector = record?.status === 'pending_approval' && ((record.readyForDirector && session.user.role === 'general_director') || adminDirect);
   const managerRejected = record?.managerApprovals.some((step) => step.status === 'rejected') ?? false;
   const finalDecision = canDirector && managerRejected ? 'reject' : decision;
   const verified = Boolean(verifiedUntil);
@@ -89,7 +92,7 @@ function Detail({ id, session }: { id: string; session: AuthSession }) {
       {record.status === 'applied' && <div className="approval-success approval-state-note" role="note">{isTermination?'Увольнение вступило в силу. Назначения завершены.':'Кадровое изменение вступило в силу.'}</div>}
       {record.status === 'pending_approval' && !canManage && !canDirector && <div className="approval-summary approval-state-note" role="note">{record.readyForDirector ? managerRejected ? 'Руководитель отклонил проект. Окончательное решение ожидается от генерального директора.' : 'Проект ожидает решения генерального директора.' : 'Проект ожидает согласования руководителей.'}</div>}
       {record.status === 'draft' && <div className="approval-action-panel"><div><h2>Отправить проект</h2><p>После отправки проект пройдёт необходимые согласования. Изменения ещё не вступят в силу.</p></div>{canSubmit && <button className="primary-button" type="button" disabled={busy} onClick={() => void submit()}><FontAwesomeIcon icon={faPaperPlane} aria-hidden="true" /> {busy ? 'Отправляем…' : 'Отправить на согласование'}</button>}</div>}
-      {(canManage || canDirector) && <section className="approval-action-panel approval-decision-panel"><div><h2>{canDirector ? 'Решение генерального директора' : 'Согласование руководителя'}</h2><p>{canDirector ? managerRejected ? 'Руководитель отклонил проект. Для утверждения нужен новый маршрут согласования; сейчас доступно окончательное отклонение.' : 'После утверждения кадровое изменение вступит в силу по указанной дате.' : 'Ваше решение передаст проект дальше по маршруту.'}</p></div>{canDirector && !verified ? <ReauthBox csrfToken={session.csrfToken} onVerified={setVerifiedUntil} /> : <form className="approval-decision-form" onSubmit={(event) => void decide(event, canDirector ? 'director' : 'manager')}><fieldset><legend>Решение</legend>{!(canDirector && managerRejected) && <label><input type="radio" name="decision" value="approve" checked={decision === 'approve'} onChange={() => setDecision('approve')} /> Согласовать</label>}<label><input type="radio" name="decision" value="reject" checked={finalDecision === 'reject'} onChange={() => setDecision('reject')} /> Отклонить</label></fieldset>{canDirector && finalDecision === 'approve' && <div className="approval-order-fields"><label>Номер приказа<input required maxLength={100} value={orderNumber} onChange={(event) => setOrderNumber(event.target.value)} /></label><label>Дата приказа<input required type="date" value={orderDate} onChange={(event) => setOrderDate(event.target.value)} /></label></div>}<label>Причина или комментарий<textarea required={finalDecision === 'reject'} maxLength={1000} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} /></label><button className="primary-button" type="submit" disabled={busy}>{busy ? 'Сохраняем…' : 'Записать решение'}</button></form>}</section>}
+      {(canManage || canDirector) && <section className="approval-action-panel approval-decision-panel"><div><h2>{canDirector ? adminDirect?'Решение администратора':'Решение генерального директора' : 'Согласование руководителя'}</h2><p>{canDirector ? managerRejected ? 'Руководитель отклонил проект. Для утверждения нужен новый маршрут согласования; сейчас доступно окончательное отклонение.' : 'После утверждения кадровое изменение вступит в силу по указанной дате.' : 'Ваше решение передаст проект дальше по маршруту.'}</p></div>{canDirector && !verified && !adminDirect ? <ReauthBox csrfToken={session.csrfToken} onVerified={setVerifiedUntil} /> : <form className="approval-decision-form" onSubmit={(event) => void decide(event, canDirector ? 'director' : 'manager')}><fieldset><legend>Решение</legend>{!(canDirector && managerRejected) && <label><input type="radio" name="decision" value="approve" checked={decision === 'approve'} onChange={() => setDecision('approve')} /> Согласовать</label>}<label><input type="radio" name="decision" value="reject" checked={finalDecision === 'reject'} onChange={() => setDecision('reject')} /> Отклонить</label></fieldset>{canDirector && finalDecision === 'approve' && <div className="approval-order-fields"><label>Номер приказа<input required maxLength={100} value={orderNumber} onChange={(event) => setOrderNumber(event.target.value)} /></label><label>Дата приказа<input required type="date" value={orderDate} onChange={(event) => setOrderDate(event.target.value)} /></label></div>}<label>Причина или комментарий<textarea required={finalDecision === 'reject'} maxLength={1000} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} /></label><button className="primary-button" type="submit" disabled={busy}>{busy ? 'Сохраняем…' : 'Записать решение'}</button></form>}</section>}
     </>}
   </>;
 }

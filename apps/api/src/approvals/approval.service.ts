@@ -6,6 +6,7 @@ import { AccessService } from '../access/access.service';
 import { getConfig } from '../config';
 import { DatabaseService } from '../database.service';
 import { OrganizationService } from '../organization/organization.service';
+import { AdminApprovalPolicyService } from '../admin-approval-policy/admin-approval-policy.service';
 import { availableStaffingSlot,reconcileUnassignedAppointments } from '../staffing/staffing-capacity';
 
 type DraftRow = { id:string;employee_id:string;employee_full_name:string;change_type:PersonnelDraftSummary['changeType'];
@@ -29,7 +30,7 @@ function pathToPosition(id:string,nodes:OrganizationNode[],path:OrganizationNode
 export class ApprovalService implements OnModuleInit, OnModuleDestroy {
   private timer?:NodeJS.Timeout;
   constructor(private readonly db:DatabaseService,private readonly access:AccessService,
-    private readonly organization:OrganizationService) {}
+    private readonly organization:OrganizationService,private readonly policy:AdminApprovalPolicyService) {}
 
   onModuleInit():void {
     if (!getConfig().backgroundJobsEnabled) return;
@@ -223,7 +224,7 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
 
   async directorDecision(id:string,user:AuthUser,decision:'approve'|'reject',reason?:string,
     orderNumber?:string,orderDate?:string):Promise<PersonnelDraftDetail> {
-    if (user.role!=='general_director') throw new ForbiddenException('Окончательное решение принимает генеральный директор');
+    if (!await this.policy.canDecide(user)) throw new ForbiddenException('Окончательное решение принимает генеральный директор или администратор при включённой настройке');
     await this.detail(id,user);
     if (decision==='reject' && (!reason || reason.length<3)) throw new BadRequestException('Укажите причину отклонения');
     if (decision==='approve' && (!orderNumber || !orderDate)) throw new BadRequestException('Укажите номер и дату приказа');
@@ -235,7 +236,7 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
       if (!draft.rowCount) throw new NotFoundException('Кадровый проект не найден');
       if (draft.rows[0]!.status!=='pending_approval') throw new ConflictException('Проект уже рассмотрен');
       const pending=await client.query("SELECT 1 FROM draft_manager_reviews WHERE draft_id=$1 AND status='pending' LIMIT 1",[id]);
-      if (pending.rowCount) throw new ConflictException('Сначала нужны решения руководителей');
+      if (pending.rowCount && user.role!=='platform_admin') throw new ConflictException('Сначала нужны решения руководителей');
       const rejected=await client.query("SELECT 1 FROM draft_manager_reviews WHERE draft_id=$1 AND status='rejected' LIMIT 1",[id]);
       if (decision==='approve' && rejected.rowCount) throw new ConflictException('Руководитель отклонил проект; утверждение требует нового согласования');
       if(decision==='approve'){
@@ -249,7 +250,7 @@ export class ApprovalService implements OnModuleInit, OnModuleDestroy {
         [id,decision==='approve'?'approved':'rejected',user.id,decision==='reject'?reason ?? null:null,
           decision==='approve'?orderNumber:null,decision==='approve'?orderDate:null]);
       await client.query(`INSERT INTO personnel_audit_events (draft_id,actor_id,event_type)
-        VALUES ($1,$2,$3)`,[id,user.id,decision==='approve'?'director_approved':'director_rejected']);
+        VALUES ($1,$2,$3)`,[id,user.id,`${user.role==='platform_admin'?'admin':'director'}_${decision==='approve'?'approved':'rejected'}`]);
       if (decision==='reject' && ['assign_primary','transfer_primary'].includes(draft.rows[0]!.change_type)) {
         await client.query("SELECT set_config('ttl.change_draft_id',$1,true)",[id]);
         await client.query("UPDATE appointments SET status='cancelled' WHERE draft_id=$1 AND status='planned'",[id]);

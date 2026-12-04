@@ -23,7 +23,8 @@ import type {
   StaffingSummary,
 } from "@ttl-hr/contracts";
 import { EmployeeShell } from "./employee-shell";
-import { createOrganizationChangeRequest, getOrganizationTree } from "@/lib/api";
+import { createOrganizationChangeRequest, decideOrganizationChangeRequest, getOrganizationTree } from "@/lib/api";
+import { getAdminApprovalPolicy } from "@/lib/admin-approval-policy";
 import {
   createStaffingChangeRequest,
   decideStaffingChangeRequest,
@@ -139,7 +140,9 @@ function Workspace({ session }: { session: AuthSession }) {
   const canCreate = ["platform_admin", "hr_specialist", "hr_admin"].includes(
     session.user.role,
   );
-  const canDecide = session.user.role === "general_director";
+  const [adminDirect,setAdminDirect]=useState(false);
+  useEffect(()=>{if(session.user.role==='platform_admin')void getAdminApprovalPolicy().then(setAdminDirect).catch(()=>setAdminDirect(false));},[session.user.role]);
+  const canDecide = session.user.role === "general_director" || adminDirect;
   useEffect(() => {
     let alive = true;
     Promise.all([
@@ -240,7 +243,7 @@ function Workspace({ session }: { session: AuthSession }) {
       setPlannedFte("1");
       setIsHead(false);
       setDialogOpen(false);
-      setNotice("Проект сохранён и направлен генеральному директору.");
+      setNotice(adminDirect?"Проект сохранён. Утвердите его в списке ниже, указав номер и дату приказа.":"Проект сохранён и направлен генеральному директору.");
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "Не удалось сохранить проект.",
@@ -256,7 +259,7 @@ function Workspace({ session }: { session: AuthSession }) {
     setRenameError(null);
     const data = new FormData(event.currentTarget);
     try {
-      await createOrganizationChangeRequest(
+      const request=await createOrganizationChangeRequest(
         {
           nodeId: renamePositionId,
           action: "rename",
@@ -267,8 +270,9 @@ function Workspace({ session }: { session: AuthSession }) {
         },
         session.csrfToken,
       );
+      if(adminDirect)await decideOrganizationChangeRequest(request.id,{decision:'approve'},session.csrfToken);
       setRenameDialogOpen(false);
-      setNotice("Проект переименования должности отправлен генеральному директору.");
+      setNotice(adminDirect?"Должность переименована с указанной даты.":"Проект переименования должности отправлен генеральному директору.");
     } catch (cause) {
       setRenameError(
         cause instanceof Error
@@ -325,8 +329,7 @@ function Workspace({ session }: { session: AuthSession }) {
           <span className="section-eyebrow">ШТАТНОЕ ПЛАНИРОВАНИЕ</span>
           <h1>Штатные единицы и вакансии</h1>
           <p>
-            Кадровик готовит проект, генеральный директор принимает
-            окончательное решение.
+            {adminDirect?'Администратор готовит и утверждает изменения по приказу.':'Кадровик готовит проект, генеральный директор принимает окончательное решение.'}
           </p>
         </div>
         <div className="staffing-heading-actions">
