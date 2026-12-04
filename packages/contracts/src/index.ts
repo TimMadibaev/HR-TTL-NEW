@@ -641,7 +641,7 @@ export const hrReferenceCategorySchema=z.enum(['department','position','city','o
 export type HrReferenceCategory=z.infer<typeof hrReferenceCategorySchema>;
 export const hrReferenceEntrySchema=z.object({
   id:z.uuid(),category:hrReferenceCategorySchema,code:z.string(),nameRu:z.string(),nameTg:z.string().nullable(),nameEn:z.string().nullable(),
-  sourceNodeId:z.string().nullable(),sortOrder:z.number().int(),isActive:z.boolean(),canRestore:z.boolean().default(false),usageCount:z.number().int().nonnegative(),createdAt:z.iso.datetime(),updatedAt:z.iso.datetime(),
+  sourceNodeId:z.string().nullable(),parentName:z.string().nullable().default(null),sortOrder:z.number().int(),isActive:z.boolean(),canRestore:z.boolean().default(false),usageCount:z.number().int().nonnegative(),createdAt:z.iso.datetime(),updatedAt:z.iso.datetime(),
 });
 export type HrReferenceEntry=z.infer<typeof hrReferenceEntrySchema>;
 export const hrReferenceCatalogSchema=z.object({category:hrReferenceCategorySchema,items:z.array(hrReferenceEntrySchema),total:z.number().int().nonnegative()});

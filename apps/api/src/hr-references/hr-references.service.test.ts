@@ -34,17 +34,22 @@ test('structure catalog omits archived branches unless archive is requested',asy
   ];
   const db={pool:{query:async(sql:string)=>{
     if(sql.startsWith('UPDATE hr_reference_entries')||sql.startsWith('INSERT INTO hr_reference_entries'))return {rows:[],rowCount:0};
-    if(sql.includes('FROM organization_nodes n JOIN hr_reference_entries'))return {rows,rowCount:rows.length};
+    if(sql.includes('FROM organization_nodes n JOIN hr_reference_entries')){
+      assert.match(sql,/slot.status='active'/);
+      assert.match(sql,/slot.effective_from<=/);
+      return {rows,rowCount:rows.length};
+    }
     if(sql.includes('FROM organization_nodes n JOIN LATERAL'))return {rows:[
-      {id:'unit-root',parent_id:null,status:'active'},
-      {id:'position-active',parent_id:'unit-root',status:'active'},
-      {id:'position-archived',parent_id:'unit-root',status:'archived'},
+      {id:'unit-root',parent_id:null,status:'active',kind:'unit',name:'Бухгалтерия'},
+      {id:'position-active',parent_id:'unit-root',status:'active',kind:'position',name:'Бухгалтер'},
+      {id:'position-archived',parent_id:'unit-root',status:'archived',kind:'position',name:'Кассир'},
     ],rowCount:3};
     throw new Error(`Unexpected query: ${sql}`);
   }}} as unknown as DatabaseService;
   const service=new HrReferencesService(db);
   const current=await service.catalog('position');
   assert.deepEqual(current.items.map((item)=>item.code),['position-active']);
+  assert.equal(current.items[0]?.parentName,'Бухгалтерия');
   const archive=await service.catalog('position',true);
   assert.deepEqual(archive.items.map((item)=>item.code),['position-active','position-archived']);
   assert.equal(archive.items[1]?.canRestore,true);

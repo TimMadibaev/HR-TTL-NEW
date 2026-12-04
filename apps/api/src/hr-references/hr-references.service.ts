@@ -10,16 +10,18 @@ import { ServiceUnavailableException } from '@nestjs/common';
 const categories: HrReferenceCategory[] = ['department','position','city','office','marital_status','driver_license_category'];
 const alphabetical = new Intl.Collator('ru', { sensitivity: 'base', numeric: true });
 const isStructureCategory = (category: HrReferenceCategory) => category === 'department' || category === 'position';
-type EntryRow = { id:string; category:HrReferenceCategory; code:string; name_ru:string; name_tg:string|null; name_en:string|null; source_node_id:string|null; sort_order:number; is_active:boolean; own_status?:string; created_at:Date; updated_at:Date; usage_count:string };
+type EntryRow = { id:string; category:HrReferenceCategory; code:string; name_ru:string; name_tg:string|null; name_en:string|null; source_node_id:string|null; parent_name?:string|null; sort_order:number; is_active:boolean; own_status?:string; created_at:Date; updated_at:Date; usage_count:string };
 const entrySelect = `SELECT e.id,e.category,e.code,e.name_ru,e.name_tg,e.name_en,e.source_node_id,e.sort_order,e.is_active,e.created_at,e.updated_at,
-  CASE WHEN e.category='position' THEN (SELECT count(*)::text FROM staffing_slots s WHERE s.position_id=e.source_node_id)
+  CASE WHEN e.category='position' THEN (SELECT count(*)::text FROM staffing_slots s WHERE s.position_id=e.source_node_id AND s.status='active'
+    AND s.effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
+    AND (s.effective_to IS NULL OR s.effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date))
        WHEN e.category='department' THEN (SELECT count(*)::text FROM organization_nodes n WHERE n.parent_id=e.source_node_id AND n.kind='position')
        WHEN e.category='city' THEN (SELECT count(*)::text FROM employee_profiles p WHERE p.work_city IN (e.code,e.name_ru))
        WHEN e.category='office' THEN (SELECT count(*)::text FROM employee_profiles p WHERE p.work_office IN (e.code,e.name_ru))
        WHEN e.category='marital_status' THEN (SELECT count(*)::text FROM employee_profiles p WHERE p.marital_status=e.code)
        ELSE '0' END AS usage_count FROM hr_reference_entries e`;
 
-function publicEntry(row: EntryRow): HrReferenceEntry { return hrReferenceEntrySchema.parse({ id:row.id, category:row.category, code:row.code, nameRu:row.name_ru, nameTg:row.name_tg, nameEn:row.name_en, sourceNodeId:row.source_node_id, sortOrder:row.sort_order, isActive:row.is_active, canRestore:isStructureCategory(row.category)?row.own_status==='archived':!row.is_active, usageCount:Number(row.usage_count ?? 0), createdAt:row.created_at.toISOString(), updatedAt:row.updated_at.toISOString() }); }
+function publicEntry(row: EntryRow): HrReferenceEntry { return hrReferenceEntrySchema.parse({ id:row.id, category:row.category, code:row.code, nameRu:row.name_ru, nameTg:row.name_tg, nameEn:row.name_en, sourceNodeId:row.source_node_id, parentName:row.parent_name??null, sortOrder:row.sort_order, isActive:row.is_active, canRestore:isStructureCategory(row.category)?row.own_status==='archived':!row.is_active, usageCount:Number(row.usage_count ?? 0), createdAt:row.created_at.toISOString(), updatedAt:row.updated_at.toISOString() }); }
 
 @Injectable()
 export class HrReferencesService {
@@ -62,7 +64,9 @@ export class HrReferencesService {
           e.source_node_id,e.sort_order,v.status='active' AS is_active,v.status AS own_status,e.created_at,e.updated_at,
           CASE WHEN e.category='department' THEN
             (SELECT count(*)::text FROM organization_nodes child WHERE child.parent_id=n.id AND child.kind='position')
-          ELSE (SELECT count(*)::text FROM staffing_slots slot WHERE slot.position_id=n.id) END AS usage_count
+          ELSE (SELECT count(*)::text FROM staffing_slots slot WHERE slot.position_id=n.id AND slot.status='active'
+            AND slot.effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
+            AND (slot.effective_to IS NULL OR slot.effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)) END AS usage_count
           FROM organization_nodes n JOIN hr_reference_entries e ON e.source_node_id=n.id AND e.category=$1
           JOIN LATERAL (SELECT status FROM organization_node_versions
             WHERE node_id=n.id AND effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
@@ -70,14 +74,14 @@ export class HrReferencesService {
             ORDER BY effective_from DESC,version DESC LIMIT 1) v ON true
           WHERE n.kind=$2`, [category, category === 'department' ? 'unit' : 'position'])
       : await this.db.pool.query<EntryRow>(`${entrySelect} WHERE e.category=$1 AND ($2::boolean OR e.is_active=true)`, [category,includeArchived]);
-    let activeByNode:Map<string,{parentId:string|null;status:string}>|null=null;
+    let activeByNode:Map<string,{parentId:string|null;status:string;kind:string;name:string}>|null=null;
     if(isStructureCategory(category)){
-      const hierarchy=await this.db.pool.query<{id:string;parent_id:string|null;status:string}>(`SELECT n.id,n.parent_id,v.status
+      const hierarchy=await this.db.pool.query<{id:string;parent_id:string|null;status:string;kind:string;name:string}>(`SELECT n.id,n.parent_id,n.kind,n.name,v.status
         FROM organization_nodes n JOIN LATERAL (SELECT status FROM organization_node_versions
           WHERE node_id=n.id AND effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
             AND (effective_to IS NULL OR effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)
           ORDER BY effective_from DESC,version DESC LIMIT 1) v ON true`);
-      activeByNode=new Map(hierarchy.rows.map((row)=>[row.id,{parentId:row.parent_id,status:row.status}]));
+      activeByNode=new Map(hierarchy.rows.map((row)=>[row.id,{parentId:row.parent_id,status:row.status,kind:row.kind,name:row.name}]));
     }
     const nodeActive=(id:string|null):boolean=>{
       if(!id||!activeByNode)return true;
@@ -87,7 +91,19 @@ export class HrReferencesService {
       }
       return true;
     };
-    const items=result.rows.map((row)=>publicEntry({...row,is_active:row.is_active&&nodeActive(row.source_node_id)}))
+    const parentUnitName=(id:string|null):string|null=>{
+      if(!id||!activeByNode)return null;
+      const seen=new Set<string>();let current=activeByNode.get(id)?.parentId??null;
+      while(current&&!seen.has(current)){
+        seen.add(current);const parent=activeByNode.get(current);
+        if(!parent)break;
+        if(parent.kind==='unit')return parent.name;
+        current=parent.parentId;
+      }
+      return null;
+    };
+    const items=result.rows.map((row)=>publicEntry({...row,is_active:row.is_active&&nodeActive(row.source_node_id),
+      parent_name:category==='position'?parentUnitName(row.source_node_id):null}))
       .filter((item)=>includeArchived||item.isActive)
       .sort((a,b)=>alphabetical.compare(a.nameRu,b.nameRu)||a.id.localeCompare(b.id));
     return hrReferenceCatalogSchema.parse({ category, items, total:items.length });

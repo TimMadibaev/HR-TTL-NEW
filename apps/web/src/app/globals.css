@@ -834,6 +834,10 @@ button:disabled { cursor: not-allowed; }
 .dictionary-count { display:inline-flex; min-width:28px; min-height:28px; align-items:center; justify-content:center; padding:0 8px; border-radius:999px; background:var(--color-primary-subtle); color:var(--color-primary-deep); font-weight:700; }
 .dictionary-actions { display:flex; gap:8px; }
 .dictionary-actions .icon-button { width:42px; height:42px; }
+.dictionary-group-toggle { min-height:42px; padding:0 12px; white-space:nowrap; }
+.dictionary-branch-row { background:var(--color-background); }
+.dictionary-branch-row td:nth-child(2) { padding-left:34px; }
+.dictionary-branch-name { color:var(--color-text-label); font-weight:600; }
 .dictionary-delete { color:var(--color-danger); border-color:var(--color-danger-border); }
 .dictionary-pagination { display:flex; align-items:center; justify-content:flex-end; gap:12px; padding:16px 24px; border-top:1px solid var(--color-divider); color:var(--color-subtle-foreground); font-size:13px; }
 .dictionary-organization-panel { padding:24px; }
