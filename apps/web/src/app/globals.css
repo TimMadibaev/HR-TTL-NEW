@@ -867,6 +867,9 @@ button:disabled { cursor: not-allowed; }
 .dictionary-logo-preview > div svg { font-size:24px; color:var(--color-primary); }
 .dictionary-logo-preview p { margin:0; }
 .dictionary-form { display:grid; gap:16px; margin-top:22px; }
+.dictionary-staffing-control { display:grid; gap:8px; padding-top:16px; border-top:1px solid var(--color-divider); }
+.dictionary-staffing-control input { max-width:180px; }
+.dictionary-staffing-control p { margin:0; line-height:1.55; }
 .dictionary-source-name { display:grid; gap:7px; padding:14px 16px; border:1px solid var(--color-border); border-radius:11px; background:var(--color-background); }
 .dictionary-source-name span { color:var(--color-subtle-foreground); font-size:12px; }
 .dictionary-source-name strong { color:var(--color-text); font-size:15px; }

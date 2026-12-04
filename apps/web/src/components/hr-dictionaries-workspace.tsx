@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBook, faBuilding, faFloppyDisk, faGlobe, faPen, faPlus, faRotateLeft, faRotateRight, faTrash, faXmark } from '@fortawesome/free-solid-svg-icons';
-import type { AuthSession, CreateOrganizationChangeRequest, HrOrganizationProfile, HrReferenceCategory, HrReferenceEntry, HrReferenceUpsert, OrganizationNode } from '@ttl-hr/contracts';
+import type { AuthSession, CreateOrganizationChangeRequest, HrOrganizationProfile, HrReferenceCategory, HrReferenceEntry, HrReferenceUpsert, OrganizationNode, StaffingChangeRequest, StaffingSlot } from '@ttl-hr/contracts';
 import { createOrganizationChangeRequest, decideOrganizationChangeRequest, getOrganizationTree } from '@/lib/api';
 import { getAdminApprovalPolicy } from '@/lib/admin-approval-policy';
 import { getHrOrganizationProfile, getHrReferenceCatalog, archiveHrReference, updateHrOrganizationProfile, upsertHrReference } from '@/lib/hr-references';
@@ -12,6 +12,8 @@ import { EmployeeShell } from './employee-shell';
 import { BRAND_CHANGED } from './organization-brand';
 import { OrganizationLogoUpload } from './organization-logo-upload';
 import { referenceRows } from '@/lib/hr-reference-rows';
+import { createStaffingChangeRequest, decideStaffingChangeRequest, getStaffing, getStaffingChangeRequests } from '@/lib/staffing';
+import { planPositionStaffingCount, positionStaffingState } from '@/lib/position-staffing-count';
 import Link from 'next/link';
 
 const categoryLabels:Record<HrReferenceCategory,string>={department:'Отделы и департаменты',position:'Должности',city:'Города',office:'Офисы',marital_status:'Семейное положение',driver_license_category:'Категории водительских прав'};
@@ -33,22 +35,30 @@ function parentOf(nodes:OrganizationNode[],nodeId:string,parentId:string|null=nu
   return undefined;
 }
 
-function EntryForm({entry,category,busy,direct,units,parentId,onSubmit,onCancel}:{entry:HrReferenceEntry|null;category:HrReferenceCategory;busy:boolean;direct:boolean;units:Array<{id:string;name:string}>;parentId:string|null;onSubmit:(value:HrReferenceUpsert,basis:string,newParentId:string|null)=>void;onCancel:()=>void}){
+function EntryForm({entry,category,busy,direct,units,parentId,staffingSlots,staffingRequests,onSubmit,onCancel}:{entry:HrReferenceEntry|null;category:HrReferenceCategory;busy:boolean;direct:boolean;units:Array<{id:string;name:string}>;parentId:string|null;staffingSlots:StaffingSlot[];staffingRequests:StaffingChangeRequest[];onSubmit:(value:HrReferenceUpsert,basis:string,newParentId:string|null,targetCount:number,effectiveDate:string,orderNumber:string,orderDate:string)=>void;onCancel:()=>void}){
   const structured=isStructureCategory(category);
   const [nameRu,setNameRu]=useState(entry?.nameRu??'');
+  const [nameTg,setNameTg]=useState(entry?.nameTg??'');
   const [selectedParentId,setSelectedParentId]=useState(parentId??'');
   const renaming=structured&&Boolean(entry)&&nameRu.trim()!==entry?.nameRu;
   const moving=category==='position'&&Boolean(entry)&&selectedParentId!==parentId;
   const structuralChange=renaming||moving;
+  const staffing=entry?.sourceNodeId&&category==='position'?positionStaffingState(entry.sourceNodeId,staffingSlots,staffingRequests):null;
+  const [targetCount,setTargetCount]=useState(staffing?.current.length??0);
+  const countChange=Boolean(staffing)&&targetCount!==staffing?.current.length;
+  const translationChanged=structured&&Boolean(entry)&&nameTg.trim()!==(entry?.nameTg??'');
   return <form className="dictionary-form" onSubmit={(event)=>{event.preventDefault();const data=new FormData(event.currentTarget);const submittedNameRu=String(data.get('nameRu')??'').trim();
     const newCode=category==='driver_license_category'&&/^[A-Za-z0-9]{1,8}$/.test(submittedNameRu)?submittedNameRu.toUpperCase():`${category}-${crypto.randomUUID()}`;
-    onSubmit({category,code:structured?entry?.code??'':entry?.code??newCode,nameRu:submittedNameRu,nameTg:String(data.get('nameTg')??'').trim()||null,...(structured?{}:{nameEn:entry?.nameEn??null,sortOrder:entry?.sortOrder??0})},String(data.get('basis')??'').trim(),category==='position'&&entry?selectedParentId:null);}}>
+    onSubmit({category,code:structured?entry?.code??'':entry?.code??newCode,nameRu:submittedNameRu,nameTg:String(data.get('nameTg')??'').trim()||null,...(structured?{}:{nameEn:entry?.nameEn??null,sortOrder:entry?.sortOrder??0})},String(data.get('basis')??'').trim(),category==='position'&&entry?selectedParentId:null,targetCount,String(data.get('effectiveDate')??localDate()),String(data.get('orderNumber')??'').trim(),String(data.get('orderDate')??''));}}>
     <label>Название (русский)<input name="nameRu" value={structured?nameRu:undefined} defaultValue={structured?undefined:entry?.nameRu??''} onChange={structured?(event)=>setNameRu(event.target.value):undefined} required minLength={structured?2:1} maxLength={structured?200:240} /></label>
-    <label>Название (таджикский)<input name="nameTg" defaultValue={entry?.nameTg??''} maxLength={240} /></label>
+    <label>Название (таджикский)<input name="nameTg" value={nameTg} onChange={(event)=>setNameTg(event.target.value)} maxLength={240} /></label>
     {category==='position'&&entry&&<label>Подразделение (отдел или департамент)<select name="parentId" value={selectedParentId} onChange={(event)=>setSelectedParentId(event.target.value)} required><option value="" disabled>Выберите подразделение</option>{units.map((unit)=><option key={unit.id} value={unit.id}>{unit.name}</option>)}</select></label>}
-    {structuralChange&&<label>Основание изменения<textarea name="basis" required minLength={3} maxLength={2000} rows={3} placeholder="Укажите основание для изменения" /></label>}
+    {staffing&&<div className="dictionary-staffing-control"><label>Количество штатных единиц<input name="targetCount" type="number" min={0} max={500} step={1} required value={targetCount} onChange={(event)=>setTargetCount(Number(event.target.value))} disabled={staffing.pending.length>0}/></label><p className="detail-muted">Сейчас: {staffing.current.length}. {staffing.pending.length?`Незавершённых проектов: ${staffing.pending.length}. Новое количество можно задать после их завершения.`:direct?'Для изменения будут созданы проекты штатного расписания и утверждены администратором.':'Изменение количества оформляется через штатное расписание и требует решения по каждому проекту.'}</p></div>}
+    {(structuralChange||countChange)&&<><label>Дата вступления в силу<input name="effectiveDate" type="date" min={localDate()} defaultValue={localDate()} required/></label><label>Основание изменения<textarea name="basis" required minLength={3} maxLength={2000} rows={3} placeholder="Например, приказ об изменении штатного расписания" /></label></>}
+    {countChange&&direct&&<div className="dictionary-form-grid"><label>Номер приказа<input name="orderNumber" required maxLength={100}/></label><label>Дата приказа<input name="orderDate" type="date" defaultValue={localDate()} required/></label></div>}
     {structured&&<p className="detail-muted">Таджикское название сохраняется сразу. {structuralChange?(direct?'Изменение структуры применится после сохранения.':'Изменение структуры вступит в силу после утверждения генеральным директором.'):'Смена подразделения или русского названия потребует основания.'}</p>}
-    <div className="staffing-dialog-actions"><button className="secondary-button" type="button" onClick={onCancel}>Отмена</button><button className="primary-button" type="submit" disabled={busy||(category==='position'&&Boolean(entry)&&!selectedParentId)}><FontAwesomeIcon icon={faFloppyDisk} aria-hidden="true" />{busy?'Сохраняем…':structuralChange?(direct?'Сохранить и применить':'Сохранить и отправить директору'):'Сохранить'}</button></div>
+    <div className="staffing-dialog-actions"><button className="secondary-button" type="button" onClick={onCancel}>Отмена</button><button className="primary-button" type="submit" disabled={busy||(category==='position'&&Boolean(entry)&&!selectedParentId)||(countChange&&(structuralChange||translationChanged))}><FontAwesomeIcon icon={faFloppyDisk} aria-hidden="true" />{busy?'Сохраняем…':countChange?'Подготовить изменение штата':structuralChange?(direct?'Сохранить и применить':'Сохранить и отправить директору'):'Сохранить'}</button></div>
+    {countChange&&(structuralChange||translationChanged)&&<p className="field-error" role="alert">Сначала сохраните изменение количества отдельно от названия и подразделения.</p>}
   </form>;
 }
 
@@ -107,15 +117,15 @@ export function HrDictionariesContent({session}:{session:AuthSession}){
     const sync=()=>setSection(window.location.hash==='#organization-profile'?'organization':'catalog');
     sync();window.addEventListener('hashchange',sync);return()=>window.removeEventListener('hashchange',sync);
   },[]);
-  const [category,setCategory]=useState<HrReferenceCategory>('department'); const [items,setItems]=useState<HrReferenceEntry[]>([]); const [profile,setProfile]=useState<HrOrganizationProfile|null>(null); const [loading,setLoading]=useState(true); const [busy,setBusy]=useState(false); const [error,setError]=useState<string|null>(null); const [notice,setNotice]=useState<string|null>(null); const [editing,setEditing]=useState<HrReferenceEntry|null>(null); const [editParentId,setEditParentId]=useState<string|null>(null); const [renameKey,setRenameKey]=useState(''); const [dialogOpen,setDialogOpen]=useState(false); const [archiveTarget,setArchiveTarget]=useState<HrReferenceEntry|null>(null); const [units,setUnits]=useState<Array<{id:string;name:string}>>([]); const [showArchived,setShowArchived]=useState(false); const [profileBusy,setProfileBusy]=useState(false); const [page,setPage]=useState(1); const [expandedGroup,setExpandedGroup]=useState<string|null>(null); const pageSize=18;
-  useEffect(()=>{void getAdminApprovalPolicy().then(setDirect).catch(()=>setError('Не удалось загрузить настройку согласования.'));},[]);
+  const [category,setCategory]=useState<HrReferenceCategory>('department'); const [items,setItems]=useState<HrReferenceEntry[]>([]); const [profile,setProfile]=useState<HrOrganizationProfile|null>(null); const [loading,setLoading]=useState(true); const [busy,setBusy]=useState(false); const [error,setError]=useState<string|null>(null); const [notice,setNotice]=useState<string|null>(null); const [editing,setEditing]=useState<HrReferenceEntry|null>(null); const [editParentId,setEditParentId]=useState<string|null>(null); const [staffingSlots,setStaffingSlots]=useState<StaffingSlot[]>([]); const [staffingRequests,setStaffingRequests]=useState<StaffingChangeRequest[]>([]); const [renameKey,setRenameKey]=useState(''); const [dialogOpen,setDialogOpen]=useState(false); const [archiveTarget,setArchiveTarget]=useState<HrReferenceEntry|null>(null); const [units,setUnits]=useState<Array<{id:string;name:string}>>([]); const [showArchived,setShowArchived]=useState(false); const [profileBusy,setProfileBusy]=useState(false); const [page,setPage]=useState(1); const [expandedGroup,setExpandedGroup]=useState<string|null>(null); const pageSize=18;
+  useEffect(()=>{void getAdminApprovalPolicy().then((enabled)=>setDirect(enabled&&session.user.role==='platform_admin')).catch(()=>setError('Не удалось загрузить настройку согласования.'));},[session.user.role]);
   async function refresh(nextCategory=category){setLoading(true);setError(null);try{const [catalog,org]=await Promise.all([getHrReferenceCatalog(nextCategory,true),profile?Promise.resolve(profile):getHrOrganizationProfile()]);setItems(catalog.items);setProfile(org);setPage(1);setExpandedGroup(null);}catch(cause){setError(cause instanceof Error?cause.message:'Не удалось загрузить справочники.');}finally{setLoading(false);}}
   // Initial synchronization loads the protected catalog and organization profile.
   // eslint-disable-next-line react-hooks/set-state-in-effect, react-hooks/exhaustive-deps
   useEffect(()=>{void refresh();},[category]);
   const sorted=useMemo(()=>referenceRows(category,items.filter((item)=>showArchived||item.isActive)),[category,items,showArchived]);
   const pages=Math.max(1,Math.ceil(sorted.length/pageSize)); const visible=useMemo(()=>sorted.slice((page-1)*pageSize,page*pageSize),[sorted,page]);
-  async function saveEntry(input:HrReferenceUpsert,basis:string,newParentId:string|null){
+  async function saveEntry(input:HrReferenceUpsert,basis:string,newParentId:string|null,targetCount:number,effectiveDate:string,orderNumber:string,orderDate:string){
     setBusy(true);setError(null);setNotice(null);
     const structured=isStructureCategory(category);
     const renaming=structured&&Boolean(editing)&&input.nameRu!==editing?.nameRu;
@@ -123,6 +133,25 @@ export function HrDictionariesContent({session}:{session:AuthSession}){
     const translationChanged=structured&&Boolean(editing)&&input.nameTg!==editing?.nameTg;
     let translationSaved=false;
     try{
+      if(category==='position'&&editing?.sourceNodeId){
+        const currentCount=positionStaffingState(editing.sourceNodeId,staffingSlots,staffingRequests).current.length;
+        if(targetCount!==currentCount){
+          if(renaming||moving||translationChanged)throw new Error('Сначала сохраните количество отдельно от названия и подразделения.');
+          const projects=planPositionStaffingCount({positionId:editing.sourceNodeId,targetCount,effectiveDate,basis,
+            slots:staffingSlots,requests:staffingRequests,idempotencyKey:renameKey});
+          let completed=0;let prepared=0;
+          try{for(const project of projects){const created=await createStaffingChangeRequest(project,session.csrfToken);prepared++;
+            if(direct)await decideStaffingChangeRequest(created.id,{decision:'approve',orderNumber,orderDate},session.csrfToken);
+            completed++;}}
+          catch(cause){const message=cause instanceof Error?cause.message:'Не удалось создать проект.';
+            const latest=await getStaffingChangeRequests().catch(()=>null);if(latest)setStaffingRequests(latest.items);
+            throw new Error(prepared?`Подготовлено проектов: ${prepared} из ${projects.length}, завершено решений: ${completed}. Проверьте раздел «Штат и вакансии». ${message}`:message);}
+          const latest=await getStaffingChangeRequests();setStaffingRequests(latest.items);
+          setDialogOpen(false);setEditing(null);await refresh();
+          setNotice(direct?`Утверждено изменений штатного расписания: ${projects.length}. Новое количество вступит в силу с указанной даты.`:`Подготовлено проектов изменения штатного расписания: ${projects.length}. Они ожидают решения в разделе «Штат и вакансии».`);
+          return;
+        }
+      }
       if(!structured||translationChanged){
         await upsertHrReference(renaming?{...input,nameRu:editing!.nameRu}:input,session.csrfToken);
         translationSaved=Boolean(translationChanged);
@@ -130,12 +159,12 @@ export function HrDictionariesContent({session}:{session:AuthSession}){
       if(renaming||moving){
         if(!editing?.sourceNodeId)throw new Error('Не найдена ветка структуры для изменения.');
         const request=await createOrganizationChangeRequest({nodeId:editing.sourceNodeId,action:moving?'move':'rename',...(renaming?{newName:input.nameRu}:{}),...(moving?{newParentId:newParentId!}:{}),
-          effectiveDate:localDate(),basis,idempotencyKey:renameKey},session.csrfToken);
+          effectiveDate,basis,idempotencyKey:renameKey},session.csrfToken);
         if(direct)await decideOrganizationChangeRequest(request.id,{decision:'approve'},session.csrfToken);
       }
       setDialogOpen(false);setEditing(null);await refresh();
       setNotice(renaming||moving?(direct?'Изменение должности применено.':'Изменение должности отправлено директору на утверждение.')
-        :structured?'Таджикское название сохранено.':'Элемент справочника сохранён.');
+        :structured?(translationChanged?'Таджикское название сохранено.':'Изменений нет.'):'Элемент справочника сохранён.');
     }catch(cause){
       const message=cause instanceof Error?cause.message:'Не удалось сохранить элемент.';
       setError(translationSaved?`Таджикское название сохранено, но изменение структуры не отправлено: ${message}`:message);
@@ -172,10 +201,10 @@ export function HrDictionariesContent({session}:{session:AuthSession}){
   async function saveProfile(input:Partial<Omit<HrOrganizationProfile,'id'|'updatedAt'>>){setProfileBusy(true);setError(null);try{const next=await updateHrOrganizationProfile(input,session.csrfToken);setProfile(next);window.dispatchEvent(new Event(BRAND_CHANGED));setNotice('Профиль организации сохранён.');}catch(cause){setError(cause instanceof Error?cause.message:'Не удалось сохранить профиль организации.');}finally{setProfileBusy(false);}}
   async function openEdit(entry:HrReferenceEntry){setError(null);setEditParentId(null);
     if(category==='position'){
-      try{const tree=await getOrganizationTree();const availableUnits=structureUnits(tree.roots);const currentParent=parentOf(tree.roots,entry.sourceNodeId??'');
+      try{const [tree,staffing,changes]=await Promise.all([getOrganizationTree(),getStaffing(),getStaffingChangeRequests()]);const availableUnits=structureUnits(tree.roots);const currentParent=parentOf(tree.roots,entry.sourceNodeId??'');
         if(!currentParent||!availableUnits.some((unit)=>unit.id===currentParent)){setError('Не удалось определить действующее подразделение должности. Обновите структуру компании.');return;}
-        setUnits(availableUnits);setEditParentId(currentParent);
-    }catch(cause){setError(cause instanceof Error?cause.message:'Не удалось загрузить подразделения.');return;}
+        setUnits(availableUnits);setEditParentId(currentParent);setStaffingSlots(staffing.items);setStaffingRequests(changes.items);
+      }catch(cause){setError(cause instanceof Error?cause.message:'Не удалось загрузить должность и штатные единицы.');return;}
     }
     setEditing(entry);setRenameKey(`dict-${crypto.randomUUID()}`);setDialogOpen(true);
   }
@@ -197,7 +226,7 @@ export function HrDictionariesContent({session}:{session:AuthSession}){
     </section>
     {profile&&<section id="organization-profile" className={`employee-info-panel dictionary-panel dictionary-organization-panel ${section==='organization'?'':'dictionary-panel-hidden'}`}><div className="dictionary-section-heading"><div><div className="section-eyebrow">ПРОФИЛЬ ОРГАНИЗАЦИИ</div><h2>Данные организации</h2><p className="detail-muted">Названия, адрес, контакты и логотип для кадровой системы.</p></div><FontAwesomeIcon icon={faGlobe} aria-hidden="true" /></div><div className="dictionary-organization-layout"><OrganizationLogoUpload profile={profile} csrfToken={session.csrfToken} onUploaded={(next)=>{setProfile(next);setNotice('Логотип загружен.');}} /><ProfileForm profile={profile} busy={profileBusy} onSubmit={(input)=>void saveProfile(input)} /></div></section>}
     <Dialog.Root open={dialogOpen} onOpenChange={setDialogOpen}><Dialog.Portal><Dialog.Overlay className="dialog-overlay" /><Dialog.Content className="staffing-dialog dictionary-dialog"><div className="staffing-dialog-heading"><div><Dialog.Title>{editing?(category==='position'?'Изменить должность':'Изменить названия'):'Добавить элемент'}</Dialog.Title><Dialog.Description>Раздел: {categoryLabels[category]}</Dialog.Description></div><Dialog.Close asChild><button className="icon-button" type="button" aria-label="Закрыть окно"><FontAwesomeIcon icon={faXmark} aria-hidden="true" /></button></Dialog.Close></div>{error&&<div className="form-error" role="alert">{error}</div>}
-      {isStructureCategory(category)&&!editing?<StructureCreateForm category={category} units={units} busy={busy} direct={direct} onSubmit={(input)=>void saveStructureRequest(input)} onCancel={()=>setDialogOpen(false)}/>:<EntryForm key={`${category}-${editing?.id??'new'}`} entry={editing} category={category} busy={busy} direct={direct} units={units} parentId={editParentId} onSubmit={(input,basis,newParentId)=>void saveEntry(input,basis,newParentId)} onCancel={()=>setDialogOpen(false)}/>}</Dialog.Content></Dialog.Portal></Dialog.Root>
+      {isStructureCategory(category)&&!editing?<StructureCreateForm category={category} units={units} busy={busy} direct={direct} onSubmit={(input)=>void saveStructureRequest(input)} onCancel={()=>setDialogOpen(false)}/>:<EntryForm key={`${category}-${editing?.id??'new'}`} entry={editing} category={category} busy={busy} direct={direct} units={units} parentId={editParentId} staffingSlots={staffingSlots} staffingRequests={staffingRequests} onSubmit={(input,basis,newParentId,targetCount,effectiveDate,orderNumber,orderDate)=>void saveEntry(input,basis,newParentId,targetCount,effectiveDate,orderNumber,orderDate)} onCancel={()=>setDialogOpen(false)}/>}</Dialog.Content></Dialog.Portal></Dialog.Root>
     <Dialog.Root open={archiveTarget!==null} onOpenChange={(next)=>{if(!next)setArchiveTarget(null);}}><Dialog.Portal><Dialog.Overlay className="dialog-overlay"/><Dialog.Content className="staffing-dialog dictionary-dialog"><div className="staffing-dialog-heading"><div><Dialog.Title>{archiveTarget?.isActive?'Архивировать элемент':'Восстановить элемент'}</Dialog.Title><Dialog.Description>Раздел: {categoryLabels[category]}</Dialog.Description></div><Dialog.Close asChild><button className="icon-button" type="button" aria-label="Закрыть окно"><FontAwesomeIcon icon={faXmark} aria-hidden="true"/></button></Dialog.Close></div>{error&&<div className="form-error" role="alert">{error}</div>}{archiveTarget&&<StructureArchiveForm entry={archiveTarget} busy={busy} direct={direct} onSubmit={(input)=>void saveStructureRequest(input)} onCancel={()=>setArchiveTarget(null)}/>}</Dialog.Content></Dialog.Portal></Dialog.Root>
   </>;
 }

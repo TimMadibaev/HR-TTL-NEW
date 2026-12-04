@@ -11,6 +11,7 @@
     "typecheck": "pnpm --filter @ttl-hr/contracts typecheck && pnpm --filter @ttl-hr/runtime-config typecheck && pnpm --filter @ttl-hr/background typecheck && pnpm --filter @ttl-hr/api typecheck && pnpm --filter @ttl-hr/worker typecheck && pnpm --filter @ttl-hr/web typecheck",
     "test": "pnpm --filter @ttl-hr/runtime-config test && pnpm --filter @ttl-hr/audit-receiver test && pnpm --filter @ttl-hr/api test && node scripts/test-indesign-print-agent.mjs && node scripts/test-legacy-profile-values.mjs",
     "test:design": "node scripts/check-design-system.mjs && node scripts/check-tajik-glyphs.mjs",
+    "test:position-count": "node --experimental-strip-types --test scripts/test-position-staffing-count.mjs",
     "test:docker-runtime": "node scripts/check-docker-runtime.mjs",
     "test:restore-drill": "node scripts/test-restore-drill.mjs",
     "test:release-rollback": "node scripts/test-release-rollback.mjs",
