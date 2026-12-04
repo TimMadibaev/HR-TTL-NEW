@@ -841,15 +841,18 @@ button:disabled { cursor: not-allowed; }
 .dictionary-branch-name { color:var(--color-text-label); font-weight:600; }
 .dictionary-delete { color:var(--color-danger); border-color:var(--color-danger-border); }
 .dictionary-pagination { display:flex; align-items:center; justify-content:flex-end; gap:12px; padding:16px 24px; border-top:1px solid var(--color-divider); color:var(--color-subtle-foreground); font-size:13px; }
-.dictionary-organization-panel { padding:24px; }
-.dictionary-section-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; margin-bottom:20px; }
-.dictionary-section-heading h2 { margin:7px 0 5px; font-size:21px; }
+.dictionary-organization-panel { padding:22px 24px; }
+.dictionary-section-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; margin-bottom:18px; }
+.dictionary-section-heading h2 { margin:5px 0 3px; font-size:21px; }
 .dictionary-section-heading > svg { color:var(--color-primary); font-size:22px; }
-.dictionary-profile-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:15px 18px; }
+.dictionary-organization-layout { display:grid; grid-template-columns:220px minmax(0,1fr); align-items:start; gap:28px; }
+.dictionary-profile-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 16px; }
 .dictionary-profile-grid label,.dictionary-form label { display:grid; gap:7px; color:var(--color-text-label); font-size:12px; font-weight:700; }
-.dictionary-profile-grid .is-full { grid-column:1 / -1; }
 .dictionary-profile-grid input { margin-top:0; }
-.dictionary-profile-form { display:grid; gap:18px; }
+.dictionary-profile-form { display:grid; gap:16px; min-width:0; }
+.dictionary-profile-group { min-width:0; margin:0; padding:0 0 16px; border:0; border-bottom:1px solid var(--color-divider); }
+.dictionary-profile-group legend { margin-bottom:12px; padding:0; color:var(--color-text); font-size:14px; font-weight:700; }
+.dictionary-profile-actions { display:flex; justify-content:flex-end; }
 .dictionary-logo-preview { display:flex; align-items:center; gap:16px; padding:14px; border:1px dashed var(--color-border-input-soft); border-radius:12px; background:var(--color-background); }
 .dictionary-logo-preview img { width:72px; height:56px; object-fit:contain; border-radius:8px; background:var(--color-surface); }
 .dictionary-logo-preview > div { display:grid; place-items:center; gap:5px; min-width:72px; color:var(--color-subtle-foreground); font-size:11px; }
@@ -862,7 +865,8 @@ button:disabled { cursor: not-allowed; }
 .dictionary-form-grid { display:grid; grid-template-columns:2fr 1fr; gap:14px; }
 .dictionary-form input:disabled { background:var(--color-muted); color:var(--color-subtle-foreground); }
 .dictionary-dialog { max-width:620px; }
-@media (max-width: 700px) { .dictionary-toolbar { align-items:stretch; flex-direction:column; padding:18px; } .dictionary-select-label { min-width:0; } .dictionary-toolbar-actions { display:grid; grid-template-columns:1fr 1fr; } .dictionary-toolbar-actions > * { justify-content:center; } .dictionary-profile-grid,.dictionary-form-grid { grid-template-columns:1fr; } .dictionary-profile-grid .is-full { grid-column:auto; } .dictionary-organization-panel { padding:18px; } .dictionary-logo-preview { align-items:flex-start; flex-direction:column; } .dictionary-pagination { justify-content:space-between; padding-inline:18px; } }
+@media (max-width: 900px) { .dictionary-organization-layout { grid-template-columns:1fr; gap:20px; } }
+@media (max-width: 700px) { .dictionary-toolbar { align-items:stretch; flex-direction:column; padding:18px; } .dictionary-select-label { min-width:0; } .dictionary-toolbar-actions { display:grid; grid-template-columns:1fr 1fr; } .dictionary-toolbar-actions > * { justify-content:center; } .dictionary-profile-grid,.dictionary-form-grid { grid-template-columns:1fr; } .dictionary-organization-panel { padding:18px; } .dictionary-logo-preview { align-items:flex-start; flex-direction:column; } .dictionary-pagination { justify-content:space-between; padding-inline:18px; } .dictionary-profile-actions > button { width:100%; justify-content:center; } }
 @media (max-width: 520px) { .admin-module-tabs { display: grid; grid-template-columns: 1fr; } .admin-module-tab { width: 100%; } }
 @media (max-width: 650px) { .organization-change-action,.organization-request-list li { align-items: stretch; flex-direction: column; } .organization-change-action > button,.organization-change-buttons > button { width: 100%; justify-content: center; } .organization-decision-form { width: 100%; padding: 14px 0 0; border-top: 1px solid var(--color-divider); border-left: 0; } }
 
@@ -1346,10 +1350,12 @@ button:disabled { cursor: not-allowed; }
 .brand-wordmark { min-width: 0; }
 .brand-wordmark small { white-space: normal; overflow-wrap: anywhere; }
 .topbar-company { max-width: 32rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.organization-logo-upload { display: flex; align-items: center; gap: 24px; margin: 24px 0 32px; }
-.organization-logo-upload .dictionary-logo-preview { width: 160px; min-height: 120px; flex-shrink: 0; justify-content: center; align-items: center; }
-.organization-logo-upload .dictionary-logo-preview img { width: 128px; height: 96px; }
-.organization-logo-controls { display: grid; justify-items: start; gap: 12px; }
+.organization-logo-upload { display:grid; gap:14px; margin:0; padding:16px; border:1px solid var(--color-divider); border-radius:14px; background:var(--color-background); }
+.organization-logo-upload .dictionary-logo-preview { width:100%; min-height:120px; justify-content:center; align-items:center; }
+.organization-logo-upload .dictionary-logo-preview img { width:128px; height:96px; }
+.organization-logo-controls { display:grid; gap:10px; }
 .organization-logo-controls h3, .organization-logo-controls p { margin: 0; }
-.organization-logo-controls .detail-muted { max-width: 580px; }
-@media (max-width: 700px) { .organization-logo-upload { align-items: flex-start; flex-direction: column; gap: 16px; } }
+.organization-logo-controls h3 { font-size:14px; }
+.organization-logo-controls .detail-muted { font-size:12px; line-height:1.45; }
+.organization-logo-controls .primary-button { justify-content:center; width:100%; }
+@media (min-width: 701px) and (max-width: 900px) { .organization-logo-upload { grid-template-columns:120px minmax(0,1fr); align-items:center; } .organization-logo-upload .dictionary-logo-preview { min-height:105px; } }
