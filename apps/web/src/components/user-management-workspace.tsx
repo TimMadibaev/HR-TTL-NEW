@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCircleCheck, faKey, faPlus, faRotateRight, faShieldHalved, faUserCheck, faUserLock, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { QRCodeSVG } from 'qrcode.react';
 import type { AuthSession, CreateManagedUser, ManagedUser, ResetManagedUserPassword, UpdateManagedUser, UserRole } from '@ttl-hr/contracts';
 import { getEmployees } from '@/lib/employees';
 import { createManagedUser, getManagedUsers, resetManagedUserPassword, updateManagedUser } from '@/lib/user-management';
@@ -47,7 +48,7 @@ function UserForm({ user, employees, onSubmit, busy, onCancel }: {
       {user && <label><input name="active" type="checkbox" defaultChecked={user.active} /> Учётная запись включена</label>}
       <label><input name="totpEnabled" type="checkbox" defaultChecked={user?.totpEnabled ?? true} /> Требовать код 2FA при входе</label>
     </div>
-    <p className="detail-muted">Пароль должен содержать минимум 12 символов. При включении 2FA система покажет одноразовый URI для приложения-аутентификатора после сохранения.</p>
+    <p className="detail-muted">Пароль должен содержать минимум 12 символов. При включении 2FA после сохранения появятся QR-код и URI для приложения-аутентификатора.</p>
     <div className="staffing-dialog-actions"><button className="secondary-button" type="button" onClick={onCancel}>Отмена</button><button className="primary-button" type="submit" disabled={busy}>{busy ? 'Сохраняем…' : user ? 'Сохранить изменения' : 'Создать пользователя'}</button></div>
   </form>;
 }
@@ -104,7 +105,14 @@ export function UserManagementContent({ session, compact = false }: { session: A
     {!compact && <div className="content-heading"><div><div className="section-eyebrow">АДМИНИСТРИРОВАНИЕ</div><h1>Пользователи системы</h1><p>Создавайте учётные записи, назначайте роли и управляйте безопасностью входа.</p></div><button className="secondary-button" type="button" onClick={() => void refresh()} disabled={loading}><FontAwesomeIcon icon={faRotateRight} aria-hidden="true" /> Обновить</button></div>}
     {!compact && <div className="approval-summary"><FontAwesomeIcon icon={faShieldHalved} aria-hidden="true" /><span>Изменения аккаунтов доступны по вашей роли и записываются в журнал. Администратор всегда видит все данные.</span></div>}
     {error && <div className="form-error approval-feedback" role="alert">{error}</div>}{notice && <div className="approval-success approval-feedback" role="status"><FontAwesomeIcon icon={faCircleCheck} aria-hidden="true" /> {notice}</div>}
-    {setupUri && <section className="employee-info-panel user-management-setup" role="status"><div><h2>Настройка 2FA</h2><p>Скопируйте URI в приложение-аутентификатор. После закрытия окна URI больше не будет показан.</p><code>{setupUri}</code></div><button className="secondary-button" type="button" onClick={() => setSetupUri(null)}>Понятно</button></section>}
+    {setupUri && <section className="employee-info-panel user-management-setup" role="status">
+      <div><h2>Настройка 2FA</h2><p>Сканируйте QR-код в приложении-аутентификаторе или используйте URI для ручной настройки.</p></div>
+      <div className="user-management-setup-content">
+        <div className="user-management-setup-qr"><QRCodeSVG value={setupUri} size={192} level="M" marginSize={4} title="QR-код для настройки 2FA" /></div>
+        <div className="user-management-setup-manual"><strong>URI для ручной настройки</strong><code>{setupUri}</code><p>После нажатия «Понятно» QR-код и URI больше не будут показаны.</p></div>
+      </div>
+      <button className="secondary-button" type="button" onClick={() => setSetupUri(null)}>Понятно</button>
+    </section>}
     <section className="employee-info-panel user-management-security"><div><h2>Доступ к операциям</h2><p className="detail-muted">Доступ определяется вашей активной сессией, ролью и настроенными правами. Повторный ввод пароля не требуется.</p></div>{verified ? <p className="security-verified"><FontAwesomeIcon icon={faUserCheck} aria-hidden="true" /> Сессия подтверждена.</p> : <ReauthBox csrfToken={session.csrfToken} onVerified={setVerifiedUntil} />}</section>
     <section className="user-management-summary" aria-label="Сводка пользователей"><article><span>Всего записей</span><strong>{users.length}</strong></article><article><span>Активных</span><strong>{activeCount}</strong></article><article><span>С 2FA</span><strong>{mfaCount}</strong></article></section>
     <section className="employee-info-panel user-management-panel"><div className="user-management-heading"><div><h2>Учётные записи</h2><p className="detail-muted">Роль определяет базовые возможности, а детальные ограничения на данные настраиваются в разделе «Права доступа».</p></div><button className="primary-button" type="button" disabled={!verified} onClick={() => requireReauth(() => setCreateOpen(true))}><FontAwesomeIcon icon={faPlus} aria-hidden="true" /> Добавить пользователя</button></div>
