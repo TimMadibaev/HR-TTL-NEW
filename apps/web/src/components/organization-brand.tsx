@@ -21,4 +21,4 @@ export function OrganizationBrandProvider({children}:{children:ReactNode}) {
   return <IdentityContext.Provider value={identity}>{children}</IdentityContext.Provider>;
 }
 export function useOrganizationBrand(){return useContext(IdentityContext);}
-export function OrganizationName({short=false}:{short?:boolean}){const brand=useOrganizationBrand();return <>{short?brand.shortName:brand.legalNameRu}</>;}
+export function OrganizationName({short=false,cyrillicShort=false}:{short?:boolean;cyrillicShort?:boolean}){const brand=useOrganizationBrand();return <>{short?(cyrillicShort&&brand.shortName==='TTL'?'ТТЛ':brand.shortName):brand.legalNameRu}</>;}
