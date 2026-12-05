@@ -16,6 +16,20 @@ export function departmentHierarchyRows(roots: OrganizationNode[], includeArchiv
   return roots.flatMap((root) => visit(root, 0, null));
 }
 
+/** Keep units with child branches compact until their row is expanded. */
+export function compactDepartmentHierarchyRows(rows: DepartmentHierarchyRow[], expandedIds: ReadonlySet<string>): DepartmentHierarchyRow[] {
+  const byId = new Map(rows.map((row) => [row.node.id, row]));
+  const collapsible = new Set(rows.filter((row, index) => row.node.kind === 'unit' && rows[index + 1]?.depth > row.depth).map((row) => row.node.id));
+  return rows.filter((row) => {
+    let parentId = row.parentId;
+    while (parentId) {
+      if (collapsible.has(parentId) && !expandedIds.has(parentId)) return false;
+      parentId = byId.get(parentId)?.parentId ?? null;
+    }
+    return true;
+  });
+}
+
 export function canMoveDepartment(roots: OrganizationNode[], sourceId: string, targetId: string): boolean {
   function find(nodes: OrganizationNode[], id: string, parentId: string | null): { node: OrganizationNode; parentId: string | null } | null {
     for (const node of nodes) {

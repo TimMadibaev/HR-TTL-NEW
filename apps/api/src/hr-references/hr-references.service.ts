@@ -97,7 +97,7 @@ export class HrReferencesService {
       while(current&&!seen.has(current)){
         seen.add(current);const parent=activeByNode.get(current);
         if(!parent)break;
-        if(parent.kind==='unit')return parent.name;
+        if(parent.kind==='unit'||current==='ceo')return parent.name;
         current=parent.parentId;
       }
       return null;

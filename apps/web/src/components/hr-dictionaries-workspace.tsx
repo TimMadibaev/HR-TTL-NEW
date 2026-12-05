@@ -28,6 +28,10 @@ function structureUnits(nodes:OrganizationNode[]):Array<{id:string;name:string}>
     ?[...(node.kind==='unit'?[{id:node.id,name:node.name}]:[]),...structureUnits(node.children)]:[])
     .sort((a,b)=>alphabetical.compare(a.name,b.name));
 }
+function positionParents(nodes:OrganizationNode[]):Array<{id:string;name:string}>{
+  const ceo=nodes.find((node)=>node.id==='ceo'&&node.kind==='position'&&node.effectiveStatus==='active');
+  return [...(ceo?[{id:ceo.id,name:`${ceo.name} · прямое подчинение`}]:[]),...structureUnits(nodes)];
+}
 function parentOf(nodes:OrganizationNode[],nodeId:string,parentId:string|null=null):string|null|undefined{
   for(const node of nodes){
     if(node.id===nodeId)return parentId;
@@ -57,7 +61,7 @@ function EntryForm({entry,category,busy,direct,units,parentId,staffingSlots,staf
     onSubmit({category,code:structured?entry?.code??'':entry?.code??newCode,nameRu:submittedNameRu,nameTg:String(data.get('nameTg')??'').trim()||null,...(structured?{}:{nameEn:entry?.nameEn??null,sortOrder:entry?.sortOrder??0})},String(data.get('basis')??'').trim(),category==='position'&&entry?selectedParentId:null,targetCount??0,String(data.get('effectiveDate')??localDate()),String(data.get('orderNumber')??'').trim(),String(data.get('orderDate')??''));}}>
     <label>Название (русский)<input name="nameRu" value={structured?nameRu:undefined} defaultValue={structured?undefined:entry?.nameRu??''} onChange={structured?(event)=>setNameRu(event.target.value):undefined} required minLength={structured?2:1} maxLength={structured?200:240} /></label>
     <label>Название (таджикский)<input name="nameTg" value={nameTg} onChange={(event)=>setNameTg(event.target.value)} maxLength={240} /></label>
-    {category==='position'&&entry&&<label>Подразделение (отдел или департамент)<select name="parentId" value={selectedParentId} onChange={(event)=>setSelectedParentId(event.target.value)} required><option value="" disabled>Выберите подразделение</option>{units.map((unit)=><option key={unit.id} value={unit.id}>{unit.name}</option>)}</select></label>}
+    {category==='position'&&entry&&<label>Подчинение<select name="parentId" value={selectedParentId} onChange={(event)=>setSelectedParentId(event.target.value)} required><option value="" disabled>Выберите руководителя или подразделение</option>{units.map((unit)=><option key={unit.id} value={unit.id}>{unit.name}</option>)}</select></label>}
     {staffing&&<div className="dictionary-staffing-control"><label>Количество штатных единиц<input name="targetCount" type="number" min={occupiedCount} max={500} step={1} required value={targetCountText} onChange={(event)=>setTargetCountText(event.target.value)} disabled={staffing.pending.length>0}/></label><p className="detail-muted">Сейчас: {staffing.current.length}. Занято: {occupiedCount}. Свободно: {staffing.current.length-occupiedCount}.</p><p className="detail-muted">{staffing.pending.length?`Незавершённых проектов: ${staffing.pending.length}. Новое количество можно задать после их завершения.`:countDifference>0?`Будет создано ${countDifference} новых штатных единиц. ${direct?'Администратор применит изменения по приказу.':'Каждая единица будет отправлена директору отдельным проектом.'}`:countDifference<0?`Будет закрыто ${Math.abs(countDifference)} свободных штатных единиц. ${direct?'Администратор применит изменения по приказу.':'Каждая единица будет отправлена директору отдельным проектом.'}`:'Укажите новое количество, чтобы увидеть план изменения.'}</p></div>}
     {(structuralChange||countChange)&&<><label>Дата вступления в силу<input name="effectiveDate" type="date" min={localDate()} defaultValue={localDate()} required/></label><label>Основание изменения<textarea name="basis" required minLength={3} maxLength={2000} rows={3} placeholder="Например, приказ об изменении штатного расписания" /></label></>}
     {countChange&&direct&&<div className="dictionary-form-grid"><label>Номер приказа<input name="orderNumber" required maxLength={100}/></label><label>Дата приказа<input name="orderDate" type="date" defaultValue={localDate()} required/></label></div>}
@@ -75,8 +79,9 @@ function StructureCreateForm({category,units,busy,direct,onSubmit,onCancel}:{cat
       newName:String(data.get('nameRu')).trim(),newNameTg:String(data.get('nameTg')??'').trim(),
       effectiveDate:String(data.get('effectiveDate')),basis:String(data.get('basis')).trim(),idempotencyKey:`dict-${crypto.randomUUID()}`});
   }}>
-    <label>Родительское подразделение<select name="parentId" required defaultValue=""><option value="" disabled>Выберите подразделение</option>
+    <label>{category==='position'?'Подчинение':'Родительское подразделение'}<select name="parentId" required defaultValue=""><option value="" disabled>{category==='position'?'Выберите руководителя или подразделение':'Выберите подразделение'}</option>
       {units.map((unit)=><option key={unit.id} value={unit.id}>{unit.name}</option>)}</select></label>
+    {category==='position'&&<p className="detail-muted">Если должность с таким названием уже есть, увеличьте количество штатных единиц в её карточке.</p>}
     <label>Название (русский)<input name="nameRu" required minLength={2} maxLength={200}/></label>
     <label>Название (таджикский)<input name="nameTg" maxLength={240}/></label>
     <label>Дата вступления в силу<input name="effectiveDate" type="date" min={localDate()} defaultValue={localDate()} required/></label>
@@ -209,7 +214,7 @@ export function HrDictionariesContent({session}:{session:AuthSession}){
   async function openCreate(){
     setError(null);setEditing(null);
     if(isStructureCategory(category)){
-      try{const tree=await getOrganizationTree();const availableUnits=structureUnits(tree.roots);
+      try{const tree=await getOrganizationTree();const availableUnits=category==='position'?positionParents(tree.roots):structureUnits(tree.roots);
         if(!availableUnits.length){setError('В действующей структуре нет подразделений для добавления элемента.');return;}
         setUnits(availableUnits);}
       catch(cause){setError(cause instanceof Error?cause.message:'Не удалось загрузить подразделения.');return;}
@@ -233,7 +238,7 @@ export function HrDictionariesContent({session}:{session:AuthSession}){
   async function saveProfile(input:Partial<Omit<HrOrganizationProfile,'id'|'updatedAt'>>){setProfileBusy(true);setError(null);try{const next=await updateHrOrganizationProfile(input,session.csrfToken);setProfile(next);window.dispatchEvent(new Event(BRAND_CHANGED));setNotice('Профиль организации сохранён.');}catch(cause){setError(cause instanceof Error?cause.message:'Не удалось сохранить профиль организации.');}finally{setProfileBusy(false);}}
   async function openEdit(entry:HrReferenceEntry){setError(null);setEditParentId(null);
     if(category==='position'){
-      try{const [tree,staffing,changes]=await Promise.all([getOrganizationTree(),getStaffing(),getStaffingChangeRequests()]);const availableUnits=structureUnits(tree.roots);const currentParent=parentOf(tree.roots,entry.sourceNodeId??'');
+      try{const [tree,staffing,changes]=await Promise.all([getOrganizationTree(),getStaffing(),getStaffingChangeRequests()]);const availableUnits=positionParents(tree.roots);const currentParent=parentOf(tree.roots,entry.sourceNodeId??'');
         if(!currentParent||!availableUnits.some((unit)=>unit.id===currentParent)){setError('Не удалось определить действующее подразделение должности. Обновите структуру компании.');return;}
         setUnits(availableUnits);setEditParentId(currentParent);setStaffingSlots(staffing.items);setStaffingRequests(changes.items);
       }catch(cause){setError(cause instanceof Error?cause.message:'Не удалось загрузить должность и штатные единицы.');return;}

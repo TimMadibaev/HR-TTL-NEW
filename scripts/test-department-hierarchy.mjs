@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { approvedStructure } from '../packages/contracts/dist/index.js';
-import { canMoveDepartment, departmentHierarchyRows } from '../apps/web/src/lib/department-hierarchy.ts';
+import { canMoveDepartment, compactDepartmentHierarchyRows, departmentHierarchyRows } from '../apps/web/src/lib/department-hierarchy.ts';
 
 test('department hierarchy follows the approved leadership branches from the workbook', () => {
   const rows = departmentHierarchyRows(approvedStructure.roots);
@@ -23,4 +23,15 @@ test('a department can move under a director but not under itself or its descend
   const archived = structuredClone(roots);
   archived[0].children.find((node) => node.id === 'technical-director').children.find((node) => node.id === 'billing').effectiveStatus = 'archived';
   assert.equal(canMoveDepartment(archived, 'billing', 'deputy'), false);
+});
+
+test('nested departments start compact and expand without hiding sibling branches', () => {
+  const rows = departmentHierarchyRows(approvedStructure.roots);
+  const compact = compactDepartmentHierarchyRows(rows, new Set());
+  assert.equal(compact.some(({ node }) => node.id === 'marketing'), true);
+  assert.equal(compact.some(({ node }) => node.id === 'marketing-research'), false);
+  assert.equal(compact.some(({ node }) => node.id === 'billing'), true);
+  const expanded = compactDepartmentHierarchyRows(rows, new Set(['marketing']));
+  assert.equal(expanded.some(({ node }) => node.id === 'marketing-research'), true);
+  assert.equal(expanded.some(({ node }) => node.id === 'marketing-ads'), true);
 });

@@ -881,10 +881,14 @@ button:disabled { cursor: not-allowed; }
 .dictionary-hierarchy-intro p { margin:0; max-width:760px; color:var(--color-subtle-foreground); font-size:13px; line-height:1.55; }
 .dictionary-hierarchy-intro > span { flex:none; color:var(--color-primary-deep); font-size:12px; font-weight:700; }
 .dictionary-hierarchy-table { min-width:790px; }
+.dictionary-hierarchy-table td { padding-block:8px; }
 .dictionary-hierarchy-table td:first-child { width:auto; color:var(--color-text); }
 .dictionary-hierarchy-table td:nth-child(2) { min-width:180px; }
 .dictionary-hierarchy-table td:last-child { width:188px; }
 .dictionary-hierarchy-name { display:flex; align-items:center; gap:10px; min-width:0; padding-inline-start:var(--hierarchy-indent,0); }
+.dictionary-branch-toggle,.dictionary-branch-placeholder { display:inline-grid; flex:none; place-items:center; width:42px; height:42px; }
+.dictionary-branch-toggle { border:1px solid transparent; border-radius:9px; background:transparent; color:var(--color-text-label); cursor:pointer; }
+.dictionary-branch-toggle:hover,.dictionary-branch-toggle:focus-visible { border-color:var(--color-border-input-soft); background:var(--color-surface); color:var(--color-primary); }
 .dictionary-depth-1 { --hierarchy-indent:18px; }
 .dictionary-depth-2 { --hierarchy-indent:36px; }
 .dictionary-depth-3 { --hierarchy-indent:54px; }

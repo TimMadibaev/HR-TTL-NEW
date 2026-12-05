@@ -86,6 +86,36 @@ test('department move may target a leadership position from the approved hierarc
   assert.equal(inserted,true);assert.equal(result.newParentId,'deputy');
 });
 
+test('a new deputy position may report directly to the general director',async()=>{
+  const actor:AuthUser={id:'00000000-0000-4000-8000-000000000001',email:'hr@example.invalid',displayName:'HR',role:'hr_admin'};
+  let inserted=false;
+  const db={pool:{query:async(sql:string,params:unknown[]=[])=>{
+    if(sql.includes('::date::text today'))return {rows:[{today:'2026-12-05'}],rowCount:1};
+    if(sql.includes('FROM organization_node_versions'))return {rows:[{id:'v1',node_id:'ceo',parent_id:null,status:'active',effective_from:'2026-01-01',effective_to:null,version:1}],rowCount:1};
+    if(sql.includes('INSERT INTO organization_change_requests')){
+      assert.equal(params[1],'ceo');assert.equal(params[2],'create');assert.equal(params[11],'ceo');assert.equal(params[12],'position');inserted=true;
+      return {rows:[],rowCount:1};
+    }
+    if(sql.includes('INSERT INTO organization_audit_events'))return {rows:[],rowCount:1};
+    if(sql.includes('FROM organization_change_requests'))return {rows:[{
+      id:'00000000-0000-4000-8000-000000000007',node_id:'ceo',node_name:'Заместитель генерального директора по развитию',
+      action:'create',new_name:'Заместитель генерального директора по развитию',new_name_tg:'Муовини директори генералӣ оид ба рушд',
+      new_parent_id:'ceo',new_kind:'position',status:'pending_approval',effective_date:'2026-12-05',basis:'Приказ №5',
+      created_by_name:'HR',created_at:new Date('2026-12-05T00:00:00Z'),decided_by_name:null,decided_at:null,
+      rejection_reason:null,conflict_reason:null,order_number:null,order_date:null,
+    }],rowCount:1};
+    throw new Error(`Unexpected query: ${sql}`);
+  }}} as unknown as DatabaseService;
+  const service=new OrganizationService(db);
+  service.tree=async()=>({snapshotVersion:'2026-05-19',source:'approved-company-structure',roots:[{
+    id:'ceo',name:'Генеральный директор',kind:'position',status:'active',effectiveStatus:'active',children:[],
+  }]} as OrganizationTree);
+  const result=await service.createRequest({nodeId:'ceo',action:'create',newKind:'position',
+    newName:'Заместитель генерального директора по развитию',newNameTg:'Муовини директори генералӣ оид ба рушд',
+    effectiveDate:'2026-12-05',basis:'Приказ №5',idempotencyKey:'new-deputy-1'},actor);
+  assert.equal(inserted,true);assert.equal(result.newParentId,'ceo');
+});
+
 test('tree uses the parent effective today while a future move is approved',async()=>{
   const db={pool:{query:async(sql:string)=>{
     if(sql.includes('UPDATE organization_change_requests'))return {rows:[],rowCount:0};

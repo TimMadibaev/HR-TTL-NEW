@@ -13,6 +13,8 @@ test('dragging a department opens a move request without changing the structure'
     const response = path === '/api/v1/auth/session'
       ? { user: { id: '00000000-0000-4000-8000-000000000001', email: 'admin@example.invalid', displayName: 'Admin', role: 'platform_admin' }, csrfToken: 'test-csrf' }
       : path === '/api/v1/organization/tree' ? approvedStructure
+      : path === '/api/v1/hr-references/catalog' && url.searchParams.get('category') === 'position'
+        ? { category: 'position', total: 0, items: [] }
       : path === '/api/v1/hr-references/catalog' ? { category: 'department', total: 1, items: [{
           id: '00000000-0000-4000-8000-000000000002', category: 'department', code: 'marketing', nameRu: 'Департамент маркетинга', nameTg: 'Департаменти маркетинг', nameEn: null,
           sourceNodeId: 'marketing', parentName: 'Генеральный директор', sortOrder: 1, isActive: true, canRestore: false, usageCount: 1,
@@ -34,6 +36,11 @@ test('dragging a department opens a move request without changing the structure'
   const source = page.getByRole('button', { name: 'Перетащить подразделение «Департамент маркетинга»' });
   const destination = page.getByRole('row').filter({ hasText: 'Заместитель генерального директора' }).first();
   await expect(source).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Отдел исследований и аналитики' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Развернуть Департамент маркетинга' }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Отдел исследований и аналитики' })).toBeVisible();
+  await page.getByRole('button', { name: 'Свернуть Департамент маркетинга' }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Отдел исследований и аналитики' })).toHaveCount(0);
   await source.scrollIntoViewIfNeeded();
   await destination.scrollIntoViewIfNeeded();
   const sourceBox = await source.boundingBox();
@@ -53,4 +60,11 @@ test('dragging a department opens a move request without changing the structure'
   await page.getByRole('button', { name: 'Переместить подразделение: Департамент маркетинга' }).click();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Новое подчинение')).toHaveValue('');
+  await dialog.getByRole('button', { name: 'Отмена' }).click();
+
+  await page.locator('.dictionary-select-label select').selectOption('position');
+  await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Добавить элемент' }).getByLabel('Подчинение'))
+    .toContainText('Генеральный директор · прямое подчинение');
+  expect(writeRequests).toBe(0);
 });
