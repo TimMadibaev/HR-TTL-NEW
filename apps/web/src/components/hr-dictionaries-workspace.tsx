@@ -11,7 +11,7 @@ import { getHrOrganizationProfile, getHrReferenceCatalog, archiveHrReference, up
 import { EmployeeShell } from './employee-shell';
 import { BRAND_CHANGED } from './organization-brand';
 import { OrganizationLogoUpload } from './organization-logo-upload';
-import { referenceRows } from '@/lib/hr-reference-rows';
+import { referenceRows, type HrReferenceRow } from '@/lib/hr-reference-rows';
 import { createStaffingChangeRequest, decideStaffingChangeRequest, getStaffing, getStaffingChangeRequests } from '@/lib/staffing';
 import { planPositionStaffingCount, positionStaffingState } from '@/lib/position-staffing-count';
 import { canMoveDepartment, departmentHierarchyRows } from '@/lib/department-hierarchy';
@@ -38,6 +38,10 @@ function parentOf(nodes:OrganizationNode[],nodeId:string,parentId:string|null=nu
     const found=parentOf(node.children,nodeId,node.id);
     if(found!==undefined)return found;
   }
+  return undefined;
+}
+function nodeById(nodes:OrganizationNode[],id:string):OrganizationNode|undefined{
+  for(const node of nodes){if(node.id===id)return node;const child=nodeById(node.children,id);if(child)return child;}
   return undefined;
 }
 
@@ -68,6 +72,28 @@ function EntryForm({entry,category,busy,direct,units,parentId,staffingSlots,staf
     {structured&&<p className="detail-muted">Таджикское название сохраняется сразу. {structuralChange?(direct?'Изменение структуры применится после сохранения.':'Изменение структуры вступит в силу после утверждения генеральным директором.'):'Смена подразделения или русского названия потребует основания.'}</p>}
     <div className="staffing-dialog-actions"><button className="secondary-button" type="button" onClick={onCancel}>Отмена</button><button className="primary-button" type="submit" disabled={busy||(category==='position'&&Boolean(entry)&&!selectedParentId)||(countChange&&(structuralChange||translationChanged))}><FontAwesomeIcon icon={faFloppyDisk} aria-hidden="true" />{busy?'Сохраняем…':countChange?'Подготовить изменение штата':structuralChange?(direct?'Сохранить и применить':'Сохранить и отправить директору'):'Сохранить'}</button></div>
     {countChange&&(structuralChange||translationChanged)&&<p className="field-error" role="alert">Сначала сохраните изменение количества отдельно от названия и подразделения.</p>}
+  </form>;
+}
+
+function PositionGroupRenameForm({row,busy,direct,onSubmit,onCancel}:{row:HrReferenceRow;busy:boolean;direct:boolean;
+  onSubmit:(input:{nameRu:string;nameTg:string|null;changeTg:boolean;effectiveDate:string;basis:string})=>void;onCancel:()=>void}){
+  const [nameRu,setNameRu]=useState(row.nameRu);
+  const [nameTg,setNameTg]=useState(row.nameTg??'');
+  const renaming=nameRu.trim()!==row.nameRu;
+  const changingTg=row.translationConflict?nameTg.trim().length>0:nameTg.trim()!==(row.nameTg??'');
+  const activeCount=row.entries.filter((entry)=>entry.isActive).length;
+  return <form className="dictionary-form" onSubmit={(event)=>{event.preventDefault();const data=new FormData(event.currentTarget);
+    onSubmit({nameRu:nameRu.trim(),nameTg:nameTg.trim()||null,changeTg:changingTg,
+      effectiveDate:String(data.get('effectiveDate')??localDate()),basis:String(data.get('basis')??'').trim()});}}>
+    <p className="detail-muted">Изменение коснётся {activeCount} действующих веток этой должности. Штатные единицы и сотрудники сохранятся.</p>
+    <label>Название (русский)<input name="nameRu" value={nameRu} onChange={(event)=>setNameRu(event.target.value)} required minLength={2} maxLength={200}/></label>
+    <label>Название (таджикский)<input name="nameTg" value={nameTg} onChange={(event)=>setNameTg(event.target.value)} maxLength={240}/></label>
+    {row.translationConflict&&<p className="detail-muted">В ветках разные таджикские названия. Оставьте поле пустым, чтобы сохранить их, или укажите единый перевод.</p>}
+    {renaming&&<><label>Дата вступления в силу<input name="effectiveDate" type="date" min={localDate()} defaultValue={localDate()} required/></label>
+      <label>Основание изменения<textarea name="basis" required minLength={3} maxLength={2000} rows={3} placeholder="Например, приказ об изменении штатного расписания"/></label>
+      <p className="detail-muted">{direct?'Администратор применит название в каждой ветке с указанной даты.':'Для каждой ветки будет создан проект на утверждение генеральному директору.'}</p></>}
+    <div className="staffing-dialog-actions"><button className="secondary-button" type="button" onClick={onCancel}>Отмена</button>
+      <button className="primary-button" type="submit" disabled={busy||!activeCount||(!renaming&&!changingTg)}><FontAwesomeIcon icon={faFloppyDisk} aria-hidden="true"/>{busy?'Сохраняем…':renaming?(direct?'Сохранить во всех ветках':'Отправить директору'):'Сохранить перевод'}</button></div>
   </form>;
 }
 
@@ -146,7 +172,7 @@ export function HrDictionariesContent({session}:{session:AuthSession}){
     const sync=()=>setSection(window.location.hash==='#organization-profile'?'organization':'catalog');
     sync();window.addEventListener('hashchange',sync);return()=>window.removeEventListener('hashchange',sync);
   },[]);
-  const [category,setCategory]=useState<HrReferenceCategory>('department'); const [items,setItems]=useState<HrReferenceEntry[]>([]); const [hierarchy,setHierarchy]=useState<OrganizationTree|null>(null); const [profile,setProfile]=useState<HrOrganizationProfile|null>(null); const [loading,setLoading]=useState(true); const [busy,setBusy]=useState(false); const [error,setError]=useState<string|null>(null); const [notice,setNotice]=useState<string|null>(null); const [editing,setEditing]=useState<HrReferenceEntry|null>(null); const [editParentId,setEditParentId]=useState<string|null>(null); const [staffingSlots,setStaffingSlots]=useState<StaffingSlot[]>([]); const [staffingRequests,setStaffingRequests]=useState<StaffingChangeRequest[]>([]); const [renameKey,setRenameKey]=useState(''); const [dialogOpen,setDialogOpen]=useState(false); const [archiveTarget,setArchiveTarget]=useState<HrReferenceEntry|null>(null); const [movingNode,setMovingNode]=useState<OrganizationNode|null>(null); const [moveParentId,setMoveParentId]=useState(''); const [units,setUnits]=useState<Array<{id:string;name:string}>>([]); const [showArchived,setShowArchived]=useState(false); const [profileBusy,setProfileBusy]=useState(false); const [page,setPage]=useState(1); const [expandedGroup,setExpandedGroup]=useState<string|null>(null); const pageSize=18;
+  const [category,setCategory]=useState<HrReferenceCategory>('department'); const [items,setItems]=useState<HrReferenceEntry[]>([]); const [hierarchy,setHierarchy]=useState<OrganizationTree|null>(null); const [profile,setProfile]=useState<HrOrganizationProfile|null>(null); const [loading,setLoading]=useState(true); const [busy,setBusy]=useState(false); const [error,setError]=useState<string|null>(null); const [notice,setNotice]=useState<string|null>(null); const [editing,setEditing]=useState<HrReferenceEntry|null>(null); const [positionGroup,setPositionGroup]=useState<HrReferenceRow|null>(null); const [groupRenameKey,setGroupRenameKey]=useState(''); const [editParentId,setEditParentId]=useState<string|null>(null); const [staffingSlots,setStaffingSlots]=useState<StaffingSlot[]>([]); const [staffingRequests,setStaffingRequests]=useState<StaffingChangeRequest[]>([]); const [renameKey,setRenameKey]=useState(''); const [dialogOpen,setDialogOpen]=useState(false); const [archiveTarget,setArchiveTarget]=useState<HrReferenceEntry|null>(null); const [movingNode,setMovingNode]=useState<OrganizationNode|null>(null); const [moveParentId,setMoveParentId]=useState(''); const [units,setUnits]=useState<Array<{id:string;name:string}>>([]); const [showArchived,setShowArchived]=useState(false); const [profileBusy,setProfileBusy]=useState(false); const [page,setPage]=useState(1); const [expandedGroup,setExpandedGroup]=useState<string|null>(null); const pageSize=18;
   useEffect(()=>{void getAdminApprovalPolicy().then((enabled)=>setDirect(enabled&&session.user.role==='platform_admin')).catch(()=>setError('Не удалось загрузить настройку согласования.'));},[session.user.role]);
   async function refresh(nextCategory=category){setLoading(true);setError(null);try{const [catalog,org,tree]=await Promise.all([getHrReferenceCatalog(nextCategory,true),profile?Promise.resolve(profile):getHrOrganizationProfile(),nextCategory==='department'?getOrganizationTree():Promise.resolve(null)]);setItems(catalog.items);setProfile(org);if(tree)setHierarchy(tree);setPage(1);setExpandedGroup(null);}catch(cause){setError(cause instanceof Error?cause.message:'Не удалось загрузить справочники.');}finally{setLoading(false);}}
   // Initial synchronization loads the protected catalog and organization profile.
@@ -202,6 +228,36 @@ export function HrDictionariesContent({session}:{session:AuthSession}){
         :translationSaved?`Таджикское название сохранено, но проект изменения структуры не создан: ${message}`:message);
     }finally{setBusy(false);}
   }
+  async function savePositionGroup(input:{nameRu:string;nameTg:string|null;changeTg:boolean;effectiveDate:string;basis:string}){
+    if(!positionGroup)return;
+    const active=positionGroup.entries.filter((entry)=>entry.isActive);
+    const renaming=input.nameRu!==positionGroup.nameRu;
+    if(renaming&&active.some((entry)=>!entry.sourceNodeId)){setError('Не найдена ветка структуры для одной из должностей.');return;}
+    setBusy(true);setError(null);setNotice(null);
+    let translations=0;let requests=0;let decisions=0;
+    try{
+      if(input.changeTg)for(const entry of active){
+        if(entry.nameTg===input.nameTg)continue;
+        await upsertHrReference({category:'position',code:entry.code,nameRu:entry.nameRu,nameTg:input.nameTg},session.csrfToken);
+        translations++;
+      }
+      if(renaming)for(const entry of active){
+        const request=await createOrganizationChangeRequest({nodeId:entry.sourceNodeId!,action:'rename',newName:input.nameRu,
+          effectiveDate:input.effectiveDate,basis:input.basis,idempotencyKey:`${groupRenameKey}-${entry.id}`},session.csrfToken);
+        requests++;
+        if(direct){const decided=await decideOrganizationChangeRequest(request.id,{decision:'approve'},session.csrfToken);
+          if(decided.status==='conflicted')throw new Error(`Ветка «${entry.parentName??entry.nameRu}» изменилась. Проверьте проект в разделе «Структура компании».`);
+          decisions++;}
+      }
+      setPositionGroup(null);await refresh();
+      setNotice(renaming?(direct?`Название сохранено для ${decisions} веток. Оно вступит в силу с указанной даты.`:`Проектов переименования отправлено директору: ${requests}.`)
+        :`Таджикский перевод сохранён для ${translations} веток.`);
+    }catch(cause){
+      const message=cause instanceof Error?cause.message:'Не удалось изменить должность.';
+      setPositionGroup(null);await refresh().catch(()=>undefined);
+      setError(`Изменено переводов: ${translations}; создано проектов: ${requests}; применено решений: ${decisions}. Остальные ветки не изменены. ${message}`);
+    }finally{setBusy(false);}
+  }
   async function saveStructureRequest(input:CreateOrganizationChangeRequest){
     setBusy(true);setError(null);setNotice(null);
     try{const request=await createOrganizationChangeRequest(input,session.csrfToken);
@@ -239,7 +295,12 @@ export function HrDictionariesContent({session}:{session:AuthSession}){
   async function openEdit(entry:HrReferenceEntry){setError(null);setEditParentId(null);
     if(category==='position'){
       try{const [tree,staffing,changes]=await Promise.all([getOrganizationTree(),getStaffing(),getStaffingChangeRequests()]);const availableUnits=positionParents(tree.roots);const currentParent=parentOf(tree.roots,entry.sourceNodeId??'');
-        if(!currentParent||!availableUnits.some((unit)=>unit.id===currentParent)){setError('Не удалось определить действующее подразделение должности. Обновите структуру компании.');return;}
+        if(!currentParent){setError('Не удалось определить действующее подразделение должности. Обновите структуру компании.');return;}
+        if(!availableUnits.some((unit)=>unit.id===currentParent)){
+          const parentNode=nodeById(tree.roots,currentParent);
+          if(!parentNode||parentNode.effectiveStatus!=='active'){setError('Не удалось определить действующее подразделение должности. Обновите структуру компании.');return;}
+          availableUnits.unshift({id:parentNode.id,name:`${parentNode.name} · текущее подчинение`});
+        }
         setUnits(availableUnits);setEditParentId(currentParent);setStaffingSlots(staffing.items);setStaffingRequests(changes.items);
       }catch(cause){setError(cause instanceof Error?cause.message:'Не удалось загрузить должность и штатные единицы.');return;}
     }
@@ -257,13 +318,14 @@ export function HrDictionariesContent({session}:{session:AuthSession}){
           <button className="primary-button" type="button" onClick={()=>void openCreate()}><FontAwesomeIcon icon={faPlus} aria-hidden="true"/> Добавить</button></div></div>
       {loading?<p className="detail-muted">Загружаем справочник…</p>:category==='department'&&hierarchy?<DepartmentHierarchy tree={hierarchy} entries={items} includeArchived={showArchived} busy={busy} onEdit={(entry)=>void openEdit(entry)} onArchive={(entry)=>void removeEntry(entry)} onMove={openMove}/>:<div className="dictionary-table-wrap"><table className="dictionary-table"><thead><tr><th>#</th><th>Название (рус.)</th><th>Название (тадж.)</th><th>{category==='department'?'Должностей':category==='position'?'Штатных единиц':category==='driver_license_category'?'':'Используется'}</th><th>Действия</th></tr></thead>
         {visible.map((row,index)=><tbody key={row.id} id={`dictionary-group-${(page-1)*pageSize+index}`}><tr><td>{(page-1)*pageSize+index+1}</td><td><strong>{row.nameRu}</strong>{row.entries.length>1&&<small>Веток структуры: {row.entries.length}</small>}{row.entries.every((entry)=>!entry.isActive)&&<small>В архиве</small>}</td><td>{row.translationConflict?'Проверить переводы':row.nameTg||'—'}</td><td>{category==='driver_license_category'?'—':<span className="dictionary-count">{row.usageCount}</span>}</td>
-          <td>{row.entries.length>1?<button className="secondary-button dictionary-group-toggle" type="button" aria-expanded={expandedGroup===row.id} aria-controls={`dictionary-group-${(page-1)*pageSize+index}`} onClick={()=>setExpandedGroup((value)=>value===row.id?null:row.id)}>{expandedGroup===row.id?'Скрыть':'Настроить'} ветки ({row.entries.length})</button>:entryActions(row.entries[0]!)}</td></tr>
+          <td>{row.entries.length>1?<div className="dictionary-group-actions"><button className="icon-button" type="button" aria-label={`Изменить название должности во всех ветках: ${row.nameRu}`} title="Изменить название во всех ветках" disabled={busy||row.entries.every((entry)=>!entry.isActive)} onClick={()=>{setError(null);setPositionGroup(row);setGroupRenameKey(`dict-group-${crypto.randomUUID()}`);}}><FontAwesomeIcon icon={faPen} aria-hidden="true"/></button><button className="secondary-button dictionary-group-toggle" type="button" aria-expanded={expandedGroup===row.id} aria-controls={`dictionary-group-${(page-1)*pageSize+index}`} onClick={()=>setExpandedGroup((value)=>value===row.id?null:row.id)}>{expandedGroup===row.id?'Свернуть':'Показать'} ветки ({row.entries.length})</button></div>:entryActions(row.entries[0]!)}</td></tr>
           {expandedGroup===row.id&&row.entries.length>1&&row.entries.map((entry)=><tr key={entry.id} className="dictionary-branch-row"><td aria-hidden="true" /><td><span className="dictionary-branch-name">{entry.parentName??'Без подразделения'}</span>{!entry.isActive&&<small>{entry.canRestore?'В архиве':'Архивирована вышестоящая ветка'}</small>}</td><td>{entry.nameTg||'—'}</td><td><span className="dictionary-count">{entry.usageCount}</span></td><td>{entryActions(entry)}</td></tr>)}</tbody>)}</table></div>}
       {category!=='department'&&pages>1&&<div className="dictionary-pagination"><button className="secondary-button" type="button" disabled={page===1} onClick={()=>setPage((value)=>value-1)}>Назад</button><span>Страница {page} из {pages}</span><button className="secondary-button" type="button" disabled={page===pages} onClick={()=>setPage((value)=>value+1)}>Далее</button></div>}
     </section>
     {profile&&<section id="organization-profile" className={`employee-info-panel dictionary-panel dictionary-organization-panel ${section==='organization'?'':'dictionary-panel-hidden'}`}><div className="dictionary-section-heading"><div><div className="section-eyebrow">ПРОФИЛЬ ОРГАНИЗАЦИИ</div><h2>Данные организации</h2><p className="detail-muted">Названия, адрес, контакты и логотип для кадровой системы.</p></div><FontAwesomeIcon icon={faGlobe} aria-hidden="true" /></div><div className="dictionary-organization-layout"><OrganizationLogoUpload profile={profile} csrfToken={session.csrfToken} onUploaded={(next)=>{setProfile(next);setNotice('Логотип загружен.');}} /><ProfileForm profile={profile} busy={profileBusy} onSubmit={(input)=>void saveProfile(input)} /></div></section>}
     <Dialog.Root open={dialogOpen} onOpenChange={setDialogOpen}><Dialog.Portal><Dialog.Overlay className="dialog-overlay" /><Dialog.Content className="staffing-dialog dictionary-dialog"><div className="staffing-dialog-heading"><div><Dialog.Title>{editing?(category==='position'?'Изменить должность':'Изменить названия'):'Добавить элемент'}</Dialog.Title><Dialog.Description>Раздел: {categoryLabels[category]}</Dialog.Description></div><Dialog.Close asChild><button className="icon-button" type="button" aria-label="Закрыть окно"><FontAwesomeIcon icon={faXmark} aria-hidden="true" /></button></Dialog.Close></div>{error&&<div className="form-error" role="alert">{error}</div>}
       {isStructureCategory(category)&&!editing?<StructureCreateForm category={category} units={units} busy={busy} direct={direct} onSubmit={(input)=>void saveStructureRequest(input)} onCancel={()=>setDialogOpen(false)}/>:<EntryForm key={`${category}-${editing?.id??'new'}`} entry={editing} category={category} busy={busy} direct={direct} units={units} parentId={editParentId} staffingSlots={staffingSlots} staffingRequests={staffingRequests} onSubmit={(input,basis,newParentId,targetCount,effectiveDate,orderNumber,orderDate)=>void saveEntry(input,basis,newParentId,targetCount,effectiveDate,orderNumber,orderDate)} onCancel={()=>setDialogOpen(false)}/>}</Dialog.Content></Dialog.Portal></Dialog.Root>
+    <Dialog.Root open={positionGroup!==null} onOpenChange={(next)=>{if(!next&&!busy)setPositionGroup(null);}}><Dialog.Portal><Dialog.Overlay className="dialog-overlay"/><Dialog.Content className="staffing-dialog dictionary-dialog"><div className="staffing-dialog-heading"><div><Dialog.Title>Изменить название должности во всех ветках</Dialog.Title><Dialog.Description>Раздел: Должности</Dialog.Description></div><Dialog.Close asChild><button className="icon-button" type="button" aria-label="Закрыть окно" disabled={busy}><FontAwesomeIcon icon={faXmark} aria-hidden="true"/></button></Dialog.Close></div>{error&&<div className="form-error" role="alert">{error}</div>}{positionGroup&&<PositionGroupRenameForm key={positionGroup.id} row={positionGroup} busy={busy} direct={direct} onSubmit={(input)=>void savePositionGroup(input)} onCancel={()=>setPositionGroup(null)}/>}</Dialog.Content></Dialog.Portal></Dialog.Root>
     <Dialog.Root open={archiveTarget!==null} onOpenChange={(next)=>{if(!next)setArchiveTarget(null);}}><Dialog.Portal><Dialog.Overlay className="dialog-overlay"/><Dialog.Content className="staffing-dialog dictionary-dialog"><div className="staffing-dialog-heading"><div><Dialog.Title>{archiveTarget?.isActive?'Архивировать элемент':'Восстановить элемент'}</Dialog.Title><Dialog.Description>Раздел: {categoryLabels[category]}</Dialog.Description></div><Dialog.Close asChild><button className="icon-button" type="button" aria-label="Закрыть окно"><FontAwesomeIcon icon={faXmark} aria-hidden="true"/></button></Dialog.Close></div>{error&&<div className="form-error" role="alert">{error}</div>}{archiveTarget&&<StructureArchiveForm entry={archiveTarget} busy={busy} direct={direct} onSubmit={(input)=>void saveStructureRequest(input)} onCancel={()=>setArchiveTarget(null)}/>}</Dialog.Content></Dialog.Portal></Dialog.Root>
     <Dialog.Root open={movingNode!==null} onOpenChange={(next)=>{if(!next)setMovingNode(null);}}><Dialog.Portal><Dialog.Overlay className="dialog-overlay"/><Dialog.Content className="staffing-dialog dictionary-dialog"><div className="staffing-dialog-heading"><div><Dialog.Title>Переместить подразделение</Dialog.Title><Dialog.Description>Изменение подчинения в структуре компании</Dialog.Description></div><Dialog.Close asChild><button className="icon-button" type="button" aria-label="Закрыть окно"><FontAwesomeIcon icon={faXmark} aria-hidden="true"/></button></Dialog.Close></div>{error&&<div className="form-error" role="alert">{error}</div>}{movingNode&&hierarchy&&<DepartmentMoveForm key={`${movingNode.id}-${moveParentId}`} node={movingNode} tree={hierarchy} initialParentId={moveParentId} busy={busy} direct={direct} onSubmit={(input)=>void saveStructureRequest(input)} onCancel={()=>setMovingNode(null)}/>}</Dialog.Content></Dialog.Portal></Dialog.Root>
   </>;
