@@ -210,3 +210,28 @@ test('director decision marks a move conflicted if another change made the desti
   const result=await new OrganizationService(db).decide(id,{decision:'approve'},actor);
   assert.equal(result.status,'conflicted');assert.match(conflictReason,/Подчинение изменилось/);assert.equal(moved,false);
 });
+
+test('director cannot archive a position while active staffing units remain',async()=>{
+  const actor:AuthUser={id:'00000000-0000-4000-8000-000000000001',email:'director@example.invalid',displayName:'Director',role:'general_director'};
+  let rolledBack=false;
+  const query=async(sql:string)=>{
+    if(sql==='BEGIN')return {rows:[],rowCount:0};
+    if(sql==='ROLLBACK'){rolledBack=true;return {rows:[],rowCount:0};}
+    if(sql.includes('FROM organization_change_requests')&&sql.includes('FOR UPDATE'))return {rows:[{
+      node_id:'position-electrician',action:'archive',expected_version:1,status:'pending_approval',
+      effective_date:'2026-12-05',new_name:null,new_name_tg:null,new_parent_id:null,new_kind:null,
+    }],rowCount:1};
+    if(sql.includes('FROM organization_node_versions'))return {rows:[{
+      id:'v1',node_id:'position-electrician',parent_id:'unit-technical',status:'active',
+      effective_from:'2026-01-01',effective_to:null,version:1,
+    }],rowCount:1};
+    if(sql.includes('WITH RECURSIVE branch'))return {rows:[{id:'position-electrician',kind:'position'}],rowCount:1};
+    if(sql.includes('FROM appointments'))return {rows:[{count:'0'}],rowCount:1};
+    if(sql.includes('FROM staffing_slots'))return {rows:[{count:'1'}],rowCount:1};
+    throw new Error(`Unexpected query: ${sql}`);
+  };
+  const db={pool:{connect:async()=>({query,release:()=>{}})}} as unknown as DatabaseService;
+  await assert.rejects(new OrganizationService(db).decide('00000000-0000-4000-8000-000000000002',
+    {decision:'approve'},actor),/Сначала закройте штатные единицы/);
+  assert.equal(rolledBack,true);
+});

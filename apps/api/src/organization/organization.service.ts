@@ -221,6 +221,11 @@ export class OrganizationService implements OnModuleInit{
         AND (effective_to IS NULL OR effective_to>=$2::date)`,[positions,effectiveDate]);
     if(Number(occupied.rows[0]!.count)>0)throw new ConflictException(
       'Сначала завершите или перенесите действующие и запланированные назначения архивируемой ветки');
+    const staffing=await client.query<{count:string}>(`SELECT count(*)::text count FROM staffing_slots
+      WHERE position_id=ANY($1::text[]) AND status='active'
+        AND (effective_to IS NULL OR effective_to>=$2::date)`,[positions,effectiveDate]);
+    if(Number(staffing.rows[0]!.count)>0)throw new ConflictException(
+      'Сначала закройте штатные единицы архивируемой ветки');
   }
 
   async decide(id:string,input:StaffingChangeDecision,actor:AuthUser):Promise<OrganizationChangeRequest>{

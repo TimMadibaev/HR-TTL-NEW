@@ -846,6 +846,7 @@ button:disabled { cursor: not-allowed; }
 .dictionary-group-actions { display:flex; align-items:center; gap:8px; white-space:nowrap; }
 .dictionary-group-actions .icon-button { width:42px; height:42px; flex:none; }
 .dictionary-group-toggle { min-height:42px; padding:0 12px; white-space:nowrap; }
+.dictionary-group-branches { margin:0; padding:0 0 0 20px; color:var(--color-subtle-foreground); line-height:1.6; }
 .dictionary-branch-row { background:var(--color-background); }
 .dictionary-branch-row td:nth-child(2) { padding-left:34px; }
 .dictionary-branch-name { color:var(--color-text-label); font-weight:600; }
