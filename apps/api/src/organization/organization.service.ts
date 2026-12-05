@@ -89,15 +89,17 @@ export class OrganizationService implements OnModuleInit{
     await this.refreshDue();
     const nodeRows=await this.db.pool.query<{id:string;name:string;kind:'unit'|'position';parent_id:string|null}>(
       'SELECT id,name,kind,parent_id FROM organization_nodes ORDER BY id');
-    const states=await this.db.pool.query<{node_id:string;status:OrganizationNode['status']}>(`SELECT DISTINCT ON(node_id)
-      node_id,status FROM organization_node_versions WHERE effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
+    const states=await this.db.pool.query<{node_id:string;status:OrganizationNode['status'];parent_id:string|null}>(`SELECT DISTINCT ON(node_id)
+      node_id,status,parent_id FROM organization_node_versions WHERE effective_from<=(now() AT TIME ZONE 'Asia/Dushanbe')::date
       AND (effective_to IS NULL OR effective_to>=(now() AT TIME ZONE 'Asia/Dushanbe')::date)
       ORDER BY node_id,effective_from DESC,version DESC`);
     const status=new Map(states.rows.map((row)=>[row.node_id,row.status]));
+    const currentParent=new Map(states.rows.map((row)=>[row.node_id,row.parent_id]));
     const effectiveRows=nodeRows.rows.filter((row)=>status.has(row.id));
     const nodeMap=new Map(effectiveRows.map((row)=>[row.id,{id:row.id,name:row.name,kind:row.kind,status:'active' as const,effectiveStatus:'active' as const,children:[] as OrganizationNode[]} ]));
     const roots:OrganizationNode[]=[];
-    for(const row of effectiveRows){const current=nodeMap.get(row.id)!;if(row.parent_id&&nodeMap.has(row.parent_id))nodeMap.get(row.parent_id)!.children.push(current);else roots.push(current);}
+    for(const row of effectiveRows){const current=nodeMap.get(row.id)!;const parentId=currentParent.get(row.id);
+      if(parentId&&nodeMap.has(parentId))nodeMap.get(parentId)!.children.push(current);else roots.push(current);}
     const decorate=(nodes:OrganizationNode[],inherited:OrganizationNode['status']='active'):OrganizationNode[]=>nodes.map((node)=>{
       const own=status.get(node.id)??'active';const effective=inherited==='active'?own:inherited;
       return {...node,status:own,effectiveStatus:effective,children:decorate(node.children,effective)};
@@ -154,7 +156,8 @@ export class OrganizationService implements OnModuleInit{
     if(input.action==='move'){
       if(!input.newParentId)throw new BadRequestException('Выберите новое родительское подразделение');
       const parent=pathTo(input.newParentId,structure.roots)?.at(-1);
-      if(!parent||parent.kind!=='unit')throw new BadRequestException('Новое место должно быть подразделением');
+      if(!parent||parent.effectiveStatus!=='active'||(node.kind==='position'&&parent.kind!=='unit'))
+        throw new BadRequestException('Выберите действующее подразделение или руководящую должность');
       if(input.newParentId===node.id||pathTo(input.newParentId,structure.roots)?.some((item)=>item.id===node.id))throw new BadRequestException('Нельзя переместить ветку внутрь самой себя');
     }
     const today=await this.today();if(input.effectiveDate<today)throw new BadRequestException('Дата изменения не может быть прошедшей');
@@ -241,11 +244,26 @@ export class OrganizationService implements OnModuleInit{
             AND (effective_to IS NULL OR effective_to>=$2::date)
           ORDER BY effective_from DESC,version DESC LIMIT 1 FOR UPDATE`,[row.node_id,row.effective_date]);
         const version=current.rows[0];const expectedStatus=row.action==='restore'?'archived':'active';
-        if(!version||version.version!==row.expected_version||version.status!==expectedStatus||(row.action!=='create'&&row.effective_date<=version.effective_from)){
+        const versionConflict=!version||version.version!==row.expected_version||version.status!==expectedStatus||(row.action!=='create'&&row.effective_date<=version.effective_from);
+        let moveConflict=false;
+        if(row.action==='move'&&!versionConflict){
+          // Serialize approvals and check the latest approved parent chain before changing it.
+          await client.query('LOCK TABLE organization_nodes IN SHARE ROW EXCLUSIVE MODE');
+          const target=await client.query<{cycle:boolean;target_kind:'unit'|'position'|null;source_kind:'unit'|'position'|null}>(`WITH RECURSIVE parents(id,parent_id) AS (
+            SELECT id,parent_id FROM organization_nodes WHERE id=$1
+            UNION SELECT ancestor.id,ancestor.parent_id FROM organization_nodes ancestor JOIN parents child ON ancestor.id=child.parent_id
+          ) SELECT EXISTS(SELECT 1 FROM parents WHERE id=$2) cycle,
+            (SELECT kind FROM organization_nodes WHERE id=$1) target_kind,
+            (SELECT kind FROM organization_nodes WHERE id=$2) source_kind`,[row.new_parent_id,row.node_id]);
+          const state=target.rows[0]!;
+          moveConflict=state.cycle||!state.target_kind||(state.source_kind==='position'&&state.target_kind!=='unit');
+        }
+        if(versionConflict||moveConflict){
+          const reason=moveConflict?'Подчинение изменилось после отправки проекта':'Версия или статус ветки изменились';
           await client.query(`UPDATE organization_change_requests SET status='conflicted',decided_by=$2,decided_at=now(),
-            conflict_reason='Версия или статус ветки изменились' WHERE id=$1`,[id,actor.id]);
+            conflict_reason=$3 WHERE id=$1`,[id,actor.id,reason]);
           await client.query(`INSERT INTO organization_audit_events(request_id,node_id,actor_id,event_type,reason)
-            VALUES ($1,$2,$3,'conflicted','Версия или статус ветки изменились')`,[id,row.node_id,actor.id]);
+            VALUES ($1,$2,$3,'conflicted',$4)`,[id,row.node_id,actor.id,reason]);
         }else{
           if(row.action==='create'){
             const newId=`${row.new_kind}-${randomUUID()}`;
