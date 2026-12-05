@@ -5,6 +5,8 @@ test('login follows the reference layout and keeps password and 2FA controls usa
     legalNameRu: 'ЗАО «Телекомм Технолоджи»', shortName: 'TTL', logoUrl: null, logoAlt: null,
   }) }));
   await page.goto('/login');
+  await expect(page.getByRole('heading', { name: 'Единая кадровая система' })).toBeVisible();
+  await expect(page.getByText(`ЗАО «ТТЛ» © ${new Date().getFullYear()}`)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Доступ к системе' })).toBeVisible();
   await expect(page.getByLabel('Рабочая почта')).toBeVisible();
   await expect(page.getByLabel('Пароль', { exact: true })).toHaveAttribute('type', 'password');
