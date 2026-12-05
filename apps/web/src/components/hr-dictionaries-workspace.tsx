@@ -134,7 +134,7 @@ export function HrDictionariesContent({session}:{session:AuthSession}){
     const renaming=structured&&Boolean(editing)&&input.nameRu!==editing?.nameRu;
     const moving=category==='position'&&Boolean(editing)&&Boolean(newParentId)&&newParentId!==editParentId;
     const translationChanged=structured&&Boolean(editing)&&input.nameTg!==editing?.nameTg;
-    let translationSaved=false;
+    let translationSaved=false;let requestCreated=false;
     try{
       if(category==='position'&&editing?.sourceNodeId){
         const currentCount=positionStaffingState(editing.sourceNodeId,staffingSlots,staffingRequests).current.length;
@@ -159,18 +159,21 @@ export function HrDictionariesContent({session}:{session:AuthSession}){
         await upsertHrReference(renaming?{...input,nameRu:editing!.nameRu}:input,session.csrfToken);
         translationSaved=Boolean(translationChanged);
       }
+      let decisionStatus:string|null=null;
       if(renaming||moving){
         if(!editing?.sourceNodeId)throw new Error('Не найдена ветка структуры для изменения.');
         const request=await createOrganizationChangeRequest({nodeId:editing.sourceNodeId,action:moving?'move':'rename',...(renaming?{newName:input.nameRu}:{}),...(moving?{newParentId:newParentId!}:{}),
           effectiveDate,basis,idempotencyKey:renameKey},session.csrfToken);
-        if(direct)await decideOrganizationChangeRequest(request.id,{decision:'approve'},session.csrfToken);
+        requestCreated=true;
+        if(direct)decisionStatus=(await decideOrganizationChangeRequest(request.id,{decision:'approve'},session.csrfToken)).status;
       }
       setDialogOpen(false);setEditing(null);await refresh();
-      setNotice(renaming||moving?(direct?'Изменение должности применено.':'Изменение должности отправлено директору на утверждение.')
+      setNotice(renaming||moving?(direct?decisionStatus==='conflicted'?'Изменение не применено: версия структуры изменилась. Проверьте проект в разделе «Структура компании».':decisionStatus==='approved'?'Изменение утверждено и вступит в силу с указанной даты.':'Изменение структуры применено.':'Изменение структуры отправлено директору на утверждение.')
         :structured?(translationChanged?'Таджикское название сохранено.':'Изменений нет.'):'Элемент справочника сохранён.');
     }catch(cause){
       const message=cause instanceof Error?cause.message:'Не удалось сохранить элемент.';
-      setError(translationSaved?`Таджикское название сохранено, но изменение структуры не отправлено: ${message}`:message);
+      setError(requestCreated?`Проект изменения создан, но не применён. Проверьте его в разделе «Структура компании» или повторите сохранение: ${message}`
+        :translationSaved?`Таджикское название сохранено, но проект изменения структуры не создан: ${message}`:message);
     }finally{setBusy(false);}
   }
   async function saveStructureRequest(input:CreateOrganizationChangeRequest){

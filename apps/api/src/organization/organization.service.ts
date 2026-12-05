@@ -186,6 +186,18 @@ export class OrganizationService implements OnModuleInit{
           if(raw.rows[0]!.request_fingerprint!==fingerprint)throw new ConflictException('Ключ запроса уже использован с другими данными');
           return publicRequest(existing.rows[0]!);
         }
+        // A previous automatic approval may have failed after the request was
+        // created. Let an identical retry resume that pending request.
+        if(input.action!=='create'){
+          const pending=await this.db.pool.query<{id:string;request_fingerprint:string}>(
+            `SELECT id,request_fingerprint FROM organization_change_requests
+              WHERE node_id=$1 AND created_by=$2 AND status='pending_approval' AND action<>'create'`,
+            [node.id,actor.id]);
+          if(pending.rows[0]?.request_fingerprint===fingerprint){
+            const retry=await this.db.pool.query<RequestRow>(`${requestSelect} WHERE r.id=$1`,[pending.rows[0].id]);
+            return publicRequest(retry.rows[0]!);
+          }
+        }
         throw new ConflictException('Для этой ветки уже подготовлен проект изменения');
       }
       throw error;

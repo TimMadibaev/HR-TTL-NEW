@@ -38,6 +38,34 @@ test('rename request accepts a department added after the initial structure snap
   assert.equal(result.status,'pending_approval');
 });
 
+test('identical rename retry resumes a request left pending after automatic approval failed',async()=>{
+  const actor:AuthUser={id:'00000000-0000-4000-8000-000000000001',email:'admin@example.invalid',displayName:'Admin',role:'platform_admin'};
+  const id='00000000-0000-4000-8000-000000000005';let fingerprint='';
+  const db={pool:{query:async(sql:string,params:unknown[]=[])=>{
+    if(sql.includes('::date::text today'))return {rows:[{today:'2026-12-05'}],rowCount:1};
+    if(sql.includes('FROM organization_node_versions'))return {rows:[{id:'v1',node_id:'unit-news',parent_id:'ceo',status:'active',effective_from:'2026-01-01',effective_to:null,version:1}],rowCount:1};
+    if(sql.includes('INSERT INTO organization_change_requests')){fingerprint=String(params[7]);throw Object.assign(new Error('duplicate'),{code:'23505'});}
+    if(sql.includes('WHERE r.created_by=$1 AND r.idempotency_key=$2'))return {rows:[],rowCount:0};
+    if(sql.includes("status='pending_approval' AND action<>'create'")){
+      assert.deepEqual(params,['unit-news',actor.id]);return {rows:[{id,request_fingerprint:fingerprint}],rowCount:1};
+    }
+    if(sql.includes('FROM organization_change_requests'))return {rows:[{id,node_id:'unit-news',node_name:'Информационное агентство «Наво»',
+      action:'rename',new_name:'Информационное агентство «Наво»',new_name_tg:null,new_parent_id:null,new_kind:null,
+      status:'pending_approval',effective_date:'2026-12-05',basis:'Уточнение названия',created_by_name:'Admin',
+      created_at:new Date('2026-12-05T00:00:00Z'),decided_by_name:null,decided_at:null,rejection_reason:null,
+      conflict_reason:null,order_number:null,order_date:null}],rowCount:1};
+    throw new Error(`Unexpected query: ${sql}`);
+  }}} as unknown as DatabaseService;
+  const service=new OrganizationService(db);
+  service.tree=async()=>({snapshotVersion:'2026-05-19',source:'approved-company-structure',roots:[{id:'ceo',name:'Генеральный директор',kind:'unit',status:'active',effectiveStatus:'active',children:[
+    {id:'unit-news',name:'Старое название',kind:'unit',status:'active',effectiveStatus:'active',children:[]},
+  ]}]} as OrganizationTree);
+  const result=await service.createRequest({nodeId:'unit-news',action:'rename',newName:'Информационное агентство «Наво»',
+    effectiveDate:'2026-12-05',basis:'Уточнение названия',idempotencyKey:'retry-key'},actor);
+  assert.equal(result.id,id);
+  assert.equal(result.status,'pending_approval');
+});
+
 test('new position request retains its Tajik title for director approval',async()=>{
   const actor:AuthUser={id:'00000000-0000-4000-8000-000000000001',email:'hr@example.invalid',displayName:'HR',role:'hr_admin'};
   let retained=false;
