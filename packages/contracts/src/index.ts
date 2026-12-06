@@ -94,6 +94,17 @@ export const employeeListSchema = z.object({
 });
 export type EmployeeList = z.infer<typeof employeeListSchema>;
 
+export const birthdaysSchema = z.object({
+  today: z.iso.date(),
+  items: z.array(z.object({
+    id: z.uuid(), fullName: z.string().min(1), birthDate: z.iso.date(),
+    birthMonthDay: z.string().regex(/^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/),
+    nextDate: z.iso.date(), daysUntil: z.number().int().nonnegative(),
+  })),
+});
+export type Birthdays = z.infer<typeof birthdaysSchema>;
+export { birthdayInYear, nextBirthday } from './birthdays';
+
 export const appointmentSchema = z.object({
   id: z.uuid(), kind: z.enum(['primary', 'secondary']), positionId: z.string(), positionName: z.string(),
   organizationPath: z.array(z.string()).optional(),

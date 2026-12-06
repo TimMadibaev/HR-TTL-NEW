@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faArrowRightFromBracket, faBars, faBell, faBook, faBriefcase, faChartLine, faClipboardCheck, faFileExport, faFileImport, faIdCard, faKey, faServer, faShieldHalved, faUsers, faUserShield, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faArrowRightFromBracket, faBars, faBell, faBook, faBriefcase, faCakeCandles, faChartLine, faClipboardCheck, faFileExport, faFileImport, faIdCard, faKey, faServer, faShieldHalved, faUsers, faUserShield, faXmark } from '@fortawesome/free-solid-svg-icons';
 import type { AuthSession } from '@ttl-hr/contracts';
 import { OrganizationName } from '@/components/organization-brand';
 import { Brand } from './brand';
@@ -20,6 +20,7 @@ function Account({ session, onLogout, busy }: { session: AuthSession; onLogout: 
 }
 
 const sectionMeta={dashboard:[faChartLine,'Дашборд'],staffing:[faBriefcase,'Штат и вакансии'],employees:[faUsers,hrRu.employees],
+  birthdays:[faCakeCandles,'Дни рождения'],
   approvals:[faClipboardCheck,'Согласования'],access:[faShieldHalved,'Права доступа'],printing:[faIdCard,'Печать удостоверений'],
   notifications:[faBell,'Уведомления'],reports:[faFileExport,'Отчёты и экспорт'],operations:[faServer,'Контроль системы'],
   imports:[faFileImport,'Импорт данных'],

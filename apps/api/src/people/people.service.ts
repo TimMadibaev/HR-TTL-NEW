@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { nextBirthday, type Birthdays } from '@ttl-hr/contracts';
 import type { AppointmentHistory, AssignPrimaryDraftRequest, AuthUser, EmployeeDetail, EmployeeList, EmployeePrimaryFilter, EndSecondaryDraftRequest, HireDraftRequest, HireDraftResponse,
   OrganizationNode, TerminateEmployeeDraftRequest, TransferPrimaryDraftRequest,UpdateEmployeeProfileRequest } from '@ttl-hr/contracts';
 import { DatabaseService } from '../database.service';
@@ -51,6 +52,30 @@ function validateAssignments(assignments: HireDraftRequest['assignments'],nodes:
 export class PeopleService {
   constructor(private readonly db: DatabaseService, private readonly access: AccessService,
     private readonly organization:OrganizationService) {}
+
+  async birthdays(user: AuthUser): Promise<Birthdays> {
+    const context = await this.access.context(user);
+    const todayResult = await this.db.pool.query<{today:string}>(
+      "SELECT (now() AT TIME ZONE 'Asia/Dushanbe')::date::text AS today");
+    const today = todayResult.rows[0]!.today;
+    const result = await this.db.pool.query<{
+      id:string;full_name:string;birth_date:string;birth_month_day:string;position_ids:string[];
+    }>(`SELECT e.id,concat_ws(' ',e.last_name,e.first_name,e.middle_name) AS full_name,
+      e.birth_date::text,to_char(e.birth_date,'MM-DD') AS birth_month_day,
+      coalesce(array_agg(DISTINCT a.position_id) FILTER (WHERE a.position_id IS NOT NULL
+        AND a.status='active'),'{}') AS position_ids
+      FROM employees e LEFT JOIN appointments a ON a.employee_id=e.id
+      WHERE e.status IN ('active','on_leave','suspended') AND e.birth_date IS NOT NULL
+      GROUP BY e.id ORDER BY e.last_name,e.first_name,e.id`);
+    const items = result.rows.filter((row) =>
+      this.access.canView(context,'work',row.position_ids) &&
+      this.access.canView(context,'personal',row.position_ids))
+      .map((row) => ({id:row.id,fullName:row.full_name,birthDate:row.birth_date,birthMonthDay:row.birth_month_day,
+        ...nextBirthday(row.birth_month_day,today)}))
+      .sort((left,right) => left.daysUntil-right.daysUntil ||
+        left.fullName.localeCompare(right.fullName,'ru') || left.id.localeCompare(right.id));
+    return {today,items};
+  }
 
   private async lockEmployee(client:import('pg').PoolClient,employeeId:string):Promise<void> {
     await client.query('SELECT pg_advisory_xact_lock(19802617,hashtext($1::text))',[employeeId]);

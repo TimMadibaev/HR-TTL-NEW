@@ -1,9 +1,9 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { appointmentHistorySchema, assignPrimaryDraftRequestSchema, employeeDetailSchema, employeeListSchema, employeePrimaryFilterSchema, endSecondaryDraftRequestSchema, hireDraftRequestSchema,
+import { appointmentHistorySchema, assignPrimaryDraftRequestSchema, birthdaysSchema, employeeDetailSchema, employeeListSchema, employeePrimaryFilterSchema, endSecondaryDraftRequestSchema, hireDraftRequestSchema,
   transferPrimaryDraftRequestSchema,
   terminateEmployeeDraftRequestSchema,
   updateEmployeeProfileRequestSchema,
-  hireDraftResponseSchema, type AppointmentHistory, type EmployeeDetail, type EmployeeList, type HireDraftResponse } from '@ttl-hr/contracts';
+  hireDraftResponseSchema, type AppointmentHistory, type Birthdays, type EmployeeDetail, type EmployeeList, type HireDraftResponse } from '@ttl-hr/contracts';
 import { z } from 'zod';
 import type { AuthenticatedRequest } from '../auth/session.guard';
 import { SessionGuard } from '../auth/session.guard';
@@ -39,6 +39,12 @@ export class PeopleController {
     const primary=employeePrimaryFilterSchema.safeParse(rawPrimary??'all');
     if(!primary.success) throw new BadRequestException('Неверный фильтр основной должности');
     return employeeListSchema.parse(await this.people.list(limit,offset,req.auth.user,primary.data));
+  }
+
+  @Get('employees/birthdays')
+  async birthdays(@Req() req:AuthenticatedRequest):Promise<Birthdays> {
+    localOnly();
+    return birthdaysSchema.parse(await this.people.birthdays(req.auth.user));
   }
 
   @Get('employees/:id')
