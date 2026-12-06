@@ -117,7 +117,8 @@
 }
 
 * { box-sizing: border-box; }
-html { min-width: 320px; }
+/* Reserve the right-side scrollbar on every current and future route. */
+html { min-width: 320px; overflow-y: scroll; scrollbar-gutter: stable; }
 body { margin: 0; font-family: var(--font-sans); color: var(--color-foreground); background: var(--color-background); -webkit-font-smoothing: antialiased; }
 button, input { font: inherit; }
 button { cursor: pointer; }
