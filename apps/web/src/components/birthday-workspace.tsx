@@ -69,6 +69,16 @@ function Calendar({data,month,onMonthChange}: {data:Birthdays;month:string;onMon
   </section>;
 }
 
+function BirthdayListItem({item,upcoming}: {item:Birthday;upcoming:boolean}) {
+  return <li className={upcoming?'birthday-upcoming':undefined}>
+    <Link href={`/employees/${encodeURIComponent(item.id)}`} className="birthday-person">
+      <span className="birthday-date-tile"><strong>{displayDate(item.nextDate,{day:'2-digit'})}</strong><small>{displayDate(item.nextDate,{month:'short'})}</small></span>
+      <span className="birthday-person-main"><strong>{item.fullName}</strong><small>Дата рождения: {displayDate(item.birthDate,{day:'numeric',month:'long',year:'numeric'})}</small></span>
+      <span className="birthday-days-until">{item.daysUntil===0?'Сегодня':item.daysUntil===1?'Завтра':`Через ${item.daysUntil} дн.`}</span>
+    </Link>
+  </li>;
+}
+
 function BirthdayContent(){
   const router=useRouter();
   const [data,setData]=useState<Birthdays|null>(null);
@@ -94,14 +104,14 @@ function BirthdayContent(){
         :<div className="birthday-layout"><Calendar data={data} month={month} onMonthChange={setMonth}/>
           <section className="birthday-panel birthday-list-panel" aria-labelledby="birthday-list-title">
             <div className="birthday-panel-heading"><div><span className="panel-overline">ПО ДАТЕ БЛИЖАЙШЕГО ДНЯ РОЖДЕНИЯ</span><h2 id="birthday-list-title">Список сотрудников</h2><p>Первые десять выделены в списке. Дата рождения указана с годом.</p></div><span className="birthday-total">{data.items.length}</span></div>
-            {data.items.length?<ol className="birthday-list">{data.items.map((item,index)=><li key={item.id} className={index<10?'birthday-upcoming':''}>
-              {index===10&&<div className="birthday-list-divider">Остальные дни рождения</div>}
-              <Link href={`/employees/${encodeURIComponent(item.id)}`} className="birthday-person">
-                <span className="birthday-date-tile"><strong>{displayDate(item.nextDate,{day:'2-digit'})}</strong><small>{displayDate(item.nextDate,{month:'short'})}</small></span>
-                <span className="birthday-person-main"><strong>{item.fullName}</strong><small>Дата рождения: {displayDate(item.birthDate,{day:'numeric',month:'long',year:'numeric'})}</small></span>
-                <span className="birthday-days-until">{item.daysUntil===0?'Сегодня':item.daysUntil===1?'Завтра':`Через ${item.daysUntil} дн.`}</span>
-              </Link>
-            </li>)}</ol>:<div className="birthday-feedback birthday-empty"><FontAwesomeIcon icon={faCakeCandles} aria-hidden="true"/><strong>Нет доступных дат рождения</strong><p>Проверьте заполнение карточек сотрудников и права на личные сведения.</p></div>}
+            {data.items.length?<>
+              <ol className="birthday-list" aria-label="Ближайшие дни рождения">{data.items.slice(0,10).map((item)=><BirthdayListItem key={item.id} item={item} upcoming/>)}</ol>
+              {data.items.length>10&&<div className="birthday-remaining">
+                <div className="birthday-list-divider"><span>Остальные дни рождения</span><span>{data.items.length-10}</span></div>
+                <ol className="birthday-list birthday-list-scroll" start={11} tabIndex={0} aria-label="Остальные дни рождения, прокручиваемый список">
+                  {data.items.slice(10).map((item)=><BirthdayListItem key={item.id} item={item} upcoming={false}/>)}</ol>
+              </div>}
+            </>:<div className="birthday-feedback birthday-empty"><FontAwesomeIcon icon={faCakeCandles} aria-hidden="true"/><strong>Нет доступных дат рождения</strong><p>Проверьте заполнение карточек сотрудников и права на личные сведения.</p></div>}
           </section></div>}
   </>;
 }
