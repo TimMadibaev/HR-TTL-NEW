@@ -147,8 +147,7 @@ export class OrganizationService implements OnModuleInit{
     const path=pathTo(input.nodeId,structure.roots);const node=path?.at(-1);
     if(!node)throw new BadRequestException('Ветка отсутствует в утверждённой структуре');
     if(input.action==='create'){
-      if(node.kind!=='unit'&&!(node.id==='ceo'&&node.kind==='position'&&input.newKind==='position'))
-        throw new BadRequestException('Должность можно добавить в подразделение или напрямую в подчинение генеральному директору');
+      if(node.effectiveStatus!=='active')throw new BadRequestException('Выберите действующую ветку структуры');
       if(!input.newName||!input.newKind)throw new BadRequestException('Укажите название и тип нового элемента');
     }
     if(node.id==='ceo'&&['move','archive','restore'].includes(input.action))
@@ -157,7 +156,7 @@ export class OrganizationService implements OnModuleInit{
     if(input.action==='move'){
       if(!input.newParentId)throw new BadRequestException('Выберите новое родительское подразделение');
       const parent=pathTo(input.newParentId,structure.roots)?.at(-1);
-      if(!parent||parent.effectiveStatus!=='active'||(node.kind==='position'&&parent.kind!=='unit'&&parent.id!=='ceo'))
+      if(!parent||parent.effectiveStatus!=='active')
         throw new BadRequestException('Выберите действующее подразделение или руководящую должность');
       if(input.newParentId===node.id||pathTo(input.newParentId,structure.roots)?.some((item)=>item.id===node.id))throw new BadRequestException('Нельзя переместить ветку внутрь самой себя');
     }
@@ -262,7 +261,7 @@ export class OrganizationService implements OnModuleInit{
             (SELECT kind FROM organization_nodes WHERE id=$1) target_kind,
             (SELECT kind FROM organization_nodes WHERE id=$2) source_kind`,[row.new_parent_id,row.node_id]);
           const state=target.rows[0]!;
-          moveConflict=state.cycle||!state.target_kind||(state.source_kind==='position'&&state.target_kind!=='unit'&&row.new_parent_id!=='ceo');
+          moveConflict=state.cycle||!state.target_kind;
         }
         if(versionConflict||moveConflict){
           const reason=moveConflict?'Подчинение изменилось после отправки проекта':'Версия или статус ветки изменились';

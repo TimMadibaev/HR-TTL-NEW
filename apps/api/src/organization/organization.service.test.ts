@@ -86,6 +86,27 @@ test('department move may target a leadership position from the approved hierarc
   assert.equal(inserted,true);assert.equal(result.newParentId,'deputy');
 });
 
+test('leadership position may move beneath another leader without moving the company root',async()=>{
+  const actor:AuthUser={id:'00000000-0000-4000-8000-000000000001',email:'hr@example.invalid',displayName:'HR',role:'hr_admin'};
+  let inserted=false;
+  const db={pool:{query:async(sql:string,params:unknown[]=[])=>{
+    if(sql.includes('::date::text today'))return {rows:[{today:'2026-12-05'}],rowCount:1};
+    if(sql.includes('FROM organization_node_versions'))return {rows:[{id:'v1',node_id:'technical-director',parent_id:'ceo',status:'active',effective_from:'2026-01-01',effective_to:null,version:1}],rowCount:1};
+    if(sql.includes('INSERT INTO organization_change_requests')){assert.equal(params[2],'move');assert.equal(params[11],'deputy');inserted=true;return {rows:[],rowCount:1};}
+    if(sql.includes('INSERT INTO organization_audit_events'))return {rows:[],rowCount:1};
+    if(sql.includes('FROM organization_change_requests'))return {rows:[{id:'00000000-0000-4000-8000-000000000008',node_id:'technical-director',node_name:'Технический директор',action:'move',new_name:null,new_name_tg:null,new_parent_id:'deputy',new_kind:null,status:'pending_approval',effective_date:'2026-12-05',basis:'Новая схема',created_by_name:'HR',created_at:new Date('2026-12-05T00:00:00Z'),decided_by_name:null,decided_at:null,rejection_reason:null,conflict_reason:null,order_number:null,order_date:null}],rowCount:1};
+    throw new Error(`Unexpected query: ${sql}`);
+  }}} as unknown as DatabaseService;
+  const service=new OrganizationService(db);
+  service.tree=async()=>({snapshotVersion:'2026-05-19',source:'approved-company-structure',roots:[{id:'ceo',name:'Генеральный директор',kind:'position',status:'active',effectiveStatus:'active',children:[
+    {id:'technical-director',name:'Технический директор',kind:'position',status:'active',effectiveStatus:'active',children:[{id:'billing',name:'Отдел биллинга',kind:'unit',status:'active',effectiveStatus:'active',children:[]}]},
+    {id:'deputy',name:'Заместитель генерального директора',kind:'position',status:'active',effectiveStatus:'active',children:[]},
+  ]}]} as OrganizationTree);
+  const result=await service.createRequest({nodeId:'technical-director',action:'move',newParentId:'deputy',effectiveDate:'2026-12-05',basis:'Новая схема',idempotencyKey:'move-leader-1'},actor);
+  assert.equal(inserted,true);assert.equal(result.newParentId,'deputy');
+  await assert.rejects(service.createRequest({nodeId:'ceo',action:'move',newParentId:'deputy',effectiveDate:'2026-12-05',basis:'Новая схема',idempotencyKey:'move-root-1'},actor),/Корневую ветку/);
+});
+
 test('a new deputy position may report directly to the general director',async()=>{
   const actor:AuthUser={id:'00000000-0000-4000-8000-000000000001',email:'hr@example.invalid',displayName:'HR',role:'hr_admin'};
   let inserted=false;

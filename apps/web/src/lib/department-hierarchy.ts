@@ -31,17 +31,23 @@ export function compactDepartmentHierarchyRows(rows: DepartmentHierarchyRow[], e
 }
 
 export function canMoveDepartment(roots: OrganizationNode[], sourceId: string, targetId: string): boolean {
-  function find(nodes: OrganizationNode[], id: string, parentId: string | null): { node: OrganizationNode; parentId: string | null } | null {
-    for (const node of nodes) {
-      if (node.id === id) return { node, parentId };
-      const nested = find(node.children, id, node.id);
-      if (nested) return nested;
-    }
-    return null;
+  const source = findOrganizationNode(roots, sourceId, null);
+  return source?.node.kind === 'unit' && canMoveOrganizationNode(roots, sourceId, targetId);
+}
+
+function findOrganizationNode(roots: OrganizationNode[], id: string, parentId: string | null): { node: OrganizationNode; parentId: string | null } | null {
+  for (const node of roots) {
+    if (node.id === id) return { node, parentId };
+    const nested = findOrganizationNode(node.children, id, node.id);
+    if (nested) return nested;
   }
-  const source = find(roots, sourceId, null);
-  const target = find(roots, targetId, null);
-  if (!source || !target || source.node.kind !== 'unit' || source.node.effectiveStatus !== 'active' ||
+  return null;
+}
+
+export function canMoveOrganizationNode(roots: OrganizationNode[], sourceId: string, targetId: string): boolean {
+  const source = findOrganizationNode(roots, sourceId, null);
+  const target = findOrganizationNode(roots, targetId, null);
+  if (!source || !target || source.node.id === 'ceo' || source.node.effectiveStatus !== 'active' ||
       target.node.effectiveStatus !== 'active' || sourceId === targetId || source.parentId === targetId) return false;
   function contains(node: OrganizationNode, id: string): boolean {
     return node.children.some((child) => child.id === id || contains(child, id));
