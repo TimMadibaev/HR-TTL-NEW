@@ -120,6 +120,8 @@
 /* Reserve the right-side scrollbar on every current and future route. */
 html { min-width: 320px; overflow-y: scroll; scrollbar-gutter: stable; }
 body { margin: 0; font-family: var(--font-sans); color: var(--color-foreground); background: var(--color-background); -webkit-font-smoothing: antialiased; }
+/* Dialog scroll lock must not add another scrollbar-width offset to the reserved gutter. */
+html body[data-scroll-locked] { margin-right: 0 !important; }
 button, input { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
