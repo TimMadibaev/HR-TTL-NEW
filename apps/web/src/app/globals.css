@@ -806,17 +806,25 @@ button:disabled { cursor: not-allowed; }
 .user-management-checks { display: grid; gap: 10px; padding: 13px 14px; border: 1px solid var(--color-divider); border-radius: 11px; background: var(--color-background); }
 .user-management-checks label { display: flex; align-items: center; gap: 9px; }
 .user-management-checks input { width: 18px; height: 18px; accent-color: var(--color-primary); }
-.user-management-setup { display: grid; gap: 16px; margin-bottom: 19px; border-color: var(--color-positive-border); background: var(--color-positive-surface); }
-.user-management-setup h2 { margin: 0 0 6px; }
-.user-management-setup p { margin: 0 0 10px; color: var(--color-muted-foreground); }
-.user-management-setup-content { display: grid; grid-template-columns: 216px minmax(0,1fr); align-items: start; gap: 18px; }
-.user-management-setup-qr { display: grid; place-items: center; width: 216px; max-width: 100%; padding: 11px; border: 1px solid var(--color-divider); border-radius: 12px; background: var(--color-surface); }
+.user-management-setup { display: grid; grid-template-columns: 216px minmax(0,1fr); grid-template-areas: 'qr heading' 'qr manual' 'qr footer'; align-items: start; column-gap: 20px; row-gap: 8px; width: min(100%,820px); padding: 18px 20px; margin-bottom: 19px; border-color: var(--color-primary-border); }
+.user-management-setup-heading { grid-area: heading; }
+.user-management-setup h2 { margin: 0 0 4px; }
+.user-management-setup-heading p { margin: 0; color: var(--color-muted-foreground); font-size: 13px; line-height: 1.5; }
+.user-management-setup-qr { display: grid; grid-area: qr; place-items: center; width: 216px; max-width: 100%; padding: 11px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); }
 .user-management-setup-qr svg { display: block; max-width: 100%; height: auto; }
-.user-management-setup-manual { min-width: 0; }
-.user-management-setup-manual strong { display: block; margin-bottom: 8px; color: var(--color-text); font-size: 13px; }
-.user-management-setup-manual p { margin: 10px 0 0; font-size: 12px; }
-.user-management-setup > .secondary-button { justify-self: end; }
-.user-management-setup code { display: block; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 9px; color: var(--color-text); background: var(--color-surface); font-size: 11px; line-height: 1.5; }
+.user-management-setup-manual { grid-area: manual; min-width: 0; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); }
+.user-management-setup-manual summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 9px 12px; list-style: none; color: var(--color-primary-hover); font-size: 13px; font-weight: 700; cursor: pointer; }
+.user-management-setup-manual summary:focus-visible { outline: 3px solid var(--color-primary-hover); outline-offset: 3px; }
+.user-management-setup-manual summary::-webkit-details-marker { display: none; }
+.user-management-setup-manual summary svg { transition: transform var(--motion-fast); }
+.user-management-setup-manual[open] summary svg { transform: rotate(180deg); }
+.user-management-setup-manual-content { display: grid; justify-items: start; gap: 9px; min-width: 0; padding: 12px; border-top: 1px solid var(--color-divider); }
+.user-management-setup-manual-content strong { color: var(--color-text); font-size: 12px; }
+.user-management-setup code { display: block; width: 100%; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 9px; color: var(--color-text); background: var(--color-background); font-size: 12px; line-height: 1.5; }
+.user-management-setup-copy-status { color: var(--color-muted-foreground); font-size: 12px; }
+.user-management-setup-footer { display: flex; grid-area: footer; align-items: center; justify-content: space-between; gap: 12px; }
+.user-management-setup-footer p { max-width: 36ch; margin: 0; color: var(--color-subtle-foreground); font-size: 12px; line-height: 1.45; }
+.user-management-setup-footer .secondary-button { flex: none; }
 .user-management-footnote { display: flex; align-items: center; gap: 8px; margin: 16px 0 0; color: var(--color-subtle-foreground); font-size: 12px; }
 .access-categories { display: grid; gap: 10px; margin-top: 18px; padding-top: 17px; border-top: 1px solid var(--color-divider); }
 .access-categories > div { display: grid; gap: 3px; }
@@ -845,7 +853,7 @@ button:disabled { cursor: not-allowed; }
 .access-manager-panel[open] summary { margin-bottom: 16px; }
 @media (max-width: 1000px) { .approval-detail-grid, .access-grid { grid-template-columns: 1fr; } }
 @media (max-width: 650px) { .approval-row { gap: 8px; padding-inline: 14px; } .approval-row > svg { display: none; } .approval-status { white-space: normal; text-align: center; } .approval-action-panel { align-items: stretch; flex-direction: column; } .approval-decision-form, .reauth-box { width: 100%; } .approval-order-fields, .access-subject-fields, .access-preview-form, .access-manager-form { display: grid; grid-template-columns: 1fr; } .approval-assignment-list li { display: grid; } .approval-assignment-list li > div:last-child { text-align: left; } }
-@media (max-width: 700px) { .user-management-security,.user-management-heading { display: grid; } .user-management-setup-content { grid-template-columns: 1fr; } .user-management-summary { grid-template-columns: 1fr; } .user-management-grid { grid-template-columns: 1fr; } .user-management-table-wrap { margin-inline: -18px; } .user-management-table th,.user-management-table td { padding-inline: 14px; } }
+@media (max-width: 700px) { .user-management-security,.user-management-heading { display: grid; } .user-management-setup { grid-template-columns: minmax(0,1fr); grid-template-areas: 'heading' 'qr' 'manual' 'footer'; gap: 14px; padding: 18px; } .user-management-setup-qr { justify-self: center; } .user-management-setup-footer { display: grid; } .user-management-setup-footer .secondary-button { justify-self: end; } .user-management-summary { grid-template-columns: 1fr; } .user-management-grid { grid-template-columns: 1fr; } .user-management-table-wrap { margin-inline: -18px; } .user-management-table th,.user-management-table td { padding-inline: 14px; } }
 
 .dictionary-heading { margin-bottom: 20px; }
 .admin-approval-policy { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 18px 22px; margin-bottom: 16px; }

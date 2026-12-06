@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCircleCheck, faKey, faPlus, faRotateRight, faShieldHalved, faUserCheck, faUserLock, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faChevronDown, faCircleCheck, faKey, faPlus, faRotateRight, faShieldHalved, faUserCheck, faUserLock, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { QRCodeSVG } from 'qrcode.react';
 import type { AuthSession, CreateManagedUser, ManagedUser, ResetManagedUserPassword, UpdateManagedUser, UserRole } from '@ttl-hr/contracts';
 import { getEmployees } from '@/lib/employees';
@@ -18,6 +18,41 @@ const roleLabels: Record<UserRole, string> = {
 const roles: UserRole[] = ['hr_admin', 'hr_specialist', 'general_director', 'department_manager', 'platform_admin'];
 
 type EmployeeOption = { id: string; fullName: string };
+
+function MfaSetupCard({ uri, onDismiss }: { uri: string; onDismiss: () => void }) {
+  const [copyStatus, setCopyStatus] = useState<'copied' | 'failed' | null>(null);
+
+  async function copyUri() {
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(uri);
+      setCopyStatus('copied');
+    } catch {
+      setCopyStatus('failed');
+    }
+  }
+
+  return <section className="employee-info-panel user-management-setup" aria-labelledby="user-management-setup-title">
+    <div className="user-management-setup-heading">
+      <h2 id="user-management-setup-title">Настройка 2FA</h2>
+      <p>Сканируйте QR-код в приложении-аутентификаторе.</p>
+    </div>
+    <div className="user-management-setup-qr"><QRCodeSVG value={uri} size={192} level="M" marginSize={4} title="QR-код для настройки 2FA" /></div>
+    <details className="user-management-setup-manual">
+      <summary>Настроить вручную <FontAwesomeIcon icon={faChevronDown} aria-hidden="true" /></summary>
+      <div className="user-management-setup-manual-content">
+        <strong>URI для ручной настройки</strong>
+        <code>{uri}</code>
+        <button className="secondary-button" type="button" onClick={() => void copyUri()}>Скопировать URI</button>
+        {copyStatus && <span className="user-management-setup-copy-status" role="status">{copyStatus === 'copied' ? 'URI скопирован.' : 'Не удалось скопировать. Выделите URI вручную.'}</span>}
+      </div>
+    </details>
+    <div className="user-management-setup-footer">
+      <p>QR-код и URI показываются только до нажатия «Понятно».</p>
+      <button className="secondary-button" type="button" onClick={onDismiss}>Понятно</button>
+    </div>
+  </section>;
+}
 
 function UserForm({ user, employees, onSubmit, busy, onCancel }: {
   user?: ManagedUser; employees: EmployeeOption[]; busy: boolean;
@@ -91,7 +126,7 @@ export function UserManagementContent({ session, compact = false }: { session: A
   function requireReauth(action: () => void) { if (!verified) { setError('Сначала подтвердите пароль администратора в блоке безопасности.'); return; } action(); }
   async function saveUser(input: CreateManagedUser | UpdateManagedUser, csrfToken: string) {
     setBusy(true); setError(null); setNotice(null);
-    try { const result = 'password' in input ? await createManagedUser(input, csrfToken) : await updateManagedUser(editing!.id, input, csrfToken); setUsers(await getManagedUsers()); closeDialogs(); setNotice('Данные пользователя сохранены.'); if (result.setupUri) setSetupUri(result.setupUri); }
+    try { const result = 'password' in input ? await createManagedUser(input, csrfToken) : await updateManagedUser(editing!.id, input, csrfToken); setUsers(await getManagedUsers()); closeDialogs(); setNotice('Данные пользователя сохранены.'); setSetupUri(result.setupUri ?? null); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Не удалось сохранить пользователя.'); }
     finally { setBusy(false); }
   }
@@ -105,14 +140,7 @@ export function UserManagementContent({ session, compact = false }: { session: A
     {!compact && <div className="content-heading"><div><div className="section-eyebrow">АДМИНИСТРИРОВАНИЕ</div><h1>Пользователи системы</h1><p>Создавайте учётные записи, назначайте роли и управляйте безопасностью входа.</p></div><button className="secondary-button" type="button" onClick={() => void refresh()} disabled={loading}><FontAwesomeIcon icon={faRotateRight} aria-hidden="true" /> Обновить</button></div>}
     {!compact && <div className="approval-summary"><FontAwesomeIcon icon={faShieldHalved} aria-hidden="true" /><span>Изменения аккаунтов доступны по вашей роли и записываются в журнал. Администратор всегда видит все данные.</span></div>}
     {error && <div className="form-error approval-feedback" role="alert">{error}</div>}{notice && <div className="approval-success approval-feedback" role="status"><FontAwesomeIcon icon={faCircleCheck} aria-hidden="true" /> {notice}</div>}
-    {setupUri && <section className="employee-info-panel user-management-setup" role="status">
-      <div><h2>Настройка 2FA</h2><p>Сканируйте QR-код в приложении-аутентификаторе или используйте URI для ручной настройки.</p></div>
-      <div className="user-management-setup-content">
-        <div className="user-management-setup-qr"><QRCodeSVG value={setupUri} size={192} level="M" marginSize={4} title="QR-код для настройки 2FA" /></div>
-        <div className="user-management-setup-manual"><strong>URI для ручной настройки</strong><code>{setupUri}</code><p>После нажатия «Понятно» QR-код и URI больше не будут показаны.</p></div>
-      </div>
-      <button className="secondary-button" type="button" onClick={() => setSetupUri(null)}>Понятно</button>
-    </section>}
+    {setupUri && <MfaSetupCard key={setupUri} uri={setupUri} onDismiss={() => setSetupUri(null)} />}
     <section className="employee-info-panel user-management-security"><div><h2>Доступ к операциям</h2><p className="detail-muted">Доступ определяется вашей активной сессией, ролью и настроенными правами. Повторный ввод пароля не требуется.</p></div>{verified ? <p className="security-verified"><FontAwesomeIcon icon={faUserCheck} aria-hidden="true" /> Сессия подтверждена.</p> : <ReauthBox csrfToken={session.csrfToken} onVerified={setVerifiedUntil} />}</section>
     <section className="user-management-summary" aria-label="Сводка пользователей"><article><span>Всего записей</span><strong>{users.length}</strong></article><article><span>Активных</span><strong>{activeCount}</strong></article><article><span>С 2FA</span><strong>{mfaCount}</strong></article></section>
     <section className="employee-info-panel user-management-panel"><div className="user-management-heading"><div><h2>Учётные записи</h2><p className="detail-muted">Роль определяет базовые возможности, а детальные ограничения на данные настраиваются в разделе «Права доступа».</p></div><button className="primary-button" type="button" disabled={!verified} onClick={() => requireReauth(() => setCreateOpen(true))}><FontAwesomeIcon icon={faPlus} aria-hidden="true" /> Добавить пользователя</button></div>
