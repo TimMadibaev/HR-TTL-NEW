@@ -1,0 +1,63 @@
+/* ПРЕДЛАГАЕМОЕ: семантический и компонентный слои. Ссылаются только на базовые токены. */
+:root {
+  --text-default: var(--color-foreground);
+  --text-body: var(--color-text);
+  --text-muted: var(--color-subtle-foreground);
+  --text-label: var(--color-text-label);
+  --text-disabled: var(--color-disabled);
+  --text-link: var(--color-primary);
+  --text-on-primary: var(--color-on-primary);
+
+  --surface-page: var(--color-background);
+  --surface-card: var(--color-surface);
+  --surface-raised: var(--color-surface-raised);
+  --surface-muted: var(--color-muted);
+  --surface-selected: var(--color-primary-subtle);
+  --surface-hover: var(--color-surface-blue);
+
+  --border-default: var(--color-border);
+  --border-input: var(--color-border-input-soft);
+  --border-divider: var(--color-divider);
+
+  --action-primary: var(--color-primary);
+  --action-primary-hover: var(--color-primary-hover);
+  --focus-ring-color: var(--color-primary-hover);
+
+  --status-success-fg: var(--color-success-strong);
+  --status-success-bg: var(--color-success-subtle);
+  --status-success-border: var(--color-success-border);
+  --status-warning-fg: var(--color-warning-strong);
+  --status-warning-bg: var(--color-warning-subtle);
+  --status-warning-border: var(--color-warning-accent);
+  --status-danger-fg: var(--color-danger-strong);
+  --status-danger-bg: var(--color-danger-subtle);
+  --status-danger-border: var(--color-danger-border);
+  --status-info-fg: var(--color-primary-deep);
+  --status-info-bg: var(--color-primary-subtle);
+  --status-info-border: var(--color-primary-border);
+  --status-sensitive-fg: var(--color-sensitive-strong);
+  --status-sensitive-bg: var(--color-sensitive-subtle);
+  --status-sensitive-border: var(--color-sensitive-border);
+
+  /* компонентные */
+  --button-radius: var(--radius-control);
+  --button-primary-bg: var(--action-primary);
+  --button-primary-bg-hover: var(--action-primary-hover);
+  --field-radius: var(--radius-control);
+  --field-border: var(--border-input);
+  --field-border-focus: var(--action-primary);
+  --field-bg-error: var(--color-surface-danger-faint);
+  --card-radius: var(--radius-card);
+  --card-padding: var(--space-6);
+  --dialog-radius: var(--radius-panel);
+  --dialog-shadow: var(--shadow-dialog);
+  --table-header-bg: var(--surface-raised);
+  --table-row-hover: var(--surface-hover);
+  --sidebar-bg: var(--surface-card);
+  --sidebar-link-radius: var(--radius-nav);
+  --sidebar-link-active-bg: var(--surface-selected);
+  --sidebar-link-active-fg: var(--action-primary-hover);
+  --tree-indent: var(--space-6);
+  --badge-radius: var(--radius-pill);
+  --calendar-cell-size: 44px;
+}

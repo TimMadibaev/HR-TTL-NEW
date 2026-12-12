@@ -1,0 +1,12 @@
+/* Базовые сбросы. СУЩЕСТВУЮЩЕЕ: min-width 320, scrollbar-gutter stable, фокус 3/3. */
+html { scrollbar-gutter: stable; }
+body { margin: 0; min-width: var(--page-min-width); background: var(--surface-page); color: var(--text-default);
+  font-family: var(--font-sans); font-size: var(--font-size-body); line-height: var(--line-height-body);
+  -webkit-font-smoothing: antialiased; }
+*, *::before, *::after { box-sizing: border-box; }
+a { color: var(--text-link); text-underline-offset: 3px; }
+a:hover { color: var(--action-primary-hover); }
+:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring-color); outline-offset: var(--focus-ring-offset); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: var(--motion-reduced) !important; transition-duration: var(--motion-reduced) !important; }
+}

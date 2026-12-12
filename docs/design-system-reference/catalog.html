@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TTL HR — каталог компонентов</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+.cat { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
+.cat-nav { position: sticky; top: 0; height: 100dvh; overflow-y: auto; background: var(--surface-card); border-right: 1px solid var(--border-default); padding: 20px 12px 40px; }
+.cat-nav h1 { font: 700 16px/1.25 var(--font-sans); margin: 0 12px 4px; color: var(--text-default); }
+.cat-nav p { margin: 0 12px 16px; font-size: 12px; color: var(--text-muted); }
+.cat-nav a { display: block; padding: 7px 12px; border-radius: var(--radius-nav); color: var(--text-body); text-decoration: none; font-size: 13px; }
+.cat-nav a:hover { background: var(--surface-muted); color: var(--text-default); }
+.cat-nav .g { font: 600 12px/1 var(--font-sans); color: var(--text-muted); padding: 16px 12px 6px; }
+.cat-main { padding: 40px clamp(22px, 3.5vw, 52px) 120px; max-width: 1240px; }
+.cat-sec { margin-bottom: 56px; scroll-margin-top: 24px; }
+.cat-sec > h2 { font: 700 28px/1.2 var(--font-sans); letter-spacing: -.01em; margin: 0 0 6px; color: var(--text-default); }
+.cat-sec > p { margin: 0 0 24px; color: var(--text-muted); font-size: 15px; max-width: 760px; }
+.spec { border: 1px solid var(--border-default); border-radius: var(--radius-card); background: var(--surface-card); margin-bottom: 20px; overflow: visible; scroll-margin-top: 24px; }
+.spec-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; padding: 16px 24px; border-bottom: 1px solid var(--border-divider); }
+.spec-h h3 { margin: 0; font: 600 17px/1.3 var(--font-mono); color: var(--text-default); }
+.spec-h span.d { font-size: 13px; color: var(--text-muted); flex: 1 1 300px; }
+.spec-b { padding: 24px; background: var(--surface-page); border-radius: 0 0 var(--radius-card) var(--radius-card); }
+.lbl { font: 600 11px/1 var(--font-sans); color: var(--text-muted); letter-spacing: .04em; text-transform: uppercase; margin: 0 0 10px; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.g2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 20px; align-items: start; }
+.g3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px; }
+.sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; }
+.sw div { font-size: 11px; color: var(--text-muted); display: flex; flex-direction: column; gap: 4px; }
+.sw b { height: 48px; border-radius: 10px; border: 1px solid rgba(15,23,42,.08); display: block; }
+.sw code { font-family: var(--font-mono); color: var(--text-default); font-size: 11px; }
+.tok { display: flex; gap: 16px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--border-divider); }
+.tok code { width: 220px; flex: none; font: 12px var(--font-mono); color: var(--text-muted); }
+@media (max-width: 900px) { .cat { grid-template-columns: 1fr; } .cat-nav { display: none; } }
+</style>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js"></script>
+<script src="components/_loader.js"></script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const STATUS_TONE = { 'существует': 'success', 'расширить': 'info', 'создать': 'neutral' };
+
+function Spec({ id, name, status, desc, children }) {
+  const { StatusBadge } = window.TTL;
+  return (
+    <section className="spec" id={id || name}>
+      <div className="spec-h">
+        <h3>{name}</h3>
+        <StatusBadge variant={STATUS_TONE[status]} icon={null}>{status}</StatusBadge>
+        <span className="d">{desc}</span>
+      </div>
+      <div className="spec-b">{children}</div>
+    </section>
+  );
+}
+function L({ children }) { return <div className="lbl">{children}</div>; }
+
+const NAV = [
+  ['Основы', [['colors', 'Цвета'], ['type', 'Типографика'], ['space', 'Отступы, радиусы, тени'], ['icons', 'Иконки Font Awesome']]],
+  ['Действия', [['Button'], ['IconButton'], ['SplitButton'], ['OverflowMenu']]],
+  ['Поля', [['TextInput'], ['Select'], ['SearchableSelect'], ['MultiSelect'], ['Textarea'], ['Checkbox'], ['RadioGroup'], ['Switch'], ['FileUpload']]],
+  ['Обратная связь', [['Alert'], ['Toast'], ['ProgressBar'], ['Skeleton'], ['EmptyState'], ['ValidationSummary']]],
+  ['Навигация', [['Sidebar'], ['Topbar'], ['PageHeader'], ['Breadcrumb'], ['Tabs'], ['Pagination']]],
+  ['Данные', [['Card'], ['DataTable'], ['FilterBar'], ['StatusBadge'], ['CountBadge'], ['MetricCard'], ['Avatar'], ['DefinitionList']]],
+  ['Кадровые паттерны', [['EmployeeRow'], ['PhotoEditor'], ['DocumentRow'], ['StaffingUnitRow'], ['VacancyItem'], ['ApprovalCard'], ['ApprovalTimeline'], ['OrgTree'], ['BirthdayItem'], ['BirthdayCalendar']]],
+  ['Overlay', [['Dialog'], ['ConfirmDialog'], ['SidePanel'], ['DropdownMenu'], ['Tooltip'], ['Popover']]],
+  ['Бренд', [['OrganizationLogo'], ['ProfileHeader']]],
+  ['Расширение v1.1', [['DatePicker'], ['DateRangePicker'], ['PhoneInput'], ['Stepper'], ['Accordion'], ['TextLink'], ['Tag'], ['Divider'], ['Kbd'], ['BulkActionBar'], ['ColumnSettings'], ['BarChart'], ['NotificationList'], ['CommandPalette'], ['PrintSheet']]]
+];
+
+const sw = (list) => <div className="sw">{list.map(([t, v]) => <div key={t}><b style={{ background: 'var(--color-' + t + ')' }}></b><code>{t}</code>{v}</div>)}</div>;
+
+function Catalog() {
+  const T = window.TTL;
+  const { Button, IconButton, SplitButton, OverflowMenu, TextInput, Select, SearchableSelect, MultiSelect, Textarea, Checkbox, RadioGroup, Switch, FileUpload,
+    Alert, Toast, ProgressBar, Skeleton, Spinner, EmptyState, ValidationSummary, Sidebar, Topbar, PageHeader, Breadcrumb, BackLink, Tabs, Pagination,
+    Card, DataTable, FilterBar, StatusBadge, CountBadge, MetricCard, Avatar, DefinitionList, EmployeeRow, EmployeeCard, PhotoEditor, DocumentRow,
+    StaffingUnitRow, VacancyItem, ApprovalCard, ApprovalTimeline, OrgTree, BirthdayItem, BirthdayCalendar, Dialog, ConfirmDialog, SidePanel,
+    DropdownMenu, Tooltip, Popover, OrganizationLogo, ProfileHeader, Icon, ICONS, PathText, DatePicker, DateRangePicker, PhoneInput, Stepper, Accordion, TextLink, Tag, Divider, Kbd, BulkActionBar, ColumnSettings, BarChart, NotificationList, CommandPalette, PrintSheet } = T;
+  const [dt, setDt] = React.useState('2026-12-15');
+  const [rf, setRf] = React.useState('2026-12-01');
+  const [rt, setRt] = React.useState('2026-12-12');
+  const [tel, setTel] = React.useState('901234567');
+  const [step, setStep] = React.useState(2);
+  const [qf, setQf] = React.useState(['active']);
+  const [vis, setVis] = React.useState(['name', 'tab', 'dep', 'status']);
+  const [bulk, setBulk] = React.useState(3);
+  const [cmd, setCmd] = React.useState(false);
+  const [notes, setNotes] = React.useState([
+    { id: '1', type: 'approval', title: 'Проект «Перемещение отдела сетей» ожидает решения', text: 'Отправлен Шариповой М.', time: '12.12.2026, 10:20' },
+    { id: '2', type: 'birthday', title: 'Сегодня день рождения у Назаровой Зарины', time: '12.12.2026, 08:00' },
+    { id: '3', type: 'import', title: 'Импорт сотрудников завершён', text: 'Добавлено 124 записи', time: '11.12.2026, 17:42', read: true },
+    { id: '4', type: 'warning', title: 'Вакансия «Специалист по закупкам» открыта 71 день', time: '10.12.2026, 09:00', read: true }
+  ]);
+  const cmdItems = [
+    { id: 'e1', group: 'Сотрудники', label: 'Каримова Нигина Рустамовна', meta: 'Ведущий инженер · 004127', icon: 'fa-solid fa-user' },
+    { id: 'e2', group: 'Сотрудники', label: 'Рахимов Фарход', meta: 'Специалист по закупкам · 003318', icon: 'fa-solid fa-user' },
+    { id: 'd1', group: 'Подразделения', label: 'Отдел сетей', meta: 'Технический департамент', icon: 'fa-solid fa-sitemap' },
+    { id: 'p1', group: 'Разделы', label: 'Штат и вакансии', icon: 'fa-solid fa-table-list' },
+    { id: 'a1', group: 'Действия', label: 'Добавить сотрудника', icon: 'fa-solid fa-plus' }
+  ];
+  React.useEffect(() => { const k = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setCmd(true); } }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, []);
+  const ICON_TITLES = { nav: 'Навигация', action: 'Действия', status: 'Статусы', feedback: 'Обратная связь', entity: 'Сущности и файлы', ui: 'Служебные' };
+  const [pos, setPos] = React.useState('eng');
+  const [roles, setRoles] = React.useState(['hr', 'head']);
+  const [sw1, setSw1] = React.useState(true);
+  const [tab, setTab] = React.useState('accounts');
+  const [tab2, setTab2] = React.useState('near');
+  const [page, setPage] = React.useState(3);
+  const [sort, setSort] = React.useState({ key: 'name', dir: 'asc' });
+  const [sel, setSel] = React.useState('net');
+  const [day, setDay] = React.useState(15);
+  const [dlg, setDlg] = React.useState(false);
+  const posOpts = [
+    { value: 'eng', label: 'Инженер связи', path: 'Технический департамент › Отдел сетей', meta: '4 ед.' },
+    { value: 'acc', label: 'Бухгалтер', path: 'Финансовый департамент › Бухгалтерия', meta: '2 ед.' },
+    { value: 'law', label: 'Юрист', path: 'Аппарат управления › Юридический отдел', meta: '1 ед.' },
+    { value: 'log', label: 'Специалист по закупкам', path: 'Коммерческий департамент › Отдел логистики', meta: '3 ед.' }
+  ];
+  const rows = [
+    { id: 1, name: 'Каримова Нигина Рустамовна', pos: 'Ведущий инженер', dep: 'Отдел сетей', tab: '004127', hired: '01.09.2021', status: 'active' },
+    { id: 2, name: 'Рахимов Фарход', pos: 'Специалист по закупкам', dep: 'Отдел логистики', tab: '003318', hired: '15.03.2019', status: 'vacation' },
+    { id: 3, name: 'Ғаффорова Ҷамила Қодирӣ', pos: 'Начальник отдела кадров', dep: 'Отдел кадров', tab: '001907', hired: '05.04.2015', status: 'active' },
+    { id: 4, name: 'Мирзоев Далер', pos: 'Водитель', dep: 'Хозяйственный отдел', tab: '005730', hired: '11.08.2020', status: 'dismissed' }
+  ];
+  const sorted = rows.slice().sort((a, b) => String(a[sort.key]).localeCompare(String(b[sort.key]), 'ru') * (sort.dir === 'asc' ? 1 : -1));
+  const cols = [
+    { key: 'name', label: 'ФИО', sortable: true, render: (r) => <div className="ttl-person"><Avatar name={r.name} size={36} /><div><div className="ttl-person__name">{r.name}</div><div className="ttl-person__meta">{r.pos}</div></div></div> },
+    { key: 'tab', label: 'Таб. №', nowrap: true, sortable: true, render: (r) => <span className="ttl-code">{r.tab}</span> },
+    { key: 'dep', label: 'Подразделение', sortable: true },
+    { key: 'hired', label: 'Дата приёма', nowrap: true },
+    { key: 'status', label: 'Статус', render: (r) => <StatusBadge status={r.status} /> },
+    { key: 'a', label: <span className="ttl-sr">Действия</span>, actions: true, render: (r) => <OverflowMenu label={'Действия: ' + r.name} items={[{ label: 'Открыть карточку', icon: 'fa-regular fa-id-card' }, { separator: true }, { label: 'Уволить', icon: 'fa-solid fa-user-slash', danger: true }]} /> }
+  ];
+  const tree = [
+    { id: 'ceo', name: 'Генеральный директор', type: 'position', locked: true, meta: 'Прямое подчинение' },
+    { id: 'tech', name: 'Технический департамент', type: 'division', meta: '48 сотрудников', children: [
+      { id: 'net', name: 'Отдел сетей', meta: '12 сотрудников · 1 вакансия', status: 'pending' },
+      { id: 'noc', name: 'Центр мониторинга', meta: '9 сотрудников' }
+    ] },
+    { id: 'fin', name: 'Финансовый департамент', type: 'division', meta: '14 сотрудников', children: [{ id: 'acc', name: 'Бухгалтерия', meta: '6 сотрудников' }] }
+  ];
+  const groups = [
+    { items: [
+      { label: 'Дашборд', href: '/dashboard', icon: 'fa-solid fa-gauge' },
+      { label: 'Структура компании', href: '/structure', icon: 'fa-solid fa-sitemap' },
+      { label: 'Штат и вакансии', href: '/staffing', icon: 'fa-solid fa-table-list' },
+      { label: 'Сотрудники', href: '/employees', icon: 'fa-solid fa-users' },
+      { label: 'Согласования', href: '/approvals', icon: 'fa-solid fa-stamp', count: 2 }
+    ] },
+    { title: 'Администрирование', admin: true, items: [
+      { label: 'Справочники HR', href: '/dictionaries', icon: 'fa-solid fa-book' },
+      { label: 'Пользователи и доступ', href: '/users', icon: 'fa-solid fa-user-shield' }
+    ] }
+  ];
+  return (
+    <div className="cat">
+      <nav className="cat-nav" aria-label="Каталог">
+        <h1>TTL HR</h1>
+        <p>Каталог дизайн-системы · v1.0 · 12.12.2026</p>
+        {NAV.map(([g, items]) => (
+          <div key={g}>
+            <div className="g">{g}</div>
+            {items.map(([id, label]) => <a key={id} href={'#' + id}>{label || id}</a>)}
+          </div>
+        ))}
+      </nav>
+      <main className="cat-main">
+        <div className="cat-sec">
+          <h2 style={{ fontSize: 34 }}>Каталог компонентов TTL HR</h2>
+          <p>Все компоненты системы на одной странице: варианты и состояния. Статус показывает, что подтверждено снимком globals.css («существует»), что нужно дополнить («расширить») и чего в коде нет («создать»). Спецификация props — docs/COMPONENTS.md.</p>
+        </div>
+
+        <div className="cat-sec" id="colors">
+          <h2>Цвета</h2>
+          <p>Существующие токены из apps/web/src/app/globals.css.</p>
+          <div className="stack" style={{ gap: 24 }}>
+            <div><L>Primary</L>{sw([['primary', '#2563eb'], ['primary-hover', '#1d4ed8'], ['primary-deep', '#1e3a8a'], ['primary-bright', '#3b82f6'], ['primary-soft', '#93c5fd'], ['primary-border', '#bfdbfe'], ['primary-subtle-strong', '#dbeafe'], ['primary-subtle', '#eff6ff'], ['indigo', '#4338ca'], ['indigo-subtle', '#eef2ff']])}</div>
+            <div><L>Текст и поверхности</L>{sw([['foreground', '#0f172a'], ['text-strong', '#1e293b'], ['text', '#334155'], ['muted-foreground', '#475569'], ['subtle-foreground', '#64748b'], ['disabled', '#94a3b8'], ['border-input-soft', '#cbd5e1'], ['border', '#e2e8f0'], ['divider', '#edf1f6'], ['muted', '#f1f5f9'], ['background', '#f8fafc'], ['surface', '#ffffff']])}</div>
+            <div><L>Семантика</L>{sw([['success', '#047857'], ['success-strong', '#065f46'], ['success-subtle', '#ecfdf5'], ['warning', '#b45309'], ['warning-strong', '#92400e'], ['warning-accent', '#fbbf24'], ['warning-subtle', '#fffbeb'], ['danger', '#dc2626'], ['danger-strong', '#b91c1c'], ['danger-subtle', '#fef2f2'], ['sensitive', '#be123c'], ['sensitive-subtle', '#fff1f2']])}</div>
+            <div><L>Экран входа</L>{sw([['auth-panel', '#06275b'], ['brand-panel', '#15285a'], ['auth-title', '#a9c5e9'], ['auth-mark', '#0077c4'], ['auth-submit', '#0867eb'], ['auth-field', '#e6f4ff'], ['background-auth', '#f5f8fd']])}</div>
+          </div>
+        </div>
+
+        <div className="cat-sec" id="type">
+          <h2>Типографика</h2>
+          <p>Fira Sans 400/500/600/700; Arial только на экране входа; системный моноширинный шрифт для кодов.</p>
+          <div className="ttl-card">
+            <div className="tok"><code>page · clamp 27–34 · 700</code><span style={{ font: '700 var(--font-size-page)/1.2 var(--font-sans)', letterSpacing: '-.01em' }}>Штат и вакансии</span></div>
+            <div className="tok"><code>card-lg · 24 · 600</code><span style={{ font: '600 24px/1.3 var(--font-sans)' }}>Структура компании</span></div>
+            <div className="tok"><code>card · 20 · 600</code><span style={{ font: '600 20px/1.3 var(--font-sans)' }}>Кадровые данные</span></div>
+            <div className="tok"><code>card-sm · 18 · 600</code><span style={{ font: '600 18px/1.3 var(--font-sans)' }}>Ближайшие дни рождения</span></div>
+            <div className="tok"><code>body-lg · 16 · 400</code><span style={{ fontSize: 16 }}>Изменение вступит в силу после решения директора.</span></div>
+            <div className="tok"><code>body · 14 · 400</code><span>Отдел сетей · 12 сотрудников · 1 вакансия</span></div>
+            <div className="tok"><code>meta / label · 13 · 600</code><span style={{ font: '600 13px var(--font-sans)', color: 'var(--color-text-label)' }}>Дата приёма</span></div>
+            <div className="tok"><code>caption · 12 · 400</code><span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Создан 09.12.2026 · Шарипова М.</span></div>
+            <div className="tok"><code>mono · 14</code><span className="ttl-code" style={{ fontSize: 14 }}>ТД-ОС-014 · 004127</span></div>
+            <div className="tok" style={{ border: 0 }}><code>RU / TG · 400–700</code><span>{[400, 500, 600, 700].map((w) => <span key={w} style={{ fontWeight: w, marginRight: 16 }}>Ғаффорова Ҷамила Қодирӣ</span>)}</span></div>
+          </div>
+        </div>
+
+        <div className="cat-sec" id="space">
+          <h2>Отступы, радиусы, тени</h2>
+          <p>Шкалы отступов, радиусов и теней — предлагаемая нормализация. Значения совпадают с текущими литералами.</p>
+          <div className="g2">
+            <div className="ttl-card"><L>Отступы</L><div className="row" style={{ alignItems: 'flex-end' }}>{[4, 8, 12, 16, 20, 24, 32, 40, 48, 64].map((n) => <div key={n} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}><div style={{ width: n, height: n, background: 'var(--color-primary-subtle-strong)', border: '1px solid var(--color-primary-border)', borderRadius: 3 }}></div><span style={{ font: '11px var(--font-mono)', color: 'var(--text-muted)' }}>{n}</span></div>)}</div></div>
+            <div className="ttl-card"><L>Радиусы</L><div className="row">{[['sm', 8], ['nav', 10], ['control', 12], ['card', 15], ['panel', 18], ['shell', 26], ['pill', 999]].map(([n, v]) => <div key={n} style={{ display: 'flex', flexDirection: 'column', gap: 6, width: 60 }}><div style={{ height: 44, border: '1.5px solid var(--color-primary)', background: 'var(--color-primary-subtle)', borderRadius: 'var(--radius-' + n + ')' }}></div><span style={{ font: '11px var(--font-mono)', color: 'var(--text-muted)' }}>{n} {v}</span></div>)}</div></div>
+          </div>
+          <div className="ttl-card" style={{ marginTop: 20 }}><L>Тени</L><div className="row" style={{ gap: 24, padding: 8 }}>{['card', 'floating', 'dialog', 'shell', 'primary'].map((s) => <div key={s} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}><div style={{ width: 120, height: 72, background: '#fff', border: '1px solid var(--border-default)', borderRadius: 12, boxShadow: 'var(--shadow-' + s + ')' }}></div><span style={{ font: '11px var(--font-mono)', color: 'var(--text-muted)' }}>--shadow-{s}</span></div>)}</div></div>
+        </div>
+
+        <div className="cat-sec" id="icons">
+          <h2>Иконки Font Awesome</h2>
+          <p>Единственный набор иконок — Font Awesome 6 Free (solid; regular — для «лёгких» знаков). Используйте семантические имена из карты ICONS через компонент Icon: &lt;Icon name="action.edit" /&gt;. Эмодзи, юникод-символы и самодельные SVG не используются.</p>
+          <div className="stack" style={{ gap: 20 }}>
+            {Object.keys(ICONS).map((g) => (
+              <div key={g} className="ttl-card">
+                <L>{ICON_TITLES[g]} · {g}.*</L>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8 }}>
+                  {Object.keys(ICONS[g]).map((k) => (
+                    <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 10, background: 'var(--surface-page)' }}>
+                      <span style={{ width: 22, textAlign: 'center', color: 'var(--color-muted-foreground)', fontSize: 16 }}><Icon name={g + '.' + k} /></span>
+                      <span style={{ minWidth: 0 }}><span style={{ display: 'block', font: '600 12px var(--font-mono)', color: 'var(--text-default)' }}>{k}</span><span style={{ display: 'block', font: '10px var(--font-mono)', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>{ICONS[g][k]}</span></span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+            <div className="ttl-card">
+              <L>Размеры и применение</L>
+              <div className="row" style={{ gap: 28, alignItems: 'center' }}>
+                <span className="row" style={{ gap: 8 }}><Icon name="status.pending" size={10} /><span style={{ fontSize: 12 }}>10 px · бейдж</span></span>
+                <span className="row" style={{ gap: 8 }}><Icon name="action.edit" size={14} /><span style={{ fontSize: 13 }}>14 px · кнопка</span></span>
+                <span className="row" style={{ gap: 8 }}><Icon name="nav.employees" size={15} fixedWidth /><span style={{ fontSize: 14 }}>15 px · навигация (fa-fw)</span></span>
+                <span className="row" style={{ gap: 8 }}><Icon name="feedback.warning" size={16} color="var(--color-warning)" /><span style={{ fontSize: 14 }}>16 px · alert</span></span>
+                <span className="ttl-metric__icon"><Icon name="nav.employees" /></span><span style={{ fontSize: 14 }}>17 px · метрика</span>
+              </div>
+              <div style={{ marginTop: 16, fontSize: 14 }}><L>PathText — путь с шевронами</L><PathText path="Технический департамент › Отдел сетей › Инженер связи" /></div>
+            </div>
+          </div>
+        </div>
+
+        <div className="cat-sec">
+          <h2>Действия</h2>
+          <p>Одно основное действие на контекст. Подпись кнопки называет результат.</p>
+          <Spec name="Button" status="существует" desc="primary 48 px, secondary 44 px, радиус 12; compact 36 — предлагаемое">
+            <div className="stack" style={{ gap: 18 }}>
+              <div><L>Варианты</L><div className="row"><Button>Сохранить</Button><Button variant="secondary">Отменить</Button><Button variant="tertiary">Подробнее</Button><Button variant="danger">Удалить запись</Button><Button variant="danger-secondary">Отклонить</Button><Button variant="link">Открыть историю</Button></div></div>
+              <div><L>Иконка · загрузка · недоступно</L><div className="row"><Button icon="fa-solid fa-paper-plane">Отправить на согласование</Button><Button loading>Сохраняем…</Button><Button disabled>Утвердить</Button><Button variant="secondary" icon="fa-solid fa-file-excel">Экспорт</Button><Button variant="secondary" disabled>Недоступно</Button></div></div>
+              <div><L>Compact</L><div className="row"><Button size="compact" icon="fa-solid fa-plus">Добавить</Button><Button size="compact" variant="secondary">Сбросить</Button><Button size="compact" variant="tertiary">Все</Button><Button size="compact" variant="danger">Удалить</Button></div></div>
+            </div>
+          </Spec>
+          <Spec name="IconButton" status="существует" desc="44×44, радиус 12; label обязателен">
+            <div className="row"><IconButton icon="fa-regular fa-bell" label="Уведомления" dot /><IconButton icon="fa-solid fa-pen" label="Изменить" variant="ghost" /><IconButton icon="fa-solid fa-plus" label="Добавить" variant="primary" /><IconButton icon="fa-regular fa-trash-can" label="Удалить" variant="danger" /><IconButton icon="fa-solid fa-print" label="Печать" disabled /><IconButton icon="fa-solid fa-pen" label="Изменить (compact)" size="compact" /></div>
+          </Spec>
+          <Spec name="SplitButton" status="создать" desc="Основное действие + родственные в меню">
+            <SplitButton icon="fa-solid fa-file-excel" items={[{ label: 'Экспорт в CSV', icon: 'fa-solid fa-file-csv' }, { label: 'Экспорт в PDF', icon: 'fa-solid fa-file-pdf' }]}>Экспорт в Excel</SplitButton>
+          </Spec>
+          <Spec name="OverflowMenu" status="создать" desc="«⋯» для действий строки; опасные — последними">
+            <OverflowMenu align="left" label="Действия: Рахимов Ф." items={[{ label: 'Открыть карточку', icon: 'fa-regular fa-id-card' }, { label: 'Перевести', icon: 'fa-solid fa-arrow-right-arrow-left' }, { label: 'Печать удостоверения', icon: 'fa-solid fa-print' }, { separator: true }, { label: 'Уволить', icon: 'fa-solid fa-user-slash', danger: true }]} />
+          </Spec>
+        </div>
+
+        <div className="cat-sec">
+          <h2>Поля</h2>
+          <p>Метка всегда над полем; подсказка и ошибка — под полем. При ошибке сервера введённое значение сохраняется.</p>
+          <Spec name="TextInput" status="существует" desc="text, email, password с показом, number, date, search; 44 px, 15 px">
+            <div className="g2">
+              <TextInput label="Электронная почта" type="email" required placeholder="name@ttl.tj" />
+              <TextInput label="Пароль" type="password" defaultValue="secret123" error="Неверный пароль. Осталось 2 попытки." />
+              <TextInput label="Поиск" icon="fa-solid fa-magnifying-glass" placeholder="ФИО или табельный номер" />
+              <TextInput label="Дата приёма" type="date" defaultValue="2021-09-01" hint="Отображается как 01.09.2021" />
+              <TextInput label="Количество ставок" type="number" defaultValue="2.5" />
+              <TextInput label="Табельный номер" mono defaultValue="004127" disabled hint="Присваивается автоматически" />
+            </div>
+          </Spec>
+          <Spec name="Select" status="существует" desc="Нативный список для коротких справочников">
+            <div className="g2"><Select label="Семейное положение" options={['Женат / замужем', 'Холост / не замужем', 'Разведён(а)']} /><Select label="Город" error="Выберите город из справочника" options={['Душанбе', 'Худжанд', 'Бохтар']} /></div>
+          </Spec>
+          <Spec name="SearchableSelect" status="расширить" desc="Длинный справочник с поиском, путём до узла и количеством">
+            <div className="g2"><SearchableSelect label="Должность" required value={pos} onChange={setPos} options={posOpts} /><SearchableSelect label="Подразделение" options={posOpts} error="Выберите подразделение" /></div>
+          </Spec>
+          <Spec name="MultiSelect" status="создать" desc="Множественный выбор с чипами">
+            <div style={{ maxWidth: 480 }}><MultiSelect label="Роли" value={roles} onChange={setRoles} options={[{ value: 'hr', label: 'Кадровый специалист' }, { value: 'head', label: 'Руководитель подразделения' }, { value: 'admin', label: 'Администратор' }, { value: 'ceo', label: 'Генеральный директор' }]} /></div>
+          </Spec>
+          <Spec name="Textarea" status="расширить" desc="Комментарии и причины; счётчик при ограничении длины">
+            <div className="g2"><Textarea label="Причина отклонения" required maxLength={500} placeholder="Опишите, что нужно исправить" /><Textarea label="Примечание" error="Слишком длинный текст: максимум 500 символов" defaultValue="…" /></div>
+          </Spec>
+          <Spec name="Checkbox" status="расширить" desc="Нативный 18 px, строка 44 px; неопределённое состояние">
+            <div className="row" style={{ gap: 28 }}><Checkbox label="Согласие на публикацию фото" hint="Фото будет видно в разделе «Дни рождения»" defaultChecked /><Checkbox label="Только действующие" indeterminate /><Checkbox label="Недоступно" disabled /></div>
+          </Spec>
+          <Spec name="RadioGroup" status="создать" desc="Один выбор из 2–5 вариантов">
+            <div className="row" style={{ gap: 40, alignItems: 'flex-start' }}><RadioGroup legend="Язык названия" inline defaultValue="ru" options={[{ value: 'ru', label: 'Русский' }, { value: 'tg', label: 'Тоҷикӣ' }]} /><RadioGroup legend="Тип подразделения" required error="Выберите тип" options={[{ value: 'd', label: 'Департамент' }, { value: 'o', label: 'Отдел', hint: 'Входит в департамент' }]} /></div>
+          </Spec>
+          <Spec name="Switch" status="создать" desc="Мгновенно применяемая настройка">
+            <div className="row" style={{ gap: 28 }}><Switch label="Двухфакторная аутентификация" checked={sw1} onChange={setSw1} /><Switch label="Показывать уволенных" checked={false} /><Switch label="Недоступно" checked disabled /></div>
+          </Spec>
+          <Spec name="FileUpload" status="расширить" desc="Перетаскивание или выбор файла">
+            <div className="g2"><FileUpload label="Документы сотрудника" multiple /><FileUpload label="Файл импорта" accept=".xlsx" hint="XLSX по шаблону" error="Формат CSV не поддерживается. Выберите XLSX." /></div>
+          </Spec>
+        </div>
+
+        <div className="cat-sec">
+          <h2>Обратная связь</h2>
+          <p>Текст сообщения: что произошло и что делать дальше. Цвет всегда дублируется иконкой и словами.</p>
+          <Spec name="Alert" status="расширить" desc="info / success / warning / danger; баннер на всю ширину">
+            <div className="stack">
+              <Alert variant="info" title="Изменение требует решения директора">После утверждения оно вступит в силу 01.01.2027.</Alert>
+              <Alert variant="success" title="Импорт завершён">Добавлено 124 записи, пропущено 0.</Alert>
+              <Alert variant="warning" title="Проект ожидает решения 3 дня" onClose={() => {}}>Генеральный директор получил напоминание 10.12.2026.</Alert>
+              <Alert variant="danger" title="Не удалось сохранить изменения" actions={<Button size="compact" variant="secondary">Повторить</Button>}>Сервер не ответил. Введённые данные сохранены в форме.</Alert>
+              <div style={{ margin: '0 -24px' }}><Alert banner variant="warning" title="Плановые работы 14.12.2026 с 22:00 до 23:00 (Душанбе)" /></div>
+            </div>
+          </Spec>
+          <Spec name="Toast" status="создать" desc="Справа снизу, 5 с; ошибки не скрываются сами">
+            <div className="row" style={{ alignItems: 'flex-start' }}>
+              <Toast variant="success" title="Проект отправлен на согласование" onClose={() => {}}>Генеральный директор получит уведомление.</Toast>
+              <Toast variant="danger" title="Файл не загружен" onClose={() => {}}>Формат HEIC не поддерживается. Выберите JPG или PNG.</Toast>
+              <Toast variant="info" title="Экспорт готовится" />
+              <Toast variant="warning" title="Сессия истечёт через 5 минут" />
+            </div>
+          </Spec>
+          <Spec name="ProgressBar" status="расширить" desc="Определённый и неопределённый; Spinner — компактное ожидание">
+            <div className="g2">
+              <div className="stack"><ProgressBar label="Проверка файла импорта" value={64} /><ProgressBar label="Печать удостоверений" indeterminate /></div>
+              <div className="stack"><ProgressBar label="Импорт завершён" value={100} variant="success" /><ProgressBar label="Импорт прерван" value={38} variant="danger" /><div className="row"><Spinner /><Spinner size="lg" /><span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Spinner</span></div></div>
+            </div>
+          </Spec>
+          <Spec name="Skeleton" status="существует" desc="Сохраняет геометрию загружаемого контента">
+            <div className="ttl-card" style={{ maxWidth: 520 }}>{[0, 1, 2].map((i) => <div key={i} className="row" style={{ padding: '8px 0' }}><Skeleton circle height={36} /><div style={{ flex: 1 }}><Skeleton lines={2} /></div><Skeleton width={90} height={22} radius={999} /></div>)}</div>
+          </Spec>
+          <Spec name="EmptyState" status="расширить" desc="пусто · не найдено · ошибка · нет доступа · 404 · офлайн">
+            <div className="g3">
+              {['empty', 'search', 'error', 'forbidden', 'notfound', 'offline'].map((v) => <div key={v} className="ttl-card" style={{ padding: 0 }}><EmptyState variant={v} actions={v === 'error' ? <Button size="compact" variant="secondary">Повторить</Button> : v === 'search' ? <Button size="compact" variant="secondary">Сбросить фильтры</Button> : null} /></div>)}
+            </div>
+          </Spec>
+          <Spec name="ValidationSummary" status="создать" desc="Сводка ошибок со ссылками на поля">
+            <ValidationSummary errors={[{ id: 'x1', label: 'Дата рождения', message: 'укажите в формате ДД.ММ.ГГГГ' }, { id: 'x2', label: 'Подразделение', message: 'выберите из справочника' }, { id: 'x3', label: 'Название (TG)', message: 'обязательное поле' }]} />
+          </Spec>
+        </div>
+
+        <div className="cat-sec">
+          <h2>Навигация</h2>
+          <p>Sidebar 240 px и topbar 64 px. На ширине ≤ 1199 px sidebar превращается в выдвижное меню (MobileDrawer).</p>
+          <Spec name="Sidebar" status="существует" desc="workspace-navigation.tsx; пункт 46 px; административная группа приглушена">
+            <div style={{ height: 520, display: 'flex', border: '1px solid var(--border-default)', borderRadius: 12, overflow: 'hidden', background: '#fff', width: 'fit-content' }}><Sidebar brand={<OrganizationLogo name="ЗАО «ТТЛ»" shortName="ТТЛ" subtitle="Кадровая система" />} groups={groups} current="/employees" onNavigate={() => {}} /></div>
+          </Spec>
+          <Spec name="Topbar" status="существует" desc="64 px, sticky, белый 96% без размытия">
+            <div style={{ border: '1px solid var(--border-default)', borderRadius: 12, overflow: 'hidden' }}><Topbar showMenu user={{ name: 'Шарипова Мадина', role: 'Кадровый специалист', initials: 'ШМ' }} notifications={3}><TextInput icon="fa-solid fa-magnifying-glass" placeholder="Поиск сотрудника" aria-label="Поиск сотрудника" /></Topbar></div>
+          </Spec>
+          <Spec name="PageHeader" status="существует" desc="H1 27–34 px / 700, пояснение, основное действие">
+            <PageHeader above={<BackLink>К списку сотрудников</BackLink>} title="Сотрудники" description="Реестр сотрудников, кадровые данные и документы" actions={<><Button variant="secondary" icon="fa-solid fa-file-excel">Экспорт</Button><Button icon="fa-solid fa-plus">Добавить сотрудника</Button></>} />
+          </Spec>
+          <Spec name="Breadcrumb" status="создать" desc="Цепочка для вложенных страниц; BackLink — возврат к списку">
+            <div className="stack"><Breadcrumb items={[{ label: 'Структура компании', href: '#' }, { label: 'Технический департамент', href: '#' }, { label: 'Отдел сетей' }]} /><BackLink>К списку сотрудников</BackLink></div>
+          </Spec>
+          <Spec name="Tabs" status="существует" desc="Вкладки с подчёркиванием и сегментированный переключатель; ←/→ Home End">
+            <div className="stack" style={{ gap: 20 }}>
+              <Tabs label="Пользователи" value={tab} onChange={setTab} tabs={[{ id: 'accounts', label: 'Учётные записи', count: 48 }, { id: 'access', label: 'Права доступа' }, { id: 'policy', label: 'Политика согласований', icon: 'fa-solid fa-route' }]} />
+              <div><Tabs variant="pill" label="Дни рождения" value={tab2} onChange={setTab2} tabs={[{ id: 'near', label: 'Ближайшие 10' }, { id: 'rest', label: 'Остальные', count: 32 }]} /></div>
+            </div>
+          </Spec>
+          <Spec name="Pagination" status="создать" desc="Сводка «Показано» + страницы 40 px">
+            <Pagination page={page} pageCount={21} total={412} onChange={setPage} />
+          </Spec>
+        </div>
+
+        <div className="cat-sec">
+          <h2>Данные</h2>
+          <p>Плотный табличный текст 13–14 px; числа выравниваются вправо; широкие таблицы прокручиваются внутри своей области.</p>
+          <Spec name="Card" status="существует" desc="Радиус 15, граница 1 px, слабая тень; кликабельная — меняет рамку">
+            <div className="g2">
+              <Card title="Кадровые данные" subtitle="Изменения проходят согласование" actions={<Button size="compact" variant="tertiary">Изменить</Button>}><p style={{ margin: 0 }}>Содержимое карточки.</p></Card>
+              <Card title="Кликабельная карточка" interactive><p style={{ margin: 0, color: 'var(--text-muted)' }}>Наведите курсор — рамка станет синей.</p></Card>
+            </div>
+          </Spec>
+          <Spec name="DataTable" status="существует" desc="Сортировка, nowrap, действия строки, загрузка, пустое состояние">
+            <div className="stack" style={{ gap: 20 }}>
+              <DataTable caption="Сотрудники" sort={sort} onSort={setSort} rows={sorted} columns={cols} minWidth={820} />
+              <div className="g2"><DataTable caption="Загрузка" loading rows={[]} columns={cols.slice(0, 3)} minWidth={300} /><DataTable caption="Пусто" rows={[]} columns={cols.slice(0, 3)} minWidth={300} /></div>
+            </div>
+          </Spec>
+          <Spec name="FilterBar" status="существует" desc="Поиск, селекты, чипы активных фильтров, «Сбросить все»">
+            <FilterBar resultText="Найдено 37" chips={[{ label: 'Отдел: Логистика' }, { label: 'Статус: в отпуске' }]} onReset={() => {}}>
+              <div className="ttl-filterbar__search"><TextInput icon="fa-solid fa-magnifying-glass" placeholder="ФИО или табельный номер" aria-label="Поиск" /></div>
+              <div className="ttl-filterbar__item"><Select aria-label="Подразделение" placeholder="Все подразделения" options={['Отдел сетей', 'Отдел логистики']} /></div>
+              <div className="ttl-filterbar__item"><Select aria-label="Статус" placeholder="Все статусы" options={['Действующие', 'В отпуске', 'Уволенные']} /></div>
+            </FilterBar>
+          </Spec>
+          <Spec name="StatusBadge" status="расширить" desc="Статус = текст + цвет + иконка">
+            <div className="stack">
+              <div><L>Сотрудник</L><div className="row"><StatusBadge status="active" /><StatusBadge status="vacation" /><StatusBadge status="dismissed" /></div></div>
+              <div><L>Проект согласования</L><div className="row"><StatusBadge status="draft" /><StatusBadge status="pending" /><StatusBadge status="approved" /><StatusBadge status="rejected" /><StatusBadge status="applied" /></div></div>
+              <div><L>Прочие</L><div className="row"><StatusBadge status="vacant" /><StatusBadge status="overdue" /><StatusBadge status="sensitive" /><StatusBadge variant="info" icon="fa-solid fa-language">RU / TG</StatusBadge></div></div>
+            </div>
+          </Spec>
+          <Spec name="CountBadge" status="существует" desc="20 px, pill">
+            <div className="row"><CountBadge count={3} /><CountBadge count={128} /><CountBadge count={12} variant="neutral" /><CountBadge count={1} variant="danger" /></div>
+          </Spec>
+          <Spec name="MetricCard" status="существует" desc="Метрики дашборда; кликабельная ведёт в раздел">
+            <div className="g3"><MetricCard icon="fa-solid fa-users" label="Действующие сотрудники" value="412" meta="+6 за месяц" /><MetricCard icon="fa-solid fa-user-plus" label="Вакантные ставки" value="17" meta="4 открыты более 30 дней" href="#" /><MetricCard icon="fa-solid fa-stamp" label="Ожидают решения" value="2" meta="1 дольше 3 дней" href="#" /></div>
+          </Spec>
+          <Spec name="Avatar" status="расширить" desc="Фото или инициалы; 32 / 40 / 56 / 96">
+            <div className="row"><Avatar name="Каримова Нигина" size={32} /><Avatar name="Рахимов Фарход" size={40} /><Avatar name="Назарова Зарина" size={56} /><Avatar name="Ғаффорова Ҷамила" size={96} /></div>
+          </Spec>
+          <Spec name="DefinitionList" status="создать" desc="Поле — значение; пустое значение = «Не указано»">
+            <div className="ttl-card" style={{ maxWidth: 640 }}><DefinitionList items={[{ term: 'Табельный номер', desc: <span className="ttl-code">004127</span> }, { term: 'Дата рождения', desc: '15.12.1988' }, { term: 'Дата приёма', desc: '01.09.2021' }, { term: 'Семейное положение', desc: '' }, { term: 'Подразделение', desc: 'Технический департамент › Отдел сетей' }]} /></div>
+          </Spec>
+        </div>
+
+        <div className="cat-sec">
+          <h2>Кадровые паттерны</h2>
+          <p>Составные компоненты продукта.</p>
+          <Spec name="EmployeeRow" status="существует" desc="Строка списка и карточка (EmployeeCard) для мобильного вида">
+            <div className="stack">
+              <div className="ttl-card ttl-card--flush">
+                <EmployeeRow employee={{ name: 'Каримова Нигина Рустамовна', position: 'Ведущий инженер', department: 'Отдел сетей', status: 'active' }} actions={[{ label: 'Открыть карточку' }]} />
+                <EmployeeRow employee={{ name: 'Рахимов Фарход', position: 'Специалист по закупкам', department: 'Отдел логистики', status: 'vacation' }} actions={[{ label: 'Открыть карточку' }]} />
+                <EmployeeRow employee={{ name: 'Мирзоев Далер', position: 'Водитель', department: 'Хозяйственный отдел', status: 'dismissed' }} actions={[{ label: 'Открыть карточку' }]} />
+              </div>
+              <div className="g3"><EmployeeCard employee={{ name: 'Назарова Зарина', position: 'Бухгалтер', department: 'Бухгалтерия', status: 'active' }} /><EmployeeCard employee={{ name: 'Ғаффорова Ҷамила Қодирӣ', position: 'Начальник отдела кадров', department: 'Отдел кадров', status: 'active' }} /></div>
+            </div>
+          </Spec>
+          <Spec name="PhotoEditor" status="существует" desc="3:4, иконка редактирования справа сверху; состояния">
+            <div className="row" style={{ alignItems: 'flex-start' }}>{[['default', 'нет фото'], ['uploading', 'загрузка'], ['error', 'ошибка'], ['no-consent', 'нет согласия']].map(([s, l]) => <div key={s} className="stack" style={{ gap: 8 }}><PhotoEditor width={140} canEdit={s !== 'no-consent'} state={s} progress={42} /><span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{l}</span></div>)}</div>
+          </Spec>
+          <Spec name="DocumentRow" status="существует" desc="Тип файла, метаданные, статус, скачать или удалить">
+            <div className="ttl-card"><DocumentRow name="Трудовой договор № 127.pdf" size="412 КБ" date="01.09.2021" status="sensitive" statusLabel="Конфиденциально" canDelete /><DocumentRow name="Копия паспорта.jpg" type="img" size="1,2 МБ" date="01.09.2021" canDelete /><DocumentRow name="Приказ о переводе.docx" type="doc" size="88 КБ" date="09.12.2026" status="pending" /></div>
+          </Spec>
+          <Spec name="StaffingUnitRow" status="существует" desc="Код (моно, без переноса), «Вакантно» по центру">
+            <div className="ttl-table-wrap"><table className="ttl-table" style={{ minWidth: 760 }}><thead><tr><th>Код</th><th>Подразделение</th><th>Должность</th><th className="is-num">Ставок</th><th className="is-num">Занято</th><th className="is-center">Вакантно</th><th className="is-actions"><span className="ttl-sr">Действия</span></th></tr></thead><tbody>
+              <StaffingUnitRow unit={{ code: 'ТД-ОС-014', department: 'Отдел сетей', path: 'Технический департамент', position: 'Инженер связи', rates: 6, occupied: 5, vacant: 1 }} />
+              <StaffingUnitRow unit={{ code: 'ФД-Б-003', department: 'Бухгалтерия', path: 'Финансовый департамент', position: 'Бухгалтер', rates: 2.5, occupied: 2.5, vacant: 0 }} />
+              <StaffingUnitRow unit={{ code: 'КД-ОЛ-007', department: 'Отдел логистики', path: 'Коммерческий департамент', position: 'Специалист по закупкам', rates: 4, occupied: 2, vacant: 2 }} />
+            </tbody></table></div>
+          </Spec>
+          <Spec name="VacancyItem" status="расширить" desc="Вакансия: должность, подразделение, количество мест, срок">
+            <div className="stack"><VacancyItem position="Специалист по закупкам" department="Отдел логистики" count={2} since="02.10.2026" overdue /><VacancyItem position="Инженер связи" department="Отдел сетей" count={1} since="14.11.2026" /></div>
+          </Spec>
+          <Spec name="ApprovalCard" status="существует" desc="Что меняется (было → стало), статус, действия по роли">
+            <div className="g2">
+              <ApprovalCard role="director" project={{ kind: 'Перемещение подразделения', title: 'Отдел сетей → Технический департамент', status: 'pending', changes: [{ field: 'Родитель', from: 'Департамент ИТ', to: 'Технический департамент' }], author: 'Шарипова М.', created: '09.12.2026', effective: '01.01.2027' }} />
+              <ApprovalCard role="hr" project={{ kind: 'Перевод сотрудника', kindIcon: 'fa-solid fa-user-pen', title: 'Сафаров Бехруз — Ведущий инженер', status: 'draft', changes: [{ field: 'Должность', from: 'Инженер связи', to: 'Ведущий инженер' }], author: 'Шарипова М.', created: '12.12.2026' }} />
+              <ApprovalCard project={{ kind: 'Изменение справочника', kindIcon: 'fa-solid fa-book', title: 'Переименование «Склад» → «Хозяйственный отдел»', status: 'rejected', reason: 'Название должно совпадать с приказом № 41 от 28.11.2026.', author: 'Шарипова М.', created: '29.11.2026' }} />
+              <ApprovalCard project={{ kind: 'Новая должность', kindIcon: 'fa-solid fa-user-tie', title: 'Советник генерального директора', status: 'approved', author: 'Ғаффорова Ҷ.', created: '01.12.2026', effective: '05.12.2026' }} />
+            </div>
+          </Spec>
+          <Spec name="ApprovalTimeline" status="расширить" desc="История проекта и путь решения">
+            <div className="g2">
+              <div className="ttl-card"><ApprovalTimeline steps={[{ state: 'done', title: 'Проект создан', actor: 'Шарипова М.', date: '09.12.2026 10:14' }, { state: 'info', title: 'Отправлен на согласование', actor: 'Шарипова М.', date: '09.12.2026 10:20 (Душанбе)' }, { state: 'current', title: 'Ожидает решения генерального директора' }, { state: 'pending', title: 'Применение с 01.01.2027' }]} /></div>
+              <div className="ttl-card"><ApprovalTimeline steps={[{ state: 'done', title: 'Проект создан', actor: 'Шарипова М.', date: '29.11.2026 09:02' }, { state: 'rejected', title: 'Отклонён генеральным директором', date: '30.11.2026 16:45', note: 'Название должно совпадать с приказом № 41 от 28.11.2026.' }]} /></div>
+            </div>
+          </Spec>
+          <Spec name="OrgTree" status="расширить" desc="Сворачивание, путь, статус, меню узла; DragHandle и «Переместить в…»">
+            <div className="ttl-card" style={{ padding: 12 }}><OrgTree nodes={tree} selectedId={sel} onSelect={setSel} dropTargetId="noc" invalidTargetId="acc" /></div>
+          </Spec>
+          <Spec name="BirthdayItem" status="существует" desc="Сегодня · ближайшие 10 (выделены) · остальные">
+            <div className="ttl-card" style={{ padding: 8, maxWidth: 560 }}>
+              <BirthdayItem daysLeft={0} person={{ name: 'Назарова Зарина', position: 'Бухгалтер', birthDate: '12.12.1991' }} />
+              <BirthdayItem upcoming daysLeft={1} person={{ name: 'Холматова Мадина', position: 'Юрист', birthDate: '13.12.1993' }} />
+              <BirthdayItem upcoming daysLeft={3} person={{ name: 'Сафаров Бехруз', position: 'Инженер связи', birthDate: '15.12.1995' }} />
+              <BirthdayItem daysLeft={41} person={{ name: 'Мирзоев Далер', position: 'Водитель', birthDate: '22.01.1979' }} />
+            </div>
+          </Spec>
+          <Spec name="BirthdayCalendar" status="существует" desc="Календарь месяца с отметками; синхронизирован со списком">
+            <div className="ttl-card" style={{ maxWidth: 440 }}><BirthdayCalendar year={2026} month={11} today={12} counts={{ 12: 1, 13: 1, 15: 2, 19: 1, 23: 1, 28: 3 }} selected={day} onSelect={setDay} /></div>
+          </Spec>
+        </div>
+
+        <div className="cat-sec">
+          <h2>Overlay</h2>
+          <p>Диалоги: Escape закрывает, фокус остаётся внутри и возвращается на триггер, фон не сдвигается.</p>
+          <Spec name="Dialog" status="существует" desc="Radix Dialog; narrow 440 / default 560 / wide 800; радиус 18">
+            <div className="stack">
+              <div className="row"><Button variant="secondary" onClick={() => setDlg(true)}>Открыть модальное окно</Button></div>
+              <div style={{ maxWidth: 560 }}><Dialog open inline title="Новая штатная единица" onClose={() => {}} footer={<><Button variant="secondary">Отмена</Button><Button>Создать</Button></>}>
+                <div className="stack" style={{ gap: 14 }}><SearchableSelect label="Должность" required value="eng" options={posOpts} /><TextInput label="Количество ставок" type="number" defaultValue="1" /></div>
+              </Dialog></div>
+            </div>
+          </Spec>
+          <Spec name="ConfirmDialog" status="расширить" desc="Причина и последствия видны до подтверждения">
+            <div className="g2">
+              <ConfirmDialog open inline title="Удалить отдел «Логистика»?" confirmLabel="Удалить отдел" onClose={() => {}} onConfirm={() => {}}><p style={{ margin: 0 }}>В отделе 3 штатные единицы и 2 сотрудника. Переведите их, прежде чем удалять отдел. Действие нельзя отменить.</p></ConfirmDialog>
+              <ConfirmDialog open inline tone="warning" title="Отклонить проект?" confirmLabel="Отклонить проект" onClose={() => {}} onConfirm={() => {}}><Textarea label="Причина отклонения" required maxLength={500} /></ConfirmDialog>
+            </div>
+          </Spec>
+          <Spec name="SidePanel" status="создать" desc="Просмотр записи справа без ухода со списка">
+            <div style={{ height: 280, maxWidth: 480 }}><SidePanel open inline title="Каримова Нигина" onClose={() => {}} footer={<Button>Открыть карточку</Button>}><DefinitionList items={[{ term: 'Должность', desc: 'Ведущий инженер' }, { term: 'Подразделение', desc: 'Отдел сетей' }]} /></SidePanel></div>
+          </Spec>
+          <Spec name="DropdownMenu" status="создать" desc="Меню действий; ↑/↓, Escape">
+            <div className="row"><DropdownMenu label="Добавить" icon="fa-solid fa-plus" align="left" items={[{ label: 'Департамент', icon: 'fa-solid fa-building' }, { label: 'Отдел', icon: 'fa-solid fa-sitemap' }, { label: 'Должность', icon: 'fa-solid fa-user-tie' }, { separator: true }, { label: 'Импорт из файла', icon: 'fa-solid fa-file-import', disabled: true }]} /></div>
+          </Spec>
+          <Spec name="Tooltip" status="создать" desc="Короткая подсказка при наведении и фокусе">
+            <div className="row" style={{ paddingTop: 30 }}><Tooltip content="Код присваивается автоматически"><IconButton icon="fa-regular fa-circle-question" label="Справка" variant="ghost" /></Tooltip><Tooltip content="Экспорт в Excel" placement="bottom"><IconButton icon="fa-solid fa-file-excel" label="Экспорт" /></Tooltip></div>
+          </Spec>
+          <Spec name="Popover" status="создать" desc="Всплывающая карточка по клику">
+            <div style={{ minHeight: 40 }}><Popover label="Маршрут согласования" icon="fa-solid fa-route" title="Маршрут согласования">Кадровый специалист → Генеральный директор. Решение — в течение 3 рабочих дней.</Popover></div>
+          </Spec>
+        </div>
+
+        <div className="cat-sec">
+          <h2>Бренд</h2>
+          <p>Логотип берётся из профиля организации и выводится без эффектов. Здесь показан текстовый запасной знак.</p>
+          <Spec name="OrganizationLogo" status="существует" desc="organization-brand.tsx; на светлом фоне и на панели входа">
+            <div className="row" style={{ gap: 28 }}>
+              <OrganizationLogo name="ЗАО «ТТЛ»" shortName="ТТЛ" subtitle="Кадровая система" />
+              <div style={{ background: 'var(--color-auth-panel)', padding: '16px 20px', borderRadius: 15 }}><OrganizationLogo onDark size={44} name="ЗАО «ТТЛ»" shortName="ТТЛ" subtitle="Единая кадровая система" /></div>
+            </div>
+          </Spec>
+          <Spec name="ProfileHeader" status="расширить" desc="Шапка карточки сотрудника">
+            <div className="ttl-card"><ProfileHeader canEdit employee={{ name: 'Каримова Нигина Рустамовна', position: 'Ведущий инженер', department: 'Технический департамент › Отдел сетей', status: 'active', pending: true }} actions={<><Button variant="secondary" icon="fa-solid fa-pen">Изменить данные</Button><Button variant="tertiary" icon="fa-solid fa-print">Удостоверение</Button></>} /></div>
+          </Spec>
+        </div>
+
+        <div className="cat-sec">
+          <h2>Расширение v1.1</h2>
+          <p>Компоненты для будущих задач: даты и периоды, телефоны, многошаговые процессы, массовые действия, отчёты, уведомления, быстрый поиск и печать. Паттерны применения — docs/PATTERNS.md → «Расширение v1.1».</p>
+          <Spec name="DatePicker" status="создать" desc="Маска ДД.ММ.ГГГГ + календарь; хранение ISO">
+            <div className="g2" style={{ minHeight: 90 }}><DatePicker label="Дата приёма" required value={dt} onChange={setDt} today="2026-12-12" hint={'Значение: ' + (dt || '—')} /><DatePicker label="Дата рождения" error="Введите дату в формате ДД.ММ.ГГГГ" today="2026-12-12" /></div>
+          </Spec>
+          <Spec name="DateRangePicker" status="создать" desc="Период для отчётов и журналов, с пресетами">
+            <div style={{ maxWidth: 360, minHeight: 90 }}><DateRangePicker label="Период" from={rf} to={rt} today="2026-12-12" onChange={(a, b) => { setRf(a); setRt(b); }} presets={[{ label: 'Этот месяц', from: '2026-12-01', to: '2026-12-31' }, { label: 'Прошлый месяц', from: '2026-11-01', to: '2026-11-30' }, { label: '4 квартал', from: '2026-10-01', to: '2026-12-31' }, { label: '2026 год', from: '2026-01-01', to: '2026-12-31' }]} /></div>
+          </Spec>
+          <Spec name="PhoneInput" status="создать" desc="+992, группировка 00 000 00 00">
+            <div className="g2"><PhoneInput required value={tel} onChange={setTel} /><PhoneInput label="Рабочий телефон" error="Номер должен содержать 9 цифр" defaultValue="9012" /></div>
+          </Spec>
+          <Spec name="Stepper" status="создать" desc="Горизонтальный и вертикальный; пройденные шаги кликабельны">
+            <div className="stack" style={{ gap: 28 }}>
+              <Stepper current={step} onStep={setStep} steps={[{ label: 'Личные данные', hint: 'ФИО, дата рождения' }, { label: 'Должность', hint: 'Штатная единица' }, { label: 'Документы', hint: 'Паспорт, договор' }, { label: 'Проверка' }]} />
+              <div className="row"><Button size="compact" variant="secondary" disabled={step === 0} onClick={() => setStep(step - 1)}>Назад</Button><Button size="compact" disabled={step === 3} onClick={() => setStep(step + 1)}>Далее</Button></div>
+              <div style={{ maxWidth: 320 }}><Stepper orientation="vertical" current={1} steps={[{ label: 'Файл загружен', hint: 'employees.xlsx' }, { label: 'Проверка данных', hint: '2 ошибки', error: true }, { label: 'Импорт' }]} /></div>
+            </div>
+          </Spec>
+          <Spec name="Accordion" status="создать" desc="Сворачиваемые секции">
+            <Accordion defaultOpen={['a']} items={[{ id: 'a', title: 'Паспортные данные', icon: 'fa-regular fa-id-card', meta: 'Конфиденциально', content: <DefinitionList items={[{ term: 'Серия и номер', desc: <span className="ttl-code">A 1234567</span> }, { term: 'Выдан', desc: '14.05.2018' }]} /> }, { id: 'b', title: 'Образование', icon: 'fa-solid fa-graduation-cap', meta: '2 записи', content: <p style={{ margin: 0 }}>Таджикский технический университет, 2010.</p> }, { id: 'c', title: 'Родственники', icon: 'fa-solid fa-people-roof', content: <p style={{ margin: 0 }}>Не указано</p> }]} />
+          </Spec>
+          <Spec name="TextLink" status="создать" desc="Ссылка в тексте; внешняя — с иконкой">
+            <p style={{ margin: 0, fontSize: 15 }}>Руководитель: <TextLink href="#">Ғаффорова Ҷамила</TextLink>. Порядок — в <TextLink href="#" external>Положении о персонале</TextLink>. <TextLink href="#" muted>История изменений</TextLink></p>
+          </Spec>
+          <Spec name="Tag" status="создать" desc="Категории и быстрые фильтры (не статус)">
+            <div className="stack">
+              <div className="row"><Tag>Полная ставка</Tag><Tag tone="primary" icon="fa-solid fa-language">RU / TG</Tag><Tag tone="success">Испытательный срок пройден</Tag><Tag tone="warning">Совместитель</Tag><Tag tone="danger">Дисциплинарное взыскание</Tag><Tag tone="outline" onRemove={() => {}}>Отдел сетей</Tag></div>
+              <div className="row">{[['active', 'Действующие'], ['vacation', 'В отпуске'], ['new', 'Новые за месяц'], ['nophoto', 'Без фото']].map(([k, l]) => <Tag key={k} onClick={() => setQf(qf.includes(k) ? qf.filter((x) => x !== k) : qf.concat(k))} selected={qf.includes(k)}>{l}</Tag>)}</div>
+            </div>
+          </Spec>
+          <Spec name="Divider" status="создать" desc="Линия, с подписью, вертикальный">
+            <div style={{ maxWidth: 420 }}><Divider /><Divider label="или" /><div className="row" style={{ gap: 0 }}><Button size="compact" variant="tertiary">Печать</Button><Divider vertical /><Button size="compact" variant="tertiary">Экспорт</Button></div></div>
+          </Spec>
+          <Spec name="Kbd" status="создать" desc="Клавиши в подсказках">
+            <div className="row" style={{ gap: 20 }}><Kbd keys={['Ctrl', 'K']} /><Kbd keys="Esc" /><Kbd keys={['Shift', 'Enter']} /></div>
+          </Spec>
+          <Spec name="BulkActionBar" status="создать" desc="Массовые действия над выбранными строками">
+            <div className="stack">
+              <BulkActionBar count={bulk} onClear={() => setBulk(0)} noun={['сотрудник', 'сотрудника', 'сотрудников']}><Button size="compact" variant="secondary" icon="fa-solid fa-file-excel">Экспорт</Button><Button size="compact" variant="secondary" icon="fa-solid fa-print">Печать удостоверений</Button><Button size="compact" variant="secondary" icon="fa-solid fa-arrow-right-arrow-left">Перевести</Button></BulkActionBar>
+              {bulk === 0 ? <div><Button size="compact" variant="secondary" onClick={() => setBulk(3)}>Выбрать 3 строки</Button></div> : null}
+            </div>
+          </Spec>
+          <Spec name="ColumnSettings" status="создать" desc="Видимые столбцы таблицы">
+            <div className="row" style={{ minHeight: 40, alignItems: 'flex-start' }}><ColumnSettings columns={[{ key: 'name', label: 'ФИО', required: true }, { key: 'tab', label: 'Табельный №' }, { key: 'dep', label: 'Подразделение' }, { key: 'hired', label: 'Дата приёма' }, { key: 'phone', label: 'Телефон' }, { key: 'status', label: 'Статус' }]} visible={vis} onChange={setVis} onReset={() => setVis(['name', 'tab', 'dep', 'status'])} /><span style={{ fontSize: 13, color: 'var(--text-muted)', paddingTop: 8 }}>Показано столбцов: {vis.length}</span></div>
+          </Spec>
+          <Spec name="BarChart" status="создать" desc="Отчёты и дашборд; значения подписаны числом">
+            <div className="g2">
+              <div className="ttl-card"><BarChart title="Сотрудники по департаментам" data={[{ label: 'Технический', value: 148 }, { label: 'Коммерческий', value: 96 }, { label: 'Финансовый', value: 41 }, { label: 'Аппарат управления', value: 27 }, { label: 'Хозяйственный', value: 22 }]} /></div>
+              <div className="ttl-card"><BarChart horizontal={false} title="Приём по месяцам, 2026" data={[{ label: 'Июль', value: 6 }, { label: 'Авг', value: 9 }, { label: 'Сен', value: 14 }, { label: 'Окт', value: 8 }, { label: 'Нояб', value: 5 }, { label: 'Дек', value: 3, tone: 'neutral' }]} /></div>
+            </div>
+          </Spec>
+          <Spec name="NotificationList" status="создать" desc="Панель колокольчика и страница уведомлений">
+            <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}><NotificationList items={notes} onOpen={(n) => setNotes(notes.map((x) => x.id === n.id ? Object.assign({}, x, { read: true }) : x))} onMarkAll={() => setNotes(notes.map((x) => Object.assign({}, x, { read: true })))} /><NotificationList items={[]} /></div>
+          </Spec>
+          <Spec name="CommandPalette" status="создать" desc="Ctrl+K — быстрый поиск по системе">
+            <div className="stack"><div className="row"><Button variant="secondary" icon="fa-solid fa-magnifying-glass" onClick={() => setCmd(true)}>Открыть быстрый поиск</Button><Kbd keys={['Ctrl', 'K']} /></div><CommandPalette open inline items={cmdItems} /></div>
+          </Spec>
+          <Spec name="PrintSheet" status="создать" desc="Печатная форма A4; @media print скрывает интерфейс">
+            <PrintSheet docTitle="Приказ о приёме на работу" number="127-к" date="12.12.2026" signers={[{ role: 'Генеральный директор', name: 'Ф. И. О.' }, { role: 'С приказом ознакомлен(а)', name: 'Каримова Н. Р.' }]}>
+              <p>Принять Каримову Нигину Рустамовну на должность ведущего инженера Отдела сетей Технического департамента с 01.09.2021 на полную ставку, с испытательным сроком 3 месяца.</p>
+              <p>Основание: трудовой договор № 127 от 30.08.2021.</p>
+            </PrintSheet>
+          </Spec>
+        </div>
+      </main>
+      <CommandPalette open={cmd} onClose={() => setCmd(false)} items={cmdItems} />
+      <Dialog open={dlg} onClose={() => setDlg(false)} title="Изменить подразделение" footer={<><Button variant="secondary" onClick={() => setDlg(false)}>Отмена</Button><Button onClick={() => setDlg(false)}>Отправить на согласование</Button></>}>
+        <div className="stack" style={{ gap: 14 }}><TextInput label="Название (RU)" defaultValue="Отдел сетей" /><TextInput label="Название (TG)" defaultValue="Шуъбаи шабакаҳо" /></div>
+      </Dialog>
+    </div>
+  );
+}
+
+TTLReady.then(function () {
+  ReactDOM.createRoot(document.getElementById('root')).render(<Catalog />);
+});
+</script>
+</body>
+</html>

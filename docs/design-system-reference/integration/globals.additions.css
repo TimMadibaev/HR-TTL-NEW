@@ -1,0 +1,46 @@
+/* ПРЕДЛАГАЕМЫЕ токены TTL HR — добавить в apps/web/src/app/globals.css в блок :root.
+   Значения совпадают с наблюдаемыми литералами, поэтому вид не меняется.
+   Внимание: если переносите их в Tailwind @theme, проверьте, что имена --radius-* / --shadow-* не перекрывают утилиты Tailwind. */
+:root {
+  /* отступы */
+  --space-0: 0; --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px;
+  --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px; --space-16: 64px;
+  /* оболочка (существующие значения из globals.css, теперь именованные) */
+  --content-max-width: 1510px; --content-padding-top: 39px;
+  --content-padding-inline: clamp(22px, 3.5vw, 52px); --content-padding-bottom: 80px;
+  --control-height-primary: 48px; --control-height: 44px; --control-height-compact: 36px;
+  --control-height-auth: 52px; --nav-link-height: 46px; --icon-button-size: 44px;
+  /* радиусы */
+  --radius-sm: 8px; --radius-nav: 10px; --radius-control: 12px; --radius-card: 15px;
+  --radius-panel: 18px; --radius-shell: 26px; --radius-pill: 999px;
+  /* фокус */
+  --focus-ring-width: 3px; --focus-ring-offset: 3px; --focus-ring-color: var(--color-primary-hover);
+  /* тени-уровни на базе существующих --shadow-color-* */
+  --shadow-card: 0 1px 2px var(--shadow-color-card), 0 1px 3px var(--shadow-color-soft);
+  --shadow-shell: 0 18px 48px var(--shadow-color-shell);
+  --shadow-floating: 0 12px 32px -8px var(--shadow-color-overlay);
+  --shadow-dialog: 0 24px 64px -12px var(--shadow-color-dialog);
+  --shadow-primary: 0 6px 16px var(--shadow-color-primary);
+  --shadow-primary-hover: 0 8px 20px var(--shadow-color-primary-hover);
+  --ease-standard: cubic-bezier(.2, 0, 0, 1);
+  /* типографика */
+  --font-size-caption: 12px; --font-size-meta: 13px; --font-size-body: 14px; --font-size-body-lg: 16px;
+  --font-size-card-sm: 18px; --font-size-card: 20px; --font-size-card-lg: 24px; --font-size-metric: 28px;
+  --font-size-page: clamp(27px, 1.1vw + 17px, 34px);
+  --line-height-tight: 1.2; --line-height-snug: 1.35; --line-height-body: 1.5;
+  /* семантический слой (алиасы) */
+  --text-default: var(--color-foreground); --text-body: var(--color-text); --text-muted: var(--color-subtle-foreground);
+  --text-label: var(--color-text-label); --text-disabled: var(--color-disabled);
+  --surface-page: var(--color-background); --surface-card: var(--color-surface); --surface-raised: var(--color-surface-raised);
+  --surface-muted: var(--color-muted); --surface-selected: var(--color-primary-subtle); --surface-hover: var(--color-surface-blue);
+  --border-default: var(--color-border); --border-input: var(--color-border-input-soft); --border-divider: var(--color-divider);
+  --action-primary: var(--color-primary); --action-primary-hover: var(--color-primary-hover);
+  --status-success-fg: var(--color-success-strong); --status-success-bg: var(--color-success-subtle); --status-success-border: var(--color-success-border);
+  --status-warning-fg: var(--color-warning-strong); --status-warning-bg: var(--color-warning-subtle); --status-warning-border: var(--color-warning-accent);
+  --status-danger-fg: var(--color-danger-strong); --status-danger-bg: var(--color-danger-subtle); --status-danger-border: var(--color-danger-border);
+  --status-info-fg: var(--color-primary-deep); --status-info-bg: var(--color-primary-subtle); --status-info-border: var(--color-primary-border);
+  --status-sensitive-fg: var(--color-sensitive-strong); --status-sensitive-bg: var(--color-sensitive-subtle); --status-sensitive-border: var(--color-sensitive-border);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-fast: var(--motion-reduced); --motion-normal: var(--motion-reduced); --motion-slow: var(--motion-reduced); }
+}

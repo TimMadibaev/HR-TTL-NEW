@@ -1,0 +1,50 @@
+/* Радиусы, линии, тени, движение.
+   СУЩЕСТВУЮЩЕЕ: --motion-*, --shadow-color-*.
+   ПРЕДЛАГАЕМОЕ: именованные радиусы и уровни теней (раздел 5.4 ТЗ). */
+:root {
+  --motion-fast: 150ms;
+  --motion-normal: 200ms;
+  --motion-slow: 300ms;
+  --motion-progress: 1.2s;
+  --motion-shimmer: 1.3s;
+  --motion-reduced: .01ms;
+  --ease-standard: cubic-bezier(.2, 0, 0, 1);
+
+  --shadow-color-card: rgba(15,23,42,.025);
+  --shadow-color-soft: rgba(15,23,42,.04);
+  --shadow-color-shell: rgba(15,23,42,.09);
+  --shadow-color-overlay: rgba(15,23,42,.2);
+  --shadow-color-dialog: rgba(15,23,42,.24);
+  --shadow-color-scrim: rgba(15,23,42,.5);
+  --shadow-color-primary: rgba(37,99,235,.18);
+  --shadow-color-primary-mark: rgba(37,99,235,.19);
+  --shadow-color-primary-hover: rgba(37,99,235,.23);
+
+  --radius-sm: 8px;
+  --radius-nav: 10px;
+  --radius-control: 12px;
+  --radius-card: 15px;
+  --radius-panel: 18px;
+  --radius-shell: 26px;
+  --radius-pill: 999px;
+
+  --border-width: 1px;
+  --focus-ring-width: 3px;
+  --focus-ring-offset: 3px;
+
+  --shadow-surface: none;
+  --shadow-card: 0 1px 2px var(--shadow-color-card), 0 1px 3px var(--shadow-color-soft);
+  --shadow-shell: 0 18px 48px var(--shadow-color-shell);
+  --shadow-floating: 0 12px 32px -8px var(--shadow-color-overlay);
+  --shadow-dialog: 0 24px 64px -12px var(--shadow-color-dialog);
+  --shadow-primary: 0 6px 16px var(--shadow-color-primary);
+  --shadow-primary-hover: 0 8px 20px var(--shadow-color-primary-hover);
+  --scrim: var(--shadow-color-scrim);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: var(--motion-reduced);
+    --motion-normal: var(--motion-reduced);
+    --motion-slow: var(--motion-reduced);
+  }
+}

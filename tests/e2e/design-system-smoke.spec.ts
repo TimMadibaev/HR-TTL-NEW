@@ -1,0 +1,76 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+
+const employeeId = [
+  '00000000-0000-4000-8000-000000000101',
+  '00000000-0000-4000-8000-000000000102',
+  '00000000-0000-4000-8000-000000000103',
+];
+
+const fixtures = {
+  '/api/v1/auth/session': {
+    user: { id: '00000000-0000-4000-8000-000000000001', email: 'hr@example.invalid', displayName: 'Тестовый кадровик', role: 'hr_admin' },
+    csrfToken: 'design-smoke-only',
+  },
+  '/api/v1/organization-brand': { legalNameRu: 'ЗАО «Телекомм Технолоджи»', shortName: 'TTL', logoUrl: null, logoAlt: null },
+  '/api/v1/notifications/unread-count': { count: 0 },
+  '/api/v1/dashboard': {
+    generatedAt: '2026-12-12T10:00:00.000Z',
+    scope: 'company',
+    metrics: {
+      headcount: 12, totalFte: 12, activeSecondaryAppointments: 2, pendingApprovals: 1,
+      expiringDocuments: 2, expiringContracts: 1, probationEnding: 1, vacantFte: 3, openTasks: 2,
+    },
+    actionItems: [],
+  },
+  '/api/v1/employees': {
+    total: 3, limit: 20, offset: 0,
+    audit: { currentWithoutPrimary: 0, currentUnassigned: 0, currentPendingPrimary: 0 },
+    items: [
+      { id: employeeId[0], fullName: 'Иванов Иван Иванович', status: 'active', primaryPositionName: 'Инженер',
+        totalFte: 1, secondaryCount: 0, primaryAssignmentState: 'active', photo: null },
+      { id: employeeId[1], fullName: 'Петрова Мария Сергеевна', status: 'on_leave', primaryPositionName: 'Бухгалтер',
+        totalFte: 1, secondaryCount: 0, primaryAssignmentState: 'active', photo: null },
+      { id: employeeId[2], fullName: 'Сидоров Пётр Николаевич', status: 'terminated', primaryPositionName: 'Техник',
+        totalFte: 0, secondaryCount: 0, primaryAssignmentState: 'ended', photo: null },
+    ],
+  },
+} as const;
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const data = path === '/api/v1/employees' ? fixtures['/api/v1/employees']
+      : fixtures[path as keyof typeof fixtures];
+    await route.fulfill({ status: data ? 200 : 404, contentType: 'application/json', body: JSON.stringify(data ?? { message: 'Нет тестовых данных' }) });
+  });
+});
+
+test('dashboard uses the shared shell and stable responsive metric grid', async ({ page }, testInfo) => {
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { level: 1, name: 'HR-дашборд' })).toBeVisible();
+  await expect(page.locator('.dashboard-metric-card')).toHaveCount(9);
+  await expect(page.locator('.workspace-topbar')).toHaveCSS('backdrop-filter', 'none');
+  const columns = await page.locator('.dashboard-metrics').evaluate((element) =>
+    getComputedStyle(element).gridTemplateColumns.split(' ').length);
+  expect(columns).toBe(testInfo.project.name === 'mobile-chrome' ? 1 : 3);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(axe.violations, JSON.stringify(axe.violations, null, 2)).toEqual([]);
+  await page.screenshot({ path: 'artifacts/design-dashboard-' + testInfo.project.name + '.png', fullPage: true });
+});
+
+test('employee directory shows distinct semantic statuses', async ({ page }, testInfo) => {
+  await page.goto('/employees');
+  await expect(page.getByRole('heading', { level: 1, name: 'Реестр сотрудников' })).toBeVisible();
+  await expect(page.locator('.employee-status-active')).toHaveText('Действующий');
+  await expect(page.locator('.employee-status-on_leave')).toHaveText('В отпуске');
+  await expect(page.locator('.employee-status-terminated')).toHaveText('Уволен');
+  const colors = await page.locator('.employee-status').evaluateAll((elements) =>
+    elements.map((element) => getComputedStyle(element).backgroundColor));
+  expect(new Set(colors).size).toBe(3);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(axe.violations, JSON.stringify(axe.violations, null, 2)).toEqual([]);
+  await page.screenshot({ path: 'artifacts/design-employees-' + testInfo.project.name + '.png', fullPage: true });
+});

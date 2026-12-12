@@ -1,0 +1,80 @@
+<!-- @dsCard group="Components" viewport="700x1500" name="Кадровые паттерны" -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../../styles.css">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js"></script>
+<script src="../_loader.js"></script>
+<style>
+body { padding: 24px; }
+.s { display: flex; flex-direction: column; gap: 10px; margin-bottom: 22px; }
+.l { font: 600 11px/1 var(--font-sans); color: var(--text-muted); letter-spacing: .04em; text-transform: uppercase; }
+.r { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+TTLReady.then(function (NS) {
+
+  const { EmployeeRow, EmployeeCard, PhotoEditor, DocumentRow, StaffingUnitRow, VacancyItem, ApprovalCard, ApprovalTimeline, OrgTree, BirthdayItem, BirthdayCalendar } = NS;
+  const tree = [
+    { id: 'ceo', name: 'Генеральный директор', type: 'position', locked: true, meta: 'Прямое подчинение' },
+    { id: 'tech', name: 'Технический департамент', type: 'division', meta: '48 сотрудников', children: [
+      { id: 'net', name: 'Отдел сетей', meta: '12 сотрудников · 1 вакансия', status: 'pending' },
+      { id: 'noc', name: 'Центр мониторинга', meta: '9 сотрудников' }
+    ] },
+    { id: 'fin', name: 'Финансовый департамент', type: 'division', meta: '14 сотрудников', children: [{ id: 'acc', name: 'Бухгалтерия', meta: '6 сотрудников' }] }
+  ];
+  function Demo() {
+    const [sel, setSel] = React.useState('net');
+    const [day, setDay] = React.useState(15);
+    return (<div>
+      <div className="s"><div className="l">Сотрудник: строка и карточка</div>
+        <div className="ttl-card ttl-card--flush">
+          <EmployeeRow employee={{ name: 'Каримова Нигина Рустамовна', position: 'Ведущий инженер', department: 'Отдел сетей', status: 'active' }} actions={[{ label: 'Открыть карточку' }]} />
+          <EmployeeRow employee={{ name: 'Рахимов Фарход', position: 'Специалист по закупкам', department: 'Отдел логистики', status: 'vacation' }} actions={[{ label: 'Открыть карточку' }]} />
+        </div>
+        <div className="g2"><EmployeeCard employee={{ name: 'Назарова Зарина', position: 'Бухгалтер', department: 'Бухгалтерия', status: 'active' }} /><VacancyItem position="Инженер связи" department="Отдел сетей" count={2} since="14.10.2026" overdue /></div>
+      </div>
+      <div className="s"><div className="l">Фото: пусто · загрузка · ошибка · нет согласия</div><div className="r" style={{ alignItems: 'flex-start' }}>
+        <PhotoEditor width={128} canEdit />
+        <PhotoEditor width={128} canEdit state="uploading" progress={42} />
+        <PhotoEditor width={128} canEdit state="error" />
+        <PhotoEditor width={128} state="no-consent" />
+      </div></div>
+      <div className="s"><div className="l">Документы</div><div>
+        <DocumentRow name="Трудовой договор № 127.pdf" size="412 КБ" date="01.09.2021" status="sensitive" statusLabel="Конфиденциально" canDelete />
+        <DocumentRow name="Приказ о переводе.docx" type="doc" size="88 КБ" date="09.12.2026" status="pending" />
+      </div></div>
+      <div className="s"><div className="l">Штатное расписание</div>
+        <div className="ttl-table-wrap"><table className="ttl-table"><thead><tr><th>Код</th><th>Подразделение</th><th>Должность</th><th className="is-num">Ставок</th><th className="is-num">Занято</th><th className="is-center">Вакантно</th><th className="is-actions"><span className="ttl-sr">Действия</span></th></tr></thead><tbody>
+          <StaffingUnitRow unit={{ code: 'ТД-ОС-014', department: 'Отдел сетей', path: 'Технический департамент', position: 'Инженер связи', rates: 4, occupied: 3, vacant: 1 }} />
+          <StaffingUnitRow unit={{ code: 'ФД-Б-003', department: 'Бухгалтерия', path: 'Финансовый департамент', position: 'Бухгалтер', rates: 2.5, occupied: 2.5, vacant: 0 }} />
+        </tbody></table></div>
+      </div>
+      <div className="g2" style={{ marginBottom: 22 }}>
+        <ApprovalCard role="director" project={{ kind: 'Перемещение подразделения', title: 'Отдел сетей → Технический департамент', status: 'pending', changes: [{ field: 'Родитель', from: 'Департамент ИТ', to: 'Технический департамент' }, { field: 'Вступает в силу', to: '01.01.2027' }], author: 'Шарипова М.', created: '09.12.2026' }} />
+        <div className="ttl-card"><ApprovalTimeline steps={[{ state: 'done', title: 'Проект создан', actor: 'Шарипова М.', date: '09.12.2026 10:14' }, { state: 'info', title: 'Отправлен на согласование', actor: 'Шарипова М.', date: '09.12.2026 10:20' }, { state: 'current', title: 'Ожидает решения генерального директора' }, { state: 'pending', title: 'Применение с 01.01.2027' }]} /></div>
+      </div>
+      <div className="s"><div className="l">Дерево структуры</div><div className="ttl-card" style={{ padding: 12 }}><OrgTree nodes={tree} selectedId={sel} onSelect={setSel} invalidTargetId="acc" /></div></div>
+      <div className="g2">
+        <div className="ttl-card"><BirthdayCalendar year={2026} month={11} today={12} counts={{ 12: 1, 15: 2, 23: 1 }} selected={day} onSelect={setDay} /></div>
+        <div className="ttl-card" style={{ padding: 8 }}>
+          <BirthdayItem daysLeft={0} person={{ name: 'Холматова Мадина', position: 'Юрист', birthDate: '12.12.1991' }} />
+          <BirthdayItem upcoming daysLeft={3} person={{ name: 'Сафаров Бехруз', position: 'Инженер', birthDate: '15.12.1988' }} />
+          <BirthdayItem upcoming daysLeft={3} person={{ name: 'Юсупова Шахло', position: 'Бухгалтер', birthDate: '15.12.1995' }} />
+          <BirthdayItem daysLeft={41} person={{ name: 'Мирзоев Далер', position: 'Водитель', birthDate: '22.01.1979' }} />
+        </div>
+      </div>
+    </div>);
+  }
+  ReactDOM.createRoot(document.getElementById('root')).render(<Demo />);
+});
+</script>
+</body>
+</html>

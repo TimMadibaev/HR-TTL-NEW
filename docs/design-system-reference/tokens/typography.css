@@ -1,0 +1,31 @@
+/* Типографика.
+   СУЩЕСТВУЮЩЕЕ: --font-sans, --font-auth, --font-mono.
+   ПРЕДЛАГАЕМОЕ: шкала размеров/весов/интерлиньяжа (раздел 5.2 ТЗ). */
+:root {
+  --font-sans: "Fira Sans", Arial, sans-serif;
+  --font-auth: Arial, Helvetica, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  --font-size-caption: 12px;     /* подписи, метаданные, бейджи */
+  --font-size-meta: 13px;        /* таблицы плотные, метки */
+  --font-size-body: 14px;        /* основной текст, ячейки */
+  --font-size-body-lg: 16px;     /* поля ввода, длинный текст */
+  --font-size-card-sm: 18px;     /* заголовок карточки / диалога */
+  --font-size-card: 20px;
+  --font-size-card-lg: 24px;
+  --font-size-metric: 28px;      /* значение метрики */
+  --font-size-page: clamp(27px, 1.1vw + 17px, 34px); /* СУЩЕСТВУЮЩЕЕ ~27–34 px, 700 */
+  --font-size-auth-title: 36px;  /* СУЩЕСТВУЮЩЕЕ: 36 / 30 (≤850) / 29 (≤650) */
+
+  --line-height-tight: 1.2;
+  --line-height-snug: 1.35;
+  --line-height-body: 1.5;
+
+  --letter-spacing-page: -0.01em;
+  --letter-spacing-normal: 0;
+}

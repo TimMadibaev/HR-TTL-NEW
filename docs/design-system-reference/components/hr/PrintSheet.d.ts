@@ -1,0 +1,1 @@
+export function PrintSheet(p: { org?: string; docTitle: string; number?: string; date: string; city?: string; children: React.ReactNode; signers?: { role: string; name: string }[]; logo?: React.ReactNode }): JSX.Element;

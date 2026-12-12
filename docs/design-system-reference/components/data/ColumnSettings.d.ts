@@ -1,0 +1,1 @@
+export function ColumnSettings(p: { columns: { key: string; label: string; required?: boolean }[]; visible: string[]; onChange: (keys: string[]) => void; onReset?: () => void; label?: string }): JSX.Element;

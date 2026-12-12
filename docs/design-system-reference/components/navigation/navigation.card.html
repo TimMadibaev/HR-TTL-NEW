@@ -1,0 +1,60 @@
+<!-- @dsCard group="Components" viewport="700x640" name="Навигация" -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../../styles.css">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js"></script>
+<script src="../_loader.js"></script>
+<style>
+body { padding: 24px; }
+.s { display: flex; flex-direction: column; gap: 10px; margin-bottom: 22px; }
+.l { font: 600 11px/1 var(--font-sans); color: var(--text-muted); letter-spacing: .04em; text-transform: uppercase; }
+.r { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+TTLReady.then(function (NS) {
+
+  const { Sidebar, Topbar, Breadcrumb, Tabs, Pagination, BackLink, PageHeader, Button, OrganizationLogo } = NS;
+  const groups = [
+    { items: [
+      { label: 'Дашборд', href: '/dashboard', icon: 'fa-solid fa-gauge' },
+      { label: 'Структура компании', href: '/structure', icon: 'fa-solid fa-sitemap' },
+      { label: 'Штат и вакансии', href: '/staffing', icon: 'fa-solid fa-table-list' },
+      { label: 'Сотрудники', href: '/employees', icon: 'fa-solid fa-users' },
+      { label: 'Согласования', href: '/approvals', icon: 'fa-solid fa-stamp', count: 3 }
+    ] },
+    { title: 'Администрирование', admin: true, items: [
+      { label: 'Справочники HR', href: '/dictionaries', icon: 'fa-solid fa-book' },
+      { label: 'Пользователи и доступ', href: '/users', icon: 'fa-solid fa-user-shield' }
+    ] }
+  ];
+  function Demo() {
+    const [cur, setCur] = React.useState('/employees');
+    const [tab, setTab] = React.useState('accounts');
+    const [tab2, setTab2] = React.useState('upcoming');
+    const [page, setPage] = React.useState(2);
+    return (<div style={{ display: 'flex', gap: 20, margin: -24, height: 640 }}>
+      <div style={{ height: '100%' }}><Sidebar brand={<OrganizationLogo name="ЗАО «ТТЛ»" shortName="ТТЛ" subtitle="Кадровая система" />} groups={groups} current={cur} onNavigate={setCur} /></div>
+      <div style={{ flex: 1, minWidth: 0, padding: '0 20px 0 0', display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div style={{ margin: '0 -20px 0 -20px' }}><Topbar user={{ name: 'Шарипова М.', role: 'Кадровый специалист', initials: 'ШМ' }} notifications={3}><span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Поиск…</span></Topbar></div>
+        <Breadcrumb items={[{ label: 'Сотрудники', href: '#' }, { label: 'Каримова Нигина' }]} />
+        <BackLink>К списку сотрудников</BackLink>
+        <PageHeader title="Пользователи" description="Учётные записи и права доступа" actions={<Button icon="fa-solid fa-plus">Добавить</Button>} />
+        <Tabs label="Пользователи" value={tab} onChange={setTab} tabs={[{ id: 'accounts', label: 'Учётные записи', count: 48 }, { id: 'access', label: 'Права доступа' }]} />
+        <Tabs variant="pill" value={tab2} onChange={setTab2} tabs={[{ id: 'upcoming', label: 'Ближайшие 10' }, { id: 'rest', label: 'Остальные' }]} />
+        <Pagination page={page} pageCount={13} total={248} onChange={setPage} />
+      </div>
+    </div>);
+  }
+  ReactDOM.createRoot(document.getElementById('root')).render(<Demo />);
+});
+</script>
+</body>
+</html>

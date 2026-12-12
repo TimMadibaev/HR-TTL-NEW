@@ -1,0 +1,61 @@
+<!-- @dsCard group="Components" viewport="700x560" name="Действия" -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../../styles.css">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js"></script>
+<script src="../_loader.js"></script>
+<style>
+body { padding: 24px; }
+.s { display: flex; flex-direction: column; gap: 10px; margin-bottom: 22px; }
+.l { font: 600 11px/1 var(--font-sans); color: var(--text-muted); letter-spacing: .04em; text-transform: uppercase; }
+.r { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+TTLReady.then(function (NS) {
+
+  const { Button, IconButton, SplitButton, OverflowMenu } = NS;
+  function Demo() {
+    return (<div>
+      <div className="s"><div className="l">Варианты</div><div className="r">
+        <Button>Сохранить</Button>
+        <Button variant="secondary">Отменить</Button>
+        <Button variant="tertiary">Подробнее</Button>
+        <Button variant="danger">Удалить запись</Button>
+        <Button variant="danger-secondary">Отклонить</Button>
+        <Button variant="link">Открыть историю</Button>
+      </div></div>
+      <div className="s"><div className="l">С иконкой · загрузка · недоступно</div><div className="r">
+        <Button icon="fa-solid fa-paper-plane">Отправить на согласование</Button>
+        <Button loading>Сохраняем…</Button>
+        <Button disabled>Утвердить</Button>
+        <Button variant="secondary" icon="fa-solid fa-file-excel">Экспорт</Button>
+      </div></div>
+      <div className="s"><div className="l">Compact (таблицы, фильтры)</div><div className="r">
+        <Button size="compact" icon="fa-solid fa-plus">Добавить</Button>
+        <Button size="compact" variant="secondary">Сбросить</Button>
+        <Button size="compact" variant="tertiary">Все</Button>
+      </div></div>
+      <div className="s"><div className="l">Icon button · split · overflow</div><div className="r">
+        <IconButton icon="fa-regular fa-bell" label="Уведомления" dot />
+        <IconButton icon="fa-solid fa-pen" label="Изменить" variant="ghost" />
+        <IconButton icon="fa-solid fa-plus" label="Добавить" variant="primary" />
+        <IconButton icon="fa-regular fa-trash-can" label="Удалить" variant="danger" />
+        <IconButton icon="fa-solid fa-print" label="Печать" disabled />
+        <SplitButton icon="fa-solid fa-file-excel" items={[{ label: 'Экспорт в CSV', icon: 'fa-solid fa-file-csv' }, { label: 'Экспорт в PDF', icon: 'fa-solid fa-file-pdf' }]}>Экспорт в Excel</SplitButton>
+        <OverflowMenu label="Действия: Рахимов Ф." items={[{ label: 'Открыть карточку', icon: 'fa-regular fa-id-card' }, { label: 'Перевести', icon: 'fa-solid fa-arrow-right-arrow-left' }, { separator: true }, { label: 'Уволить', icon: 'fa-solid fa-user-slash', danger: true }]} />
+      </div></div>
+    </div>);
+  }
+  ReactDOM.createRoot(document.getElementById('root')).render(<Demo />);
+});
+</script>
+</body>
+</html>

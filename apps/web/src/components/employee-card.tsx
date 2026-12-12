@@ -23,6 +23,7 @@ import { EmployeeProfileEditor } from './employee-profile-editor';
 import { EmployeePhotoEditor } from './employee-photo-editor';
 import { EmployeeEmployment } from './employee-employment';
 import { EmployeeAppointmentHistory } from './employee-appointment-history';
+import { EmployeeStatusBadge } from './employee-status-badge';
 import { organizationDepartments,organizationPositionOptions,type OrganizationPositionOption } from '@/lib/hr-reference-data';
 
 function formatDate(value:string):string {
@@ -36,9 +37,6 @@ function isIsoDate(value:string):boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0,10)===value;
 }
 const assignmentStatusLabels:Record<string,string>={planned:'Планируется',active:'Действует',ended:'Завершено'};
-const employeeStatusLabels:Record<string,string>={
-  incomplete:'Требует заполнения',candidate:'Оформляется',active:'Работает',on_leave:'В отпуске',suspended:'Приостановлен',terminated:'Уволен',
-};
 const missingFieldLabels:Record<string,string>={birthDate:'Дата рождения',hireDate:'Дата приёма',
   positionName:'Должность',departmentName:'Подразделение',terminationDate:'Дата увольнения'};
 
@@ -192,7 +190,7 @@ function Card({id,session}:{id:string;session:AuthSession}) {
           ?<Image src={`${record.photo.url}?v=${encodeURIComponent(record.photo.documentId)}`} alt={`Фотография сотрудника ${record.employee.fullName}`} width={156} height={208} unoptimized/>
           :<FontAwesomeIcon icon={faUser} aria-hidden="true" />}</span>{record.actions.manageDocuments&&<EmployeePhotoEditor employeeId={id}
             employeeName={record.employee.fullName} currentPhotoUrl={record.photo?`${record.photo.url}?v=${encodeURIComponent(record.photo.documentId)}`:null}
-            session={session} onSaved={()=>void refreshRecord().catch(()=>undefined)}/>}</div><div className="employee-card-headline"><div className="section-eyebrow">КАРТОЧКА СОТРУДНИКА</div><h1>{record.employee.fullName}</h1><div className="employee-card-summary"><span className="employee-status">{employeeStatusLabels[record.employee.status]}</span><span>{primary ? `${record.employee.status==='candidate'?'Планируется: ':''}${primary.positionName}` : 'Основная должность не назначена'}</span><span>Совмещений: {secondaryCount}</span><span>{record.employee.status==='candidate'?'План: ':''}Ставка: {totalFte.toLocaleString('ru-RU')}</span></div></div></div>
+            session={session} onSaved={()=>void refreshRecord().catch(()=>undefined)}/>}</div><div className="employee-card-headline"><div className="section-eyebrow">КАРТОЧКА СОТРУДНИКА</div><h1>{record.employee.fullName}</h1><div className="employee-card-summary"><EmployeeStatusBadge status={record.employee.status}/><span>{primary ? `${record.employee.status==='candidate'?'Планируется: ':''}${primary.positionName}` : 'Основная должность не назначена'}</span><span>Совмещений: {secondaryCount}</span><span>{record.employee.status==='candidate'?'План: ':''}Ставка: {totalFte.toLocaleString('ru-RU')}</span></div></div></div>
         {(record.actions.updateProfile||canTerminate)&&!terminating&&!closingId&&!transferringId&&<div className="employee-card-actions">
           {record.actions.updateProfile&&<EmployeeProfileEditor record={record} session={session} onSaved={setRecord}
             canCreateDraft={canCreate} positions={positionsList} positionsError={positionsError}
