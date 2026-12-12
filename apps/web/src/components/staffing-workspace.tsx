@@ -327,7 +327,7 @@ function Workspace({ session }: { session: AuthSession }) {
       <div className="content-heading">
         <div>
           <span className="section-eyebrow">ШТАТНОЕ ПЛАНИРОВАНИЕ</span>
-          <h1>Штатные единицы и вакансии</h1>
+          <h1>Штат и вакансии</h1>
           <p>
             {adminDirect?'Администратор готовит и утверждает изменения по приказу.':'Кадровик готовит проект, генеральный директор принимает окончательное решение.'}
           </p>

@@ -12,14 +12,14 @@ import { EmployeeShell } from './employee-shell';
 import { getDashboard } from '@/lib/dashboard';
 
 const metricDefinitions:Array<{key:keyof DashboardSummary['metrics'];label:string;hint:string;icon:IconDefinition;decimals?:boolean}>=[
-  {key:'headcount',label:'Численность',hint:'Действующие сотрудники',icon:faUsers},
+  {key:'headcount',label:'Действующие сотрудники',hint:'По всей доступной структуре',icon:faUsers},
+  {key:'vacantFte',label:'Вакантные ставки',hint:'По утверждённым штатным единицам',icon:faUserPlus,decimals:true},
+  {key:'pendingApprovals',label:'Ожидают решения',hint:'Кадровые проекты',icon:faClipboardCheck},
   {key:'totalFte',label:'Общая занятость',hint:'Сумма активных ставок',icon:faBriefcase,decimals:true},
   {key:'activeSecondaryAppointments',label:'Совмещения',hint:'Активные назначения',icon:faLayerGroup},
-  {key:'pendingApprovals',label:'На согласовании',hint:'Ожидают решения',icon:faClipboardCheck},
   {key:'expiringDocuments',label:'Документы',hint:'Истекают в течение 90 дней',icon:faFileShield},
   {key:'expiringContracts',label:'Договоры',hint:'Заканчиваются в течение 30 дней',icon:faFileContract},
   {key:'probationEnding',label:'Испытательный срок',hint:'Завершается в течение 14 дней',icon:faUserClock},
-  {key:'vacantFte',label:'Вакантные ставки',hint:'По утверждённым штатным единицам',icon:faUserPlus,decimals:true},
   {key:'openTasks',label:'Открытые задачи',hint:'Сроки и кадровые проекты',icon:faListCheck},
 ];
 
@@ -40,7 +40,7 @@ function DashboardSkeleton(){return <div className="dashboard-skeleton" role="st
   <div className="dashboard-skeleton-panel"/>
 </div>;}
 
-function DashboardContent(){
+function DashboardContent({canCreate}:{canCreate:boolean}){
   const [summary,setSummary]=useState<DashboardSummary|null>(null);
   const [error,setError]=useState<string|null>(null);
   const [refreshing,setRefreshing]=useState(false);
@@ -62,11 +62,11 @@ function DashboardContent(){
   if(!summary&&!error)return <DashboardSkeleton/>;
   if(!summary)return <div className="load-error" role="alert"><h1>Дашборд недоступен</h1><p>{error}</p><button className="primary-button" type="button" onClick={()=>{setError(null);setAttempt((value)=>value+1);}}>Повторить</button></div>;
   return <>
-    <div className="content-heading dashboard-heading"><div><span className="section-eyebrow">ОПЕРАТИВНАЯ СВОДКА</span><h1>HR-дашборд</h1><p>{summary.scope==='company'?'Показатели по всей компании':'Показатели только по вашей организационной ветке'} · обновлено {new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Dushanbe'}).format(new Date(summary.generatedAt))}</p></div>
-      <button className="secondary-button refresh-button" type="button" onClick={()=>void refresh()} disabled={refreshing} aria-busy={refreshing}><FontAwesomeIcon icon={faRotate} spin={refreshing} aria-hidden="true"/>{refreshing?'Обновляем…':'Обновить'}</button></div>
+    <div className="content-heading dashboard-heading"><div><h1>Дашборд</h1><p>{summary.scope==='company'?'Показатели по всей компании':'Показатели только по вашей организационной ветке'} · обновлено {new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Dushanbe'}).format(new Date(summary.generatedAt))}</p></div>
+      <div className="content-heading-actions"><button className="secondary-button refresh-button" type="button" onClick={()=>void refresh()} disabled={refreshing} aria-busy={refreshing}><FontAwesomeIcon icon={faRotate} spin={refreshing} aria-hidden="true"/>{refreshing?'Обновляем…':'Обновить'}</button>{canCreate&&<Link className="primary-button" href="/employees/new"><FontAwesomeIcon icon={faUserPlus} aria-hidden="true"/>Создать проект приёма</Link>}</div></div>
     {error&&<div className="workspace-alert" role="alert"><span>{error}</span><button type="button" onClick={()=>void refresh()}>Повторить</button></div>}
     <section className="dashboard-metrics" aria-label="Ключевые показатели">
-      {metricDefinitions.map((metric)=>{const value=summary.metrics[metric.key];return <article className="dashboard-metric-card" key={metric.key}>
+      {metricDefinitions.map((metric,index)=>{const value=summary.metrics[metric.key];return <article className={`dashboard-metric-card${index<3?' dashboard-metric-card-featured':''}`} key={metric.key}>
         <div className="dashboard-metric-icon"><FontAwesomeIcon icon={metric.icon} aria-hidden="true"/></div><div className="dashboard-metric-copy"><span>{metric.label}</span><strong className="tabular-nums"><CountingNumber number={value} decimalPlaces={metric.decimals&&!Number.isInteger(value)?2:0} decimalSeparator="," thousandSeparator=" "/></strong><small>{metric.hint}</small></div>
       </article>;})}
     </section>
@@ -80,4 +80,4 @@ function DashboardContent(){
   </>;
 }
 
-export function DashboardWorkspace(){return <EmployeeShell section="dashboard">{()=> <DashboardContent/>}</EmployeeShell>;}
+export function DashboardWorkspace(){return <EmployeeShell section="dashboard">{(session)=> <DashboardContent canCreate={['platform_admin','hr_admin','hr_specialist'].includes(session.user.role)}/>}</EmployeeShell>;}

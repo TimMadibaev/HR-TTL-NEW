@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import type { AuthSession, OrganizationChangeRequest,OrganizationNode, OrganizationTree } from '@ttl-hr/contracts';
 import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
 import { ReducedMotionConfig } from '@animate-ui/react/utils/motion';
@@ -9,12 +10,14 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faArrowRightFromBracket,
   faBars,
+  faBell,
   faBriefcase,
   faBuilding,
   faChevronDown,
   faChevronRight,
   faCircleExclamation,
   faDiagramProject,
+  faMagnifyingGlass,
   faRotateRight,
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
@@ -116,10 +119,10 @@ function OrganizationView({ tree,session,requests,onRefresh,refreshing }: { tree
   return (
     <>
       <div className="content-heading">
-        <div><div className="section-eyebrow">ОРГАНИЗАЦИЯ</div><h1>Структура компании</h1><p>Подразделения и должности согласно утверждённой схеме.</p></div>
+        <div><div className="section-eyebrow">ОРГАНИЗАЦИЯ</div><h1>Структура компании</h1><p>Подразделения, руководящие должности и подчинённость.</p></div>
         <button type="button" className="secondary-button refresh-button" onClick={()=>void onRefresh()} disabled={refreshing}><FontAwesomeIcon icon={faRotateRight} aria-hidden="true" /> {refreshing ? 'Обновляем…' : 'Обновить'}</button>
       </div>
-      <div className="source-banner"><span className="source-banner-icon"><FontAwesomeIcon icon={faDiagramProject} aria-hidden="true" /></span><span><strong>Актуальная схема TTL</strong><small>Схема от 19.05.2026 · актуальность подтверждена 15.11.2026</small></span></div>
+      <div className="source-banner" role="note"><span className="source-banner-icon"><FontAwesomeIcon icon={faDiagramProject} aria-hidden="true" /></span><span><strong>Организационная схема</strong><small>Выберите подразделение или должность, чтобы посмотреть состав и подчинённость. Изменения структуры проходят установленный маршрут согласования.</small></span></div>
       <div className="structure-grid">
         <section className="structure-tree-panel" aria-labelledby="tree-heading">
           <div className="panel-heading"><div><span className="panel-overline">ОБЗОР СТРУКТУРЫ</span><h2 id="tree-heading">Подразделения и должности</h2></div></div>
@@ -225,7 +228,7 @@ export function StructureWorkspace() {
     <div className="workspace-shell">
       <Sidebar session={session} onLogout={signOut} loggingOut={loggingOut} />
       <div className="workspace-main-column">
-        <header className="workspace-topbar"><div className="topbar-left"><MobileNavigation session={session} onLogout={signOut} loggingOut={loggingOut} /><span className="topbar-location"><FontAwesomeIcon icon={faDiagramProject} aria-hidden="true" /><span>Структура компании</span></span></div><div className="topbar-right"><span className="topbar-company"><OrganizationName /></span><span className="topbar-avatar" aria-label={session.user.displayName}>{session.user.displayName.slice(0, 1).toLocaleUpperCase('ru')}</span></div></header>
+        <header className="workspace-topbar"><div className="topbar-left"><MobileNavigation session={session} onLogout={signOut} loggingOut={loggingOut} /><span className="topbar-location"><FontAwesomeIcon icon={faDiagramProject} aria-hidden="true" /><span>Структура компании</span></span></div><Link className="topbar-search" href="/employees#employee-search" aria-label="Открыть поиск сотрудников"><FontAwesomeIcon icon={faMagnifyingGlass} aria-hidden="true" /><span>Поиск сотрудников</span></Link><div className="topbar-right"><Link className="topbar-notifications" href="/notifications" aria-label="Уведомления" title="Уведомления"><FontAwesomeIcon icon={faBell} aria-hidden="true" /></Link><span className="topbar-company"><OrganizationName /></span><span className="topbar-avatar" aria-hidden="true">{session.user.displayName.slice(0, 1).toLocaleUpperCase('ru')}</span><span className="topbar-user"><strong>{session.user.displayName}</strong><small>{session.user.role === 'general_director' ? 'Генеральный директор' : session.user.role === 'platform_admin' ? 'Администратор' : session.user.role === 'hr_admin' ? 'Администратор HR' : session.user.role === 'hr_specialist' ? 'Кадровый специалист' : 'Руководитель'}</small></span></div></header>
         <main id="main-content" className="workspace-content">
           {error && <div className="workspace-alert" role="alert"><FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" /><span>{error}</span>{state === 'error' && <button type="button" onClick={retryLoad}>Повторить</button>}</div>}
           {state === 'ready' && tree && <OrganizationView tree={tree} session={session} requests={requests} onRefresh={refresh} refreshing={refreshing} />}
