@@ -66,7 +66,7 @@ function DashboardContent({canCreate}:{canCreate:boolean}){
       <div className="content-heading-actions"><button className="secondary-button refresh-button" type="button" onClick={()=>void refresh()} disabled={refreshing} aria-busy={refreshing}><FontAwesomeIcon icon={faRotate} spin={refreshing} aria-hidden="true"/>{refreshing?'Обновляем…':'Обновить'}</button>{canCreate&&<Link className="primary-button" href="/employees/new"><FontAwesomeIcon icon={faUserPlus} aria-hidden="true"/>Создать проект приёма</Link>}</div></div>
     {error&&<div className="workspace-alert" role="alert"><span>{error}</span><button type="button" onClick={()=>void refresh()}>Повторить</button></div>}
     <section className="dashboard-metrics" aria-label="Ключевые показатели">
-      {metricDefinitions.map((metric,index)=>{const value=summary.metrics[metric.key];return <article className={`dashboard-metric-card${index<3?' dashboard-metric-card-featured':''}`} key={metric.key}>
+      {metricDefinitions.slice(0,3).map((metric)=>{const value=summary.metrics[metric.key];return <article className="dashboard-metric-card dashboard-metric-card-featured" key={metric.key}>
         <div className="dashboard-metric-icon"><FontAwesomeIcon icon={metric.icon} aria-hidden="true"/></div><div className="dashboard-metric-copy"><span>{metric.label}</span><strong className="tabular-nums"><CountingNumber number={value} decimalPlaces={metric.decimals&&!Number.isInteger(value)?2:0} decimalSeparator="," thousandSeparator=" "/></strong><small>{metric.hint}</small></div>
       </article>;})}
     </section>
@@ -77,6 +77,12 @@ function DashboardContent({canCreate}:{canCreate:boolean}){
       </section>
       <aside className="dashboard-readiness" aria-labelledby="dashboard-readiness-title"><span className="panel-overline">ПОКРЫТИЕ ДАННЫХ</span><h2 id="dashboard-readiness-title">Что учитывает сводка</h2><ul><li><FontAwesomeIcon icon={faUsers} aria-hidden="true"/><span><strong>Сотрудники и FTE</strong><small>Только действующие назначения в пределах ваших прав.</small></span></li><li><FontAwesomeIcon icon={faFileShield} aria-hidden="true"/><span><strong>Сроки и документы</strong><small>Документы учитываются только при доступе к чувствительным данным.</small></span></li><li><FontAwesomeIcon icon={faLayerGroup} aria-hidden="true"/><span><strong>Штатные вакансии</strong><small>Считаются только по внесённым и действующим штатным единицам.</small></span></li></ul></aside>
     </div>
+    <section className="dashboard-secondary-metrics" aria-labelledby="dashboard-secondary-title">
+      <h2 id="dashboard-secondary-title">Дополнительные показатели</h2>
+      <div className="dashboard-metrics">{metricDefinitions.slice(3).map((metric)=>{const value=summary.metrics[metric.key];return <article className="dashboard-metric-card" key={metric.key}>
+        <div className="dashboard-metric-icon"><FontAwesomeIcon icon={metric.icon} aria-hidden="true"/></div><div className="dashboard-metric-copy"><span>{metric.label}</span><strong className="tabular-nums"><CountingNumber number={value} decimalPlaces={metric.decimals&&!Number.isInteger(value)?2:0} decimalSeparator="," thousandSeparator=" "/></strong><small>{metric.hint}</small></div>
+      </article>;})}</div>
+    </section>
   </>;
 }
 

@@ -1642,3 +1642,109 @@ button:disabled { cursor: not-allowed; }
 .employee-scroll-hint { display:none; margin:0; padding:9px 18px; border-bottom:1px solid var(--color-divider); color:var(--color-subtle-foreground); font-size:11px; }
 @media (max-width:850px) { .employee-scroll-hint { display:block; } }
 @media (max-width:520px) { .admin-module-tabs { display:flex; } .admin-module-tab { width:auto; } }
+
+/* Design system v2: one visual contract for operational and admin workspaces. */
+:root {
+  --radius-panel: 16px;
+  --table-row-height: 60px;
+  --field-border: var(--color-disabled);
+  --surface-hover: var(--color-surface-blue);
+}
+.workspace-content { max-width: var(--content-max-width); }
+.content-heading { align-items: center; margin-bottom: var(--space-6); }
+.content-heading h1 { margin-bottom: 6px; color: var(--color-foreground); font-size: clamp(26px, 2.4vw, 34px); line-height: 1.18; letter-spacing: -.025em; }
+.content-heading p { max-width: 72ch; font-size: 13px; }
+.section-eyebrow, .panel-overline { letter-spacing: .07em; }
+.nav-link { min-height: var(--nav-link-height); border-radius: var(--radius-nav); }
+.nav-link-active { box-shadow: inset 3px 0 0 var(--color-primary); }
+.topbar-search { border-color: var(--color-border); }
+.topbar-search:focus-visible, .topbar-notifications:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring-color); outline-offset: 2px; }
+.primary-button { background: var(--action-primary); border-color: var(--action-primary); }
+.primary-button:disabled { background: var(--color-muted-foreground); border-color: var(--color-muted-foreground); }
+.secondary-button { box-shadow: none; }
+.icon-button { min-width: 44px; min-height: 44px; }
+.workspace-content :is(input:not([type='checkbox']):not([type='radio']), select, textarea) { border-color: var(--field-border); border-radius: var(--radius-control); color: var(--color-foreground); }
+.workspace-content :is(input:not([type='checkbox']):not([type='radio']), select, textarea):focus-visible { outline: var(--focus-ring-width) solid var(--color-primary-border); outline-offset: 0; border-color: var(--color-primary); }
+.workspace-content :is(input:not([type='checkbox']):not([type='radio']), select, textarea):disabled { background: var(--color-muted); color: var(--color-muted-foreground); }
+.workspace-content :is(label, legend) { color: var(--color-text-label); }
+.workspace-content :is(input[type='checkbox'], input[type='radio']) { accent-color: var(--action-primary); }
+
+/* Cards, tables, tabs and dialogs share the same density on every route. */
+:is(.dashboard-metric-card, .dashboard-panel, .employee-list-panel, .employee-info-panel,
+  .structure-tree-panel, .structure-detail-panel, .staffing-panel, .staffing-form-panel,
+  .dictionary-panel, .birthday-panel, .notification-center, .report-list-section,
+  .operations-list-section, .break-glass-list-section, .import-list-section,
+  .user-management-summary article) { border: 1px solid var(--border-default); border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--shadow-card); }
+.dashboard-metric-card-featured { border-color: var(--color-primary-border); box-shadow: var(--shadow-card); }
+:is(.dashboard-metric-card, .user-management-summary article):hover { border-color: var(--color-primary-border); }
+:is(.employee-table, .staffing-table, .dictionary-table, .user-management-table, .org-chart-table table) { font-variant-numeric: tabular-nums; }
+:is(.employee-table, .staffing-table, .dictionary-table, .user-management-table) thead th { height: 44px; padding-block: 10px; background: var(--color-surface-raised); color: var(--color-muted-foreground); font-size: 11px; font-weight: 700; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+:is(.employee-table, .staffing-table, .dictionary-table, .user-management-table) tbody td { height: var(--table-row-height); padding-block: 12px; border-bottom: 1px solid var(--color-divider); font-size: 13px; }
+:is(.employee-table, .staffing-table, .dictionary-table, .user-management-table) tbody tr:hover { background: var(--surface-hover); }
+:is(.employee-table-wrap, .staffing-table-wrap, .dictionary-table-wrap, .user-management-table-wrap) { overscroll-behavior-inline: contain; scrollbar-gutter: stable; }
+:is(.approval-tabs, .access-view-tabs, .admin-module-tabs, .notification-tabs) { gap: var(--space-2); border-bottom: 1px solid var(--border-default); background: transparent; }
+:is(.approval-tab, .access-view-tabs button, .admin-module-tab, .notification-tabs button) { min-height: 44px; border-radius: 0; transition: color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard); }
+:is(.approval-tab-active, .access-view-tabs button.is-active, .admin-module-tab.is-active, .notification-tabs button.is-active) { box-shadow: inset 0 -2px 0 var(--action-primary); }
+:is(.staffing-dialog, .dictionary-dialog, .user-management-dialog, .report-dialog, .import-dialog,
+  .employee-photo-dialog, .photo-consent-dialog, .employee-editor-dialog) { border: 1px solid var(--border-default); border-radius: var(--radius-dialog); background: var(--surface-card); box-shadow: var(--shadow-dialog); }
+:is(.staffing-dialog-heading, .report-dialog-head, .import-dialog-head) { padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-divider); }
+:is(.staffing-dialog-actions, .report-dialog-actions, .import-dialog-actions) { padding-top: var(--space-4); border-top: 1px solid var(--color-divider); }
+:is(.employee-empty, .load-error, .birthday-empty) { color: var(--text-muted); }
+
+/* Route-level patterns from the supplied visual reference. */
+.dashboard-metrics { gap: var(--space-4); }
+.dashboard-secondary-metrics { margin-top: var(--space-6); }
+.dashboard-secondary-metrics h2 { margin: 0 0 var(--space-4); color: var(--color-text-strong); font-size: 17px; line-height: 1.3; }
+.dashboard-secondary-metrics .dashboard-metrics { margin-bottom: 0; }
+.dashboard-secondary-metrics .dashboard-metric-card { min-height: 112px; }
+.dashboard-secondary-metrics .dashboard-metric-copy strong { font-size: 25px; }
+.dashboard-metric-card { min-height: 138px; padding: var(--space-5); }
+.dashboard-metric-card-featured { min-height: 148px; }
+.dashboard-metric-copy strong { margin-block: 8px 5px; }
+.dashboard-panel-heading, .birthday-panel-heading { padding: var(--space-5) var(--space-6); }
+.employee-directory-filters, .employee-filter-bar, .dictionary-toolbar, .reports-toolbar, .operations-toolbar, .import-toolbar { gap: var(--space-3); }
+.employee-list-panel .employee-table tbody td:first-child { font-weight: 600; }
+.employee-status, .approval-status, .user-status, .dictionary-count, .staffing-vacant { border-radius: var(--radius-pill); }
+.structure-grid { gap: var(--space-5); }
+.structure-tree-panel .panel-heading { min-height: 72px; }
+.organization-tree { padding-bottom: var(--space-3); }
+.tree-row { min-height: 50px; }
+.tree-row-selected { box-shadow: inset 3px 0 0 var(--action-primary); }
+.structure-detail-panel { padding: var(--space-6); }
+.staffing-totals, .user-management-summary, .operations-summary, .break-glass-summary, .import-summary { gap: var(--space-4); }
+.staffing-panel .dashboard-panel-heading { padding: var(--space-5) var(--space-6); }
+.staffing-vacant { min-width: 36px; }
+.employee-list-panel:not(.approval-organization-panel) > .approval-list { gap: var(--space-4); }
+.employee-list-panel:not(.approval-organization-panel) > .approval-list li { border-radius: var(--radius-panel); }
+.employee-list-panel:not(.approval-organization-panel) .approval-row { min-height: 138px; padding: var(--space-5); }
+.approval-row:hover, .approval-row:focus-visible { background: var(--surface-hover); }
+.approval-action-panel, .approval-summary { border-radius: var(--radius-panel); }
+.dictionary-toolbar { padding: var(--space-5) var(--space-6); }
+.dictionary-table td:nth-child(2) { font-weight: 600; }
+.dictionary-hierarchy-table td { height: 54px; }
+.dictionary-hierarchy-target { outline-color: var(--action-primary); }
+.dictionary-profile-group legend { font-size: 14px; }
+.dictionary-organization-layout { gap: var(--space-6); }
+.user-management-table td:first-child { display: table-cell; }
+.user-management-table td:first-child strong, .user-management-table td:first-child small { display: block; }
+.birthday-layout { grid-template-columns: minmax(330px, .75fr) minmax(0, 1.25fr); gap: var(--space-5); }
+.birthday-calendar { gap: 4px; }
+.birthday-person { transition: background-color var(--motion-fast) var(--ease-standard); }
+.birthday-person:hover { background: var(--surface-hover); }
+.notification-card, .report-job-card, .operations-card, .import-card { border-bottom-color: var(--color-divider); }
+.report-security-note, .import-security-note, .source-banner, .approval-summary { background: var(--color-primary-surface); }
+.access-action-panel { background: var(--surface-card); }
+.break-glass-warning { background: var(--color-warning-subtle); }
+@media (max-width: 1100px) {
+  .structure-grid, .birthday-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 650px) {
+  .workspace-content { padding-inline: 16px; }
+  .content-heading { align-items: stretch; gap: var(--space-4); }
+  .content-heading h1 { font-size: 26px; }
+  .dashboard-metric-card, .dashboard-metric-card-featured { min-height: 110px; }
+  .structure-detail-panel { padding: var(--space-5); }
+  .dictionary-toolbar, .birthday-panel-heading, .dashboard-panel-heading { padding: var(--space-4); }
+  .employee-list-panel:not(.approval-organization-panel) .approval-row { min-height: 124px; }
+}
+@media (max-width: 380px) { .workspace-content { padding-inline: 12px; } }

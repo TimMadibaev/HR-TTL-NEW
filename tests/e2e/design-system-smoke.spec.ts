@@ -17,6 +17,14 @@ const fixtures = {
   '/api/v1/notifications/unread-count': { count: 0 },
   '/api/v1/organization/tree': approvedStructure,
   '/api/v1/organization/change-requests': { items: [] },
+  '/api/v1/staffing': {
+    items: [{ id: '00000000-0000-4000-8000-000000000201', code: 'TTL-2026-001', positionId: approvedStructure.roots[0].id,
+      positionName: 'Генеральный директор', plannedFte: 1, occupiedFte: 1, vacantFte: 0,
+      effectiveFrom: '2026-01-01', effectiveTo: null, status: 'active', isCurrent: true,
+      isHead: true, notes: null, createdAt: '2026-01-01T10:00:00.000Z' }],
+    totals: { plannedFte: 1, occupiedFte: 1, vacantFte: 0, overstaffedFte: 0 },
+  },
+  '/api/v1/staffing/change-requests': { items: [] },
   '/api/v1/dashboard': {
     generatedAt: '2026-12-12T10:00:00.000Z',
     scope: 'company',
@@ -54,7 +62,8 @@ test('dashboard uses the shared shell and stable responsive metric grid', async 
   await expect(page.getByRole('heading', { level: 1, name: 'Дашборд' })).toBeVisible();
   await expect(page.locator('.dashboard-metric-card')).toHaveCount(9);
   await expect(page.locator('.workspace-topbar')).toHaveCSS('backdrop-filter', 'none');
-  const columns = await page.locator('.dashboard-metrics').evaluate((element) =>
+  await expect(page.getByRole('heading', { name: 'Дополнительные показатели' })).toBeVisible();
+  const columns = await page.locator('.dashboard-metrics').first().evaluate((element) =>
     getComputedStyle(element).gridTemplateColumns.split(' ').length);
   expect(columns).toBe(testInfo.project.name === 'mobile-chrome' ? 1 : 3);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -105,5 +114,41 @@ test('main workspace layouts remain inside the page at intermediate widths', asy
       }));
       expect(horizontalOverflow.page, `${route} at ${width}px: ${JSON.stringify(horizontalOverflow.elements)}`).toBeLessThanOrEqual(0);
     }
+  }
+});
+
+test('all operational and HR admin workspaces keep the shared visual frame', async ({ page }, testInfo) => {
+  const routes = [
+    '/dashboard', '/employees', '/employees/new', '/structure', '/staffing',
+    '/approvals', '/dictionaries', '/birthdays', '/notifications', '/reports',
+    '/imports', '/print-jobs',
+  ];
+  for (const route of routes) {
+    await page.goto(route);
+    await expect(page.locator('.workspace-topbar'), route).toBeVisible();
+    await expect(page.locator('.workspace-content'), route).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    expect(overflow, `${route} at ${testInfo.project.name}`).toBeLessThanOrEqual(0);
+  }
+  for (const route of ['/staffing', '/dictionaries']) {
+    await page.goto(route);
+    if (route === '/staffing') await expect(page.getByRole('cell', { name: 'TTL-2026-001', exact: true })).toBeVisible();
+    await page.screenshot({ path: `artifacts/design-${route.slice(1)}-${testInfo.project.name}.png`, fullPage: true });
+  }
+});
+
+test('system administration and detail routes use the same frame', async ({ page }, testInfo) => {
+  await page.route('**/api/v1/auth/session', async (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ ...fixtures['/api/v1/auth/session'], user: { ...fixtures['/api/v1/auth/session'].user, role: 'platform_admin' } }),
+  }));
+  const routes = [
+    '/users', '/users?tab=access', '/access', '/operations', '/break-glass',
+    `/employees/${employeeId[0]}`, `/approvals/${employeeId[0]}`,
+  ];
+  for (const route of routes) {
+    await page.goto(route);
+    await expect(page.locator('.workspace-topbar'), route).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${route} at ${testInfo.project.name}`).toBeLessThanOrEqual(0);
   }
 });
