@@ -5,6 +5,41 @@ import type { AuthUser,OrganizationTree } from '@ttl-hr/contracts';
 import type { DatabaseService } from '../database.service';
 import { OrganizationService } from './organization.service';
 
+test('a second active department with the same name under one parent is rejected',async()=>{
+  const actor:AuthUser={id:'00000000-0000-4000-8000-000000000001',email:'hr@example.invalid',displayName:'HR',role:'hr_admin'};
+  const db={pool:{query:async()=>{throw new Error('A duplicate must be rejected before writing a request');}}} as unknown as DatabaseService;
+  const service=new OrganizationService(db);
+  service.tree=async()=>({snapshotVersion:'2026-05-19',source:'approved-company-structure',roots:[{
+    id:'ceo',name:'Генеральный директор',kind:'position',status:'active',effectiveStatus:'active',children:[
+      {id:'general',name:'Общий отдел',kind:'unit',status:'active',effectiveStatus:'active',children:[]},
+      {id:'other',name:'Другой отдел',kind:'unit',status:'active',effectiveStatus:'active',children:[]},
+    ],
+  }]} as OrganizationTree);
+  const base={effectiveDate:'2026-12-13',basis:'Проверка дублирования',idempotencyKey:'duplicate-unit'};
+  await assert.rejects(service.createRequest({...base,nodeId:'ceo',action:'create',newKind:'unit',newName:'  ОБЩИЙ   ОТДЕЛ  '},actor),/уже есть действующее подразделение/);
+  await assert.rejects(service.createRequest({...base,nodeId:'other',action:'rename',newName:'Общий отдел'},actor),/уже есть действующее подразделение/);
+});
+
+test('director decision conflicts if a department duplicate appeared after submission',async()=>{
+  const actor:AuthUser={id:'00000000-0000-4000-8000-000000000001',email:'director@example.invalid',displayName:'Director',role:'general_director'};
+  const id='00000000-0000-4000-8000-000000000011';let inserted=false;let conflictReason='';
+  const query=async(sql:string)=>{
+    if(['BEGIN','COMMIT','ROLLBACK'].includes(sql)||sql.startsWith('LOCK TABLE organization_nodes'))return {rows:[],rowCount:0};
+    if(sql.includes('FROM organization_change_requests')&&sql.includes('FOR UPDATE'))return {rows:[{node_id:'ceo',action:'create',expected_version:1,status:'pending_approval',effective_date:'2026-12-13',new_name:'Общий отдел',new_name_tg:null,new_parent_id:'ceo',new_kind:'unit'}],rowCount:1};
+    if(sql.includes('FROM organization_node_versions')&&sql.includes('FOR UPDATE'))return {rows:[{id:'v1',node_id:'ceo',parent_id:null,status:'active',effective_from:'2026-01-01',effective_to:null,version:1}],rowCount:1};
+    if(sql==='SELECT name,kind FROM organization_nodes WHERE id=$1')return {rows:[{name:'Генеральный директор',kind:'position'}],rowCount:1};
+    if(sql.includes('SELECT EXISTS ('))return {rows:[{duplicate:true}],rowCount:1};
+    if(sql.includes('INSERT INTO organization_nodes')){inserted=true;return {rows:[],rowCount:1};}
+    if(sql.includes("SET status='conflicted'")){conflictReason='В этой ветке уже есть действующее подразделение с таким названием';return {rows:[],rowCount:1};}
+    if(sql.includes('INSERT INTO organization_audit_events'))return {rows:[],rowCount:1};
+    if(sql.includes('FROM organization_change_requests'))return {rows:[{id,node_id:'ceo',node_name:'Общий отдел',action:'create',new_name:'Общий отдел',new_name_tg:null,new_parent_id:'ceo',new_kind:'unit',status:'conflicted',effective_date:'2026-12-13',basis:'Новый отдел',created_by_name:'HR',created_at:new Date(),decided_by_name:'Director',decided_at:new Date(),rejection_reason:null,conflict_reason:conflictReason,order_number:null,order_date:null}],rowCount:1};
+    throw new Error(`Unexpected query: ${sql}`);
+  };
+  const db={pool:{connect:async()=>({query,release:()=>{}}),query}} as unknown as DatabaseService;
+  const result=await new OrganizationService(db).decide(id,{decision:'approve'},actor);
+  assert.equal(result.status,'conflicted');assert.equal(inserted,false);assert.match(result.conflictReason??'',/уже есть действующее подразделение/);
+});
+
 test('rename request accepts a department added after the initial structure snapshot',async()=>{
   const actor:AuthUser={id:'00000000-0000-4000-8000-000000000001',email:'hr@example.invalid',displayName:'HR',role:'hr_admin'};
   const effectiveDate='2026-12-03';
@@ -198,6 +233,7 @@ test('approved position transfer updates its department and title in one decisio
     if(sql==='BEGIN'||sql==='COMMIT'||sql==='ROLLBACK')return {rows:[],rowCount:0};
     if(sql.startsWith('LOCK TABLE organization_nodes'))return {rows:[],rowCount:0};
     if(sql.includes('WITH RECURSIVE parents'))return {rows:[{cycle:false,target_kind:'unit',source_kind:'position'}],rowCount:1};
+    if(sql==='SELECT name,kind FROM organization_nodes WHERE id=$1')return {rows:[{name:'Электрик',kind:'position'}],rowCount:1};
     if(sql.includes('::date::text today'))return {rows:[{today:'2026-12-04'}],rowCount:1};
     if(sql.includes('FROM organization_change_requests')&&sql.includes('FOR UPDATE'))return {rows:[{...request,status:'pending_approval',expected_version:1}],rowCount:1};
     if(sql.includes('FROM organization_node_versions'))return {rows:[{id:'v1',node_id:request.node_id,parent_id:'unit-old',status:'active',effective_from:'2026-01-01',effective_to:null,version:1}],rowCount:1};

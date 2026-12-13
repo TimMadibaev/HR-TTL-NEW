@@ -19,7 +19,7 @@ export function departmentHierarchyRows(roots: OrganizationNode[], includeArchiv
 /** Keep units with child branches compact until their row is expanded. */
 export function compactDepartmentHierarchyRows(rows: DepartmentHierarchyRow[], expandedIds: ReadonlySet<string>): DepartmentHierarchyRow[] {
   const byId = new Map(rows.map((row) => [row.node.id, row]));
-  const collapsible = new Set(rows.filter((row, index) => row.node.kind === 'unit' && rows[index + 1]?.depth > row.depth).map((row) => row.node.id));
+  const collapsible = new Set(rows.filter((row, index) => rows[index + 1]?.depth > row.depth).map((row) => row.node.id));
   return rows.filter((row) => {
     let parentId = row.parentId;
     while (parentId) {
@@ -28,6 +28,33 @@ export function compactDepartmentHierarchyRows(rows: DepartmentHierarchyRow[], e
     }
     return true;
   });
+}
+
+export function departmentHierarchyDescendants(rows: DepartmentHierarchyRow[]): Map<string, { units: number; leaders: number }> {
+  return new Map(rows.map((row, index) => {
+    let units = 0;
+    let leaders = 0;
+    for (let next = index + 1; next < rows.length && rows[next]!.depth > row.depth; next++) {
+      if (rows[next]!.node.kind === 'unit') units++;
+      else leaders++;
+    }
+    return [row.node.id, { units, leaders }];
+  }));
+}
+
+/** Identical active unit names under the same parent need review, not silent hiding. */
+export function duplicateSiblingDepartments(rows: DepartmentHierarchyRow[]): Set<string> {
+  const seen = new Map<string, string>();
+  const duplicates = new Set<string>();
+  for (const { node, parentId } of rows) {
+    if (node.kind !== 'unit' || node.effectiveStatus !== 'active') continue;
+    const name = node.name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru');
+    const key = `${parentId ?? ''}\u0000${name}`;
+    const first = seen.get(key);
+    if (first) { duplicates.add(first); duplicates.add(node.id); }
+    else seen.set(key, node.id);
+  }
+  return duplicates;
 }
 
 export function canMoveDepartment(roots: OrganizationNode[], sourceId: string, targetId: string): boolean {

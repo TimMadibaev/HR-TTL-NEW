@@ -36,6 +36,16 @@ test('dragging a department opens a move request without changing the structure'
   const source = page.getByRole('button', { name: 'Перетащить подразделение «Департамент маркетинга»' });
   const destination = page.getByRole('row').filter({ hasText: 'Заместитель генерального директора' }).first();
   await expect(source).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Департамент продаж' })).toHaveCount(0);
+  await expect(page.getByText('подразделений', { exact: false }).first()).toBeVisible();
+  await page.getByRole('button', { name: /^Развернуть Заместитель генерального директора/ }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Департамент продаж' })).toBeVisible();
+  await page.getByRole('button', { name: 'Свернуть всё' }).click();
+  await expect(page.locator('.dictionary-hierarchy-table tbody tr')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Развернуть всё' }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Департамент продаж' })).toBeVisible();
+  await page.getByRole('button', { name: 'Свернуть всё' }).click();
+  await page.getByRole('button', { name: /^Развернуть Генеральный директор/ }).click();
   await expect(page.getByRole('row').filter({ hasText: 'Отдел исследований и аналитики' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Развернуть Департамент маркетинга' }).click();
   await expect(page.getByRole('row').filter({ hasText: 'Отдел исследований и аналитики' })).toBeVisible();

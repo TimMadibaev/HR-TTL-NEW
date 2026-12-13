@@ -33,6 +33,12 @@ function pathTo(id:string,nodes:OrganizationNode[]=approvedStructure.roots,path:
   return null;
 }
 
+const normalizedUnitName=(name:string)=>name.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('ru');
+function hasSiblingUnit(roots:OrganizationNode[],parentId:string,name:string,exceptId?:string):boolean{
+  const parent=pathTo(parentId,roots)?.at(-1);
+  return Boolean(parent?.children.some((child)=>child.kind==='unit'&&child.id!==exceptId&&child.effectiveStatus==='active'&&normalizedUnitName(child.name)===normalizedUnitName(name)));
+}
+
 function publicRequest(row:RequestRow):OrganizationChangeRequest{
   return organizationChangeRequestSchema.parse({id:row.id,nodeId:row.node_id,nodeName:row.node_name,action:row.action,
   newName:row.new_name,newNameTg:row.new_name_tg??null,newParentId:row.new_parent_id,newKind:row.new_kind,
@@ -160,6 +166,11 @@ export class OrganizationService implements OnModuleInit{
         throw new BadRequestException('Выберите действующее подразделение или руководящую должность');
       if(input.newParentId===node.id||pathTo(input.newParentId,structure.roots)?.some((item)=>item.id===node.id))throw new BadRequestException('Нельзя переместить ветку внутрь самой себя');
     }
+    const siblingParentId=input.action==='create'?node.id:input.action==='move'?input.newParentId:path?.at(-2)?.id;
+    const siblingName=input.action==='create'||input.action==='rename'?input.newName:node.name;
+    if((input.action==='create'&&input.newKind==='unit'||node.kind==='unit'&&['rename','move','restore'].includes(input.action))&&
+      siblingParentId&&siblingName&&hasSiblingUnit(structure.roots,siblingParentId,siblingName,node.id))
+      throw new ConflictException('В этой ветке уже есть действующее подразделение с таким названием');
     const today=await this.today();if(input.effectiveDate<today)throw new BadRequestException('Дата изменения не может быть прошедшей');
     const current=await this.db.pool.query<VersionRow>(`SELECT id,node_id,parent_id,status,effective_from::text,effective_to::text,version
       FROM organization_node_versions WHERE node_id=$1 AND effective_from<=$2::date
@@ -263,8 +274,29 @@ export class OrganizationService implements OnModuleInit{
           const state=target.rows[0]!;
           moveConflict=state.cycle||!state.target_kind;
         }
-        if(versionConflict||moveConflict){
-          const reason=moveConflict?'Подчинение изменилось после отправки проекта':'Версия или статус ветки изменились';
+        let nameConflict=false;
+        if(!versionConflict&&!moveConflict&&['create','rename','move','restore'].includes(row.action)){
+          const source=await client.query<{name:string;kind:'unit'|'position'}>('SELECT name,kind FROM organization_nodes WHERE id=$1',[row.node_id]);
+          if(row.action==='create'?row.new_kind==='unit':source.rows[0]?.kind==='unit'){
+            await client.query('LOCK TABLE organization_nodes IN SHARE ROW EXCLUSIVE MODE');
+            const parentId=row.action==='create'?row.node_id:row.action==='move'?row.new_parent_id:version!.parent_id;
+            const name=row.new_name||source.rows[0]!.name;
+            const duplicate=await client.query<{duplicate:boolean}>(`SELECT EXISTS (
+              SELECT 1 FROM organization_nodes sibling JOIN LATERAL (
+                SELECT status,parent_id FROM organization_node_versions v
+                WHERE v.node_id=sibling.id AND v.effective_from<=$4::date
+                  AND (v.effective_to IS NULL OR v.effective_to>=$4::date)
+                ORDER BY v.effective_from DESC,v.version DESC LIMIT 1
+              ) state ON true
+              WHERE sibling.kind='unit' AND sibling.id<>$3 AND state.status='active' AND state.parent_id=$1
+                AND lower(regexp_replace(btrim(sibling.name),'[[:space:]]+',' ','g'))=
+                    lower(regexp_replace(btrim($2),'[[:space:]]+',' ','g'))
+            ) duplicate`,[parentId,name,row.node_id,row.effective_date]);
+            nameConflict=Boolean(duplicate.rows[0]?.duplicate);
+          }
+        }
+        if(versionConflict||moveConflict||nameConflict){
+          const reason=nameConflict?'В этой ветке уже есть действующее подразделение с таким названием':moveConflict?'Подчинение изменилось после отправки проекта':'Версия или статус ветки изменились';
           await client.query(`UPDATE organization_change_requests SET status='conflicted',decided_by=$2,decided_at=now(),
             conflict_reason=$3 WHERE id=$1`,[id,actor.id,reason]);
           await client.query(`INSERT INTO organization_audit_events(request_id,node_id,actor_id,event_type,reason)
