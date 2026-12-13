@@ -1,0 +1,120 @@
+name: ttl-hr-rollback-drill
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ttl_hr
+      POSTGRES_USER: ttl_hr
+      POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+    volumes:
+      - database:/var/lib/postgresql/data
+      - secrets:/run/secrets:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U ttl_hr -d ttl_hr"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    command: [redis-server, --appendonly, "yes"]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+
+  api:
+    image: ${TTL_HR_ROLLBACK_IMAGE:?Set immutable drill image}
+    user: "1000:1000"
+    environment:
+      APP_ENV: local
+      APP_ORIGIN: ${TTL_HR_DRILL_ORIGIN:-http://localhost:53100}
+      API_HOST: 0.0.0.0
+      API_PORT: 3001
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: ttl_hr
+      DATABASE_USER: ttl_hr
+      DATABASE_PASSWORD_FILE: /run/secrets/database_password_app
+      MFA_ENCRYPTION_KEY_FILE: /run/secrets/mfa_encryption_key
+      PII_ENCRYPTION_KEY_FILE: /run/secrets/pii_encryption_key
+      CSRF_SECRET_FILE: /run/secrets/csrf_secret
+      PRIVATE_DOCUMENT_ROOT: /data/documents
+      CLAMD_HOST: clamav-unavailable-in-rollback-drill
+      CLAMD_PORT: 3310
+    command: [sh, -c, "pnpm --filter @ttl-hr/api migrate && pnpm --filter @ttl-hr/api start"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - secrets:/run/secrets:ro
+      - documents:/data/documents
+    healthcheck:
+      test: [CMD, curl, -fsS, "http://127.0.0.1:3001/api/v1/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  worker:
+    image: ${TTL_HR_ROLLBACK_IMAGE:?Set immutable drill image}
+    user: "1000:1000"
+    environment:
+      APP_ENV: local
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: ttl_hr
+      DATABASE_USER: ttl_hr
+      DATABASE_PASSWORD_FILE: /run/secrets/database_password_app
+      PII_ENCRYPTION_KEY_FILE: /run/secrets/pii_encryption_key
+      REDIS_URL: redis://redis:6379
+      PRIVATE_DOCUMENT_ROOT: /data/documents
+      WORKER_CONCURRENCY: 1
+    command: [pnpm, --filter, "@ttl-hr/worker", start]
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - secrets:/run/secrets:ro
+      - documents:/data/documents
+    healthcheck:
+      test: [CMD, pnpm, --filter, "@ttl-hr/worker", health]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  web:
+    image: ${TTL_HR_ROLLBACK_IMAGE:?Set immutable drill image}
+    user: "1000:1000"
+    environment:
+      API_INTERNAL_ORIGIN: http://api:3001
+    command: [pnpm, --filter, "@ttl-hr/web", start]
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - 127.0.0.1:${TTL_HR_DRILL_PORT:-53100}:3000
+    healthcheck:
+      test: [CMD, curl, -fsS, "http://127.0.0.1:3000/login"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  volume-tools:
+    image: alpine:3.22
+    profiles: [tools]
+    entrypoint: [sh]
+    volumes:
+      - secrets:/secrets
+      - documents:/documents
+
+volumes:
+  database:
+  redis:
+  secrets:
+  documents:

@@ -1,0 +1,58 @@
+<!-- @dsCard group="Components" viewport="700x900" name="Поля формы" -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../../styles.css">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js"></script>
+<script src="../_loader.js"></script>
+<style>
+body { padding: 24px; }
+.s { display: flex; flex-direction: column; gap: 10px; margin-bottom: 22px; }
+.l { font: 600 11px/1 var(--font-sans); color: var(--text-muted); letter-spacing: .04em; text-transform: uppercase; }
+.r { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+TTLReady.then(function (NS) {
+
+  const { TextInput, Select, SearchableSelect, MultiSelect, Textarea, Checkbox, RadioGroup, Switch, FileUpload } = NS;
+  const pos = [
+    { value: 'eng', label: 'Инженер связи', path: 'Технический департамент › Отдел сетей', meta: '4 ед.' },
+    { value: 'acc', label: 'Бухгалтер', path: 'Финансовый департамент', meta: '2 ед.' },
+    { value: 'law', label: 'Юрист', path: 'Юридический отдел', meta: '1 ед.' },
+    { value: 'log', label: 'Специалист по закупкам', path: 'Отдел логистики', meta: '3 ед.' }
+  ];
+  function Demo() {
+    const [p, setP] = React.useState('eng');
+    const [roles, setRoles] = React.useState(['hr']);
+    const [sw, setSw] = React.useState(true);
+    return (<div className="g2">
+      <TextInput label="Электронная почта" type="email" required placeholder="name@ttl.tj" />
+      <TextInput label="Пароль" type="password" defaultValue="secret123" error="Неверный пароль. Осталось 2 попытки." />
+      <TextInput label="Поиск" icon="fa-solid fa-magnifying-glass" placeholder="ФИО или табельный номер" />
+      <TextInput label="Дата приёма" type="date" defaultValue="2021-09-01" hint="Отображается как 01.09.2021" />
+      <Select label="Семейное положение" options={['Женат / замужем', 'Холост / не замужем', 'Разведён(а)']} />
+      <TextInput label="Табельный номер" mono defaultValue="004127" disabled hint="Присваивается автоматически" />
+      <SearchableSelect label="Должность" required value={p} onChange={setP} options={pos} />
+      <MultiSelect label="Роли" value={roles} onChange={setRoles} options={[{ value: 'hr', label: 'Кадровый специалист' }, { value: 'head', label: 'Руководитель подразделения' }, { value: 'admin', label: 'Администратор' }]} />
+      <Textarea label="Причина отклонения" required maxLength={500} placeholder="Опишите, что нужно исправить" />
+      <div>
+        <Checkbox label="Согласие на публикацию фото" hint="Фото будет видно в разделе «Дни рождения»" defaultChecked />
+        <Checkbox label="Только действующие" indeterminate />
+        <Switch label="Двухфакторная аутентификация" checked={sw} onChange={setSw} />
+      </div>
+      <RadioGroup legend="Язык названия" inline defaultValue="ru" options={[{ value: 'ru', label: 'Русский' }, { value: 'tg', label: 'Тоҷикӣ' }]} />
+      <FileUpload label="Документы сотрудника" multiple />
+    </div>);
+  }
+  ReactDOM.createRoot(document.getElementById('root')).render(<Demo />);
+});
+</script>
+</body>
+</html>

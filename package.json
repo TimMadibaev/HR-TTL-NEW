@@ -1,0 +1,36 @@
+{
+  "name": "ttl-hr",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @ttl-hr/contracts build && pnpm --filter @ttl-hr/runtime-config build && pnpm --filter @ttl-hr/background build && pnpm --parallel --filter @ttl-hr/api --filter @ttl-hr/worker --filter @ttl-hr/web dev",
+    "build": "pnpm --filter @ttl-hr/contracts build && pnpm --filter @ttl-hr/runtime-config build && pnpm --filter @ttl-hr/background build && pnpm --filter @ttl-hr/api build && pnpm --filter @ttl-hr/worker build && pnpm --filter @ttl-hr/web build",
+    "typecheck": "pnpm --filter @ttl-hr/contracts typecheck && pnpm --filter @ttl-hr/runtime-config typecheck && pnpm --filter @ttl-hr/background typecheck && pnpm --filter @ttl-hr/api typecheck && pnpm --filter @ttl-hr/worker typecheck && pnpm --filter @ttl-hr/web typecheck",
+    "test": "pnpm --filter @ttl-hr/runtime-config test && pnpm --filter @ttl-hr/audit-receiver test && pnpm --filter @ttl-hr/api test && node scripts/test-indesign-print-agent.mjs && node scripts/test-legacy-profile-values.mjs",
+    "test:design": "node scripts/check-design-system.mjs && node scripts/check-tajik-glyphs.mjs",
+    "test:position-count": "node --experimental-strip-types --test scripts/test-position-staffing-count.mjs",
+    "test:docker-runtime": "node scripts/check-docker-runtime.mjs",
+    "test:restore-drill": "node scripts/test-restore-drill.mjs",
+    "test:release-rollback": "node scripts/test-release-rollback.mjs",
+    "test:load": "node scripts/test-hr-load.mjs",
+    "test:production-secrets": "node scripts/check-production-secrets.mjs",
+    "test:break-glass-vps": "node scripts/test-break-glass-vps-guard.mjs",
+    "secrets:local": "node scripts/prepare-local-secrets.mjs",
+    "test:web:e2e": "playwright test",
+    "lint": "pnpm --filter @ttl-hr/web lint",
+    "db:up": "pnpm secrets:local && docker compose --env-file .env -f infra/compose/local.yml up -d",
+    "db:down": "docker compose --env-file .env -f infra/compose/local.yml down"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "@playwright/test": "1.64.1",
+    "@types/pg": "8.15.6",
+    "dotenv": "17.2.3",
+    "fontkit": "^3.0.0",
+    "pg": "8.16.3",
+    "typescript": "5.9.3"
+  }
+}

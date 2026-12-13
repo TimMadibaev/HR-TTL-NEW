@@ -1,0 +1,98 @@
+services:
+  api:
+    image: ttl-hr-app:local
+    build:
+      context: ../..
+      dockerfile: Dockerfile.app
+    environment:
+      APP_ENV: local
+      APP_ORIGIN: http://localhost:3000
+      API_HOST: 0.0.0.0
+      API_PORT: 3001
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: ttl_hr
+      DATABASE_USER: ttl_hr
+      DATABASE_PASSWORD_FILE: /run/secrets/database_password
+      MFA_ENCRYPTION_KEY_FILE: /run/secrets/mfa_encryption_key
+      PII_ENCRYPTION_KEY_FILE: /run/secrets/pii_encryption_key
+      CSRF_SECRET_FILE: /run/secrets/csrf_secret
+      PRIVATE_DOCUMENT_ROOT: /data/documents
+      CLAMD_HOST: clamav
+      CLAMD_PORT: 3310
+      API_RATE_LIMIT_REQUESTS: ${API_RATE_LIMIT_REQUESTS:-600}
+      API_RATE_LIMIT_WINDOW_SECONDS: ${API_RATE_LIMIT_WINDOW_SECONDS:-60}
+    secrets:
+      - database_password
+      - mfa_encryption_key
+      - pii_encryption_key
+      - csrf_secret
+    command: ["sh", "-c", "pnpm --filter @ttl-hr/api migrate && pnpm --filter @ttl-hr/api start"]
+    user: "1000:1000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - private_documents:/data/documents
+    expose:
+      - "3001"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3001/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  worker:
+    image: ttl-hr-app:local
+    user: "1000:1000"
+    environment:
+      APP_ENV: local
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: ttl_hr
+      DATABASE_USER: ttl_hr
+      DATABASE_PASSWORD_FILE: /run/secrets/database_password
+      PII_ENCRYPTION_KEY_FILE: /run/secrets/pii_encryption_key
+      REDIS_URL: redis://redis:6379
+      PRIVATE_DOCUMENT_ROOT: /data/documents
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+    secrets:
+      - database_password
+      - pii_encryption_key
+    command: ["pnpm", "--filter", "@ttl-hr/worker", "start"]
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - private_documents:/data/documents
+    healthcheck:
+      test: ["CMD", "pnpm", "--filter", "@ttl-hr/worker", "health"]
+      interval: 15s
+      timeout: 8s
+      retries: 8
+    stop_grace_period: 45s
+    restart: unless-stopped
+
+  web:
+    image: ttl-hr-app:local
+    user: "1000:1000"
+    environment:
+      API_INTERNAL_ORIGIN: http://api:3001
+    command: ["pnpm", "--filter", "@ttl-hr/web", "start"]
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - 127.0.0.1:3000:3000
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/login"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  private_documents:

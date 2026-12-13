@@ -1,0 +1,32 @@
+/* Пространство и оболочка.
+   СУЩЕСТВУЮЩЕЕ: --sidebar-width, --topbar-height, параметры контента (приложение Б).
+   ПРЕДЛАГАЕМОЕ: шкала --space-* (целевой стандарт для новых компонентов). */
+:root {
+  color-scheme: light;
+  --sidebar-width: 240px;
+  --topbar-height: 64px;
+  --content-max-width: 1510px;
+  --content-padding-top: 39px;
+  --content-padding-inline: clamp(22px, 3.5vw, 52px);
+  --content-padding-bottom: 80px;
+  --page-min-width: 320px;
+
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  --control-height-primary: 48px;
+  --control-height: 44px;
+  --control-height-compact: 36px;
+  --control-height-auth: 52px;
+  --nav-link-height: 46px;
+  --icon-button-size: 44px;
+}

@@ -1,0 +1,61 @@
+<!-- @dsCard group="Components" viewport="700x880" name="Обратная связь" -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../../styles.css">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js"></script>
+<script src="../_loader.js"></script>
+<style>
+body { padding: 24px; }
+.s { display: flex; flex-direction: column; gap: 10px; margin-bottom: 22px; }
+.l { font: 600 11px/1 var(--font-sans); color: var(--text-muted); letter-spacing: .04em; text-transform: uppercase; }
+.r { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+TTLReady.then(function (NS) {
+
+  const { Alert, Toast, ProgressBar, Skeleton, Spinner, EmptyState, ValidationSummary, Button } = NS;
+  function Demo() {
+    return (<div>
+      <div className="s"><div className="l">Inline alert</div>
+        <Alert variant="info" title="Изменение требует решения директора">После утверждения оно вступит в силу 01.01.2027.</Alert>
+        <Alert variant="success" title="Импорт завершён">Добавлено 124 записи, пропущено 0.</Alert>
+        <Alert variant="warning" title="Проект ожидает решения 3 дня" onClose={() => {}}>Генеральный директор получил напоминание 10.12.2026.</Alert>
+        <Alert variant="danger" title="Не удалось сохранить изменения" actions={<Button size="compact" variant="secondary">Повторить</Button>}>Сервер не ответил. Введённые данные сохранены в форме.</Alert>
+      </div>
+      <div className="s"><div className="l">Toast</div><div className="r" style={{ alignItems: 'flex-start' }}>
+        <Toast variant="success" title="Проект отправлен на согласование" onClose={() => {}} />
+        <Toast variant="danger" title="Файл не загружен" onClose={() => {}}>Формат HEIC не поддерживается. Выберите JPG или PNG.</Toast>
+      </div></div>
+      <div className="g2">
+        <div className="s"><div className="l">Progress</div>
+          <ProgressBar label="Проверка файла импорта" value={64} />
+          <ProgressBar label="Печать удостоверений" indeterminate />
+          <ProgressBar label="Импорт завершён" value={100} variant="success" />
+        </div>
+        <div className="s"><div className="l">Skeleton · spinner</div>
+          <div className="r"><Skeleton circle height={40} /><div style={{ flex: 1 }}><Skeleton lines={2} /></div></div>
+          <div className="r"><Spinner label="Загружаем" /><span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Загружаем сотрудников…</span></div>
+        </div>
+      </div>
+      <div className="g2">
+        <div className="ttl-card" style={{ padding: 0 }}><EmptyState variant="search" actions={<Button variant="secondary" size="compact">Сбросить фильтры</Button>} /></div>
+        <div className="ttl-card" style={{ padding: 0 }}><EmptyState variant="forbidden" /></div>
+      </div>
+      <div className="s" style={{ marginTop: 16 }}><div className="l">Validation summary</div>
+        <ValidationSummary errors={[{ id: 'a', label: 'Дата рождения', message: 'укажите в формате ДД.ММ.ГГГГ' }, { id: 'b', label: 'Подразделение', message: 'выберите из справочника' }]} />
+      </div>
+    </div>);
+  }
+  ReactDOM.createRoot(document.getElementById('root')).render(<Demo />);
+});
+</script>
+</body>
+</html>

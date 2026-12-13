@@ -1,0 +1,19 @@
+{
+  "formatVersion": "ttl-legacy-staff-v1",
+  "sourceSystem": "ttl-legacy-php",
+  "exportedAt": "2026-11-27T08:00:00+05:00",
+  "records": [
+    {
+      "sourceKey": "SYN-001",
+      "lastName": "Тестов",
+      "firstName": "Синтетический",
+      "birthDate": "1990-01-01",
+      "hireDate": "2020-01-10",
+      "sourceDepartmentKey": "SYN-DEPT",
+      "sourceDepartmentName": "Тестовый отдел",
+      "sourcePositionName": "Тестовая должность",
+      "fte": 1,
+      "status": "active"
+    }
+  ]
+}

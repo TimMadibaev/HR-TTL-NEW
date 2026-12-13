@@ -1,0 +1,171 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    user: "70:70"
+    environment:
+      POSTGRES_DB: ttl_hr
+      POSTGRES_USER: ttl_hr
+      POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+    secrets:
+      - source: database_password_postgres
+        target: database_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ttl_hr -d ttl_hr"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    user: "999:1000"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  clamav:
+    image: ttl-hr-clamav:production
+    build:
+      context: .
+      dockerfile: infra/docker/clamav/Dockerfile
+    user: "1000:1000"
+    volumes:
+      - clamav_data:/var/lib/clamav
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      start_period: 6m
+      interval: 30s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    image: ttl-hr-app:production
+    build:
+      context: .
+      dockerfile: Dockerfile.app
+    user: "1000:1000"
+    environment:
+      APP_ENV: production
+      APP_ORIGIN: ${TTL_HR_APP_ORIGIN:?Set the public HTTPS origin}
+      TRUSTED_PROXY_IPS: ${TTL_HR_TRUSTED_PROXY_IPS:?Set literal reverse-proxy IPs}
+      API_HOST: 0.0.0.0
+      API_PORT: 3001
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: ttl_hr
+      DATABASE_USER: ttl_hr
+      DATABASE_PASSWORD_FILE: /run/secrets/database_password
+      MFA_ENCRYPTION_KEY_FILE: /run/secrets/mfa_encryption_key
+      PII_ENCRYPTION_KEY_FILE: /run/secrets/pii_encryption_key
+      CSRF_SECRET_FILE: /run/secrets/csrf_secret
+      PRIVATE_DOCUMENT_ROOT: /data/documents
+      CLAMD_HOST: clamav
+      CLAMD_PORT: 3310
+      API_RATE_LIMIT_REQUESTS: ${API_RATE_LIMIT_REQUESTS:-600}
+      API_RATE_LIMIT_WINDOW_SECONDS: ${API_RATE_LIMIT_WINDOW_SECONDS:-60}
+      CORE_MODULES_ENABLED: ${TTL_HR_CORE_MODULES_ENABLED:-false}
+      BACKGROUND_JOBS_ENABLED: ${TTL_HR_BACKGROUND_JOBS_ENABLED:-false}
+    secrets:
+      - source: database_password_app
+        target: database_password
+      - source: mfa_encryption_key
+        target: mfa_encryption_key
+      - source: pii_encryption_key
+        target: pii_encryption_key
+      - source: csrf_secret
+        target: csrf_secret
+    command: ["sh", "-c", "pnpm --filter @ttl-hr/api migrate && pnpm --filter @ttl-hr/api start"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clamav:
+        condition: service_healthy
+    volumes:
+      - /srv/ttl-hr/private/documents:/data/documents
+    expose:
+      - "3001"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3001/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  worker:
+    image: ttl-hr-app:production
+    user: "1000:1000"
+    environment:
+      APP_ENV: production
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: ttl_hr
+      DATABASE_USER: ttl_hr
+      DATABASE_PASSWORD_FILE: /run/secrets/database_password
+      PII_ENCRYPTION_KEY_FILE: /run/secrets/pii_encryption_key
+      REDIS_URL: redis://redis:6379
+      PRIVATE_DOCUMENT_ROOT: /data/documents
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+    secrets:
+      - source: database_password_app
+        target: database_password
+      - source: pii_encryption_key
+        target: pii_encryption_key
+    command: ["pnpm", "--filter", "@ttl-hr/worker", "start"]
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - /srv/ttl-hr/private/documents:/data/documents
+    healthcheck:
+      test: ["CMD", "pnpm", "--filter", "@ttl-hr/worker", "health"]
+      interval: 15s
+      timeout: 8s
+      retries: 8
+    stop_grace_period: 45s
+    restart: unless-stopped
+
+  web:
+    image: ttl-hr-app:production
+    user: "1000:1000"
+    environment:
+      API_INTERNAL_ORIGIN: http://api:3001
+    command: ["pnpm", "--filter", "@ttl-hr/web", "start"]
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - 127.0.0.1:${TTL_HR_WEB_PORT:-3000}:3000
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/login"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  clamav_data:
+
+secrets:
+  database_password_postgres:
+    file: /srv/ttl-hr/secrets/postgres/database_password
+  database_password_app:
+    file: /srv/ttl-hr/secrets/app/database_password
+  mfa_encryption_key:
+    file: /srv/ttl-hr/secrets/app/mfa_encryption_key
+  pii_encryption_key:
+    file: /srv/ttl-hr/secrets/app/pii_encryption_key
+  csrf_secret:
+    file: /srv/ttl-hr/secrets/app/csrf_secret

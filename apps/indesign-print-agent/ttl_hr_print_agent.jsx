@@ -1,6 +1,6 @@
 /*
  * TTL HR InDesign Print Agent
- * Version: 1.0.0
+ * Version: 1.8.2
  *
  * Runs one server-assigned credential-print job in Adobe InDesign on Windows.
  * It intentionally has no HR database credentials, no employee filters and no
@@ -9,14 +9,35 @@
 
 #target "InDesign"
 
-var TTL_AGENT_VERSION = "1.0.0";
-var TTL_CONFIG_PATH = "C:/ProgramData/TTL-HR-Print/agent.config.json";
+var TTL_AGENT_VERSION = "1.8.2";
+var TTL_CONFIG_PATH = scriptArgument("ttl_config_path") || "C:/ProgramData/TTL-HR-Print/agent.config.json";
 var TTL_MAX_FIELD_LENGTH = 240;
 
 function die(message) { throw new Error("TTL HR Print Agent: " + message); }
+function scriptArgument(name) {
+    try { return trim(app.scriptArgs.getValue(name)); }
+    catch (ignore) { return ""; }
+}
+function notify(message) {
+    if (scriptArgument("ttl_silent") !== "1") alert(message);
+}
+function writeResult(status, message) {
+    var path = scriptArgument("ttl_result_path");
+    if (!path) return;
+    var file = new File(path);
+    file.encoding = "UTF-8";
+    if (!file.open("w")) return;
+    file.write(status + "\n" + message);
+    file.close();
+}
 function own(object, key) { return Object.prototype.hasOwnProperty.call(object, key); }
 function trim(value) { return String(value || "").replace(/^\s+|\s+$/g, ""); }
-function isoNow() { return new Date().toUTCString(); }
+function pad2(value) { return value < 10 ? "0" + value : String(value); }
+function isoNow() {
+    var date = new Date();
+    return date.getUTCFullYear() + "-" + pad2(date.getUTCMonth() + 1) + "-" + pad2(date.getUTCDate()) +
+        "T" + pad2(date.getUTCHours()) + ":" + pad2(date.getUTCMinutes()) + ":" + pad2(date.getUTCSeconds()) + "Z";
+}
 
 function readUtf8(file) {
     if (!file.exists) die("File not found: " + file.fsName);
@@ -34,15 +55,137 @@ function writeUtf8(file, text) {
     file.close();
 }
 
+function parseJsonFallback(text) {
+    var position = 0;
+    function invalid(message) { throw new Error(message + " at character " + position); }
+    function whitespace() { while (position < text.length && /[\u0009\u000A\u000D\u0020]/.test(text.charAt(position))) position++; }
+    function stringValue() {
+        var result = "";
+        if (text.charAt(position++) !== '"') invalid("Expected string");
+        while (position < text.length) {
+            var character = text.charAt(position++);
+            if (character === '"') return result;
+            if (character === "\\") {
+                if (position >= text.length) invalid("Unterminated escape");
+                var escaped = text.charAt(position++);
+                if (escaped === '"' || escaped === "\\" || escaped === "/") result += escaped;
+                else if (escaped === "b") result += "\b";
+                else if (escaped === "f") result += "\f";
+                else if (escaped === "n") result += "\n";
+                else if (escaped === "r") result += "\r";
+                else if (escaped === "t") result += "\t";
+                else if (escaped === "u") {
+                    var hex = text.substr(position, 4);
+                    if (!/^[0-9A-Fa-f]{4}$/.test(hex)) invalid("Invalid Unicode escape");
+                    result += String.fromCharCode(parseInt(hex, 16));
+                    position += 4;
+                } else invalid("Invalid escape");
+            } else {
+                if (character.charCodeAt(0) < 32) invalid("Control character in string");
+                result += character;
+            }
+        }
+        invalid("Unterminated string");
+    }
+    function numberValue() {
+        var match = text.substring(position).match(/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/);
+        if (!match) invalid("Invalid number");
+        position += match[0].length;
+        var number = Number(match[0]);
+        if (!isFinite(number)) invalid("Number is not finite");
+        return number;
+    }
+    function arrayValue() {
+        var result = [];
+        position++;
+        whitespace();
+        if (text.charAt(position) === "]") { position++; return result; }
+        while (position < text.length) {
+            result.push(value());
+            whitespace();
+            var separator = text.charAt(position++);
+            if (separator === "]") return result;
+            if (separator !== ",") invalid("Expected comma in array");
+            whitespace();
+        }
+        invalid("Unterminated array");
+    }
+    function objectValue() {
+        var result = {};
+        var keys = {};
+        position++;
+        whitespace();
+        if (text.charAt(position) === "}") { position++; return result; }
+        while (position < text.length) {
+            if (text.charAt(position) !== '"') invalid("Expected object key");
+            var key = stringValue();
+            if (own(keys, key)) invalid("Duplicate object key");
+            keys[key] = true;
+            whitespace();
+            if (text.charAt(position++) !== ":") invalid("Expected colon");
+            whitespace();
+            result[key] = value();
+            whitespace();
+            var separator = text.charAt(position++);
+            if (separator === "}") return result;
+            if (separator !== ",") invalid("Expected comma in object");
+            whitespace();
+        }
+        invalid("Unterminated object");
+    }
+    function value() {
+        whitespace();
+        var character = text.charAt(position);
+        if (character === '"') return stringValue();
+        if (character === "{") return objectValue();
+        if (character === "[") return arrayValue();
+        if (character === "-" || /[0-9]/.test(character)) return numberValue();
+        if (text.substr(position, 4) === "true") { position += 4; return true; }
+        if (text.substr(position, 5) === "false") { position += 5; return false; }
+        if (text.substr(position, 4) === "null") { position += 4; return null; }
+        invalid("Unexpected token");
+    }
+    var parsed = value();
+    whitespace();
+    if (position !== text.length) invalid("Trailing content");
+    return parsed;
+}
+
+function quoteJson(value) {
+    return '"' + String(value).replace(/["\\\u0000-\u001F]/g, function (character) {
+        var escapes = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\f": "\\f", "\n": "\\n", "\r": "\\r", "\t": "\\t"};
+        if (own(escapes, character)) return escapes[character];
+        return "\\u" + ("0000" + character.charCodeAt(0).toString(16)).slice(-4);
+    }) + '"';
+}
+
+function stringifyJsonFallback(value, stack) {
+    if (value === null) return "null";
+    if (typeof value === "string") return quoteJson(value);
+    if (typeof value === "number") { if (!isFinite(value)) die("Cannot serialize a non-finite number."); return String(value); }
+    if (typeof value === "boolean") return value ? "true" : "false";
+    if (typeof value !== "object") die("Cannot serialize unsupported JSON value.");
+    stack = stack || [];
+    for (var stackIndex = 0; stackIndex < stack.length; stackIndex++) if (stack[stackIndex] === value) die("Cannot serialize cyclic JSON.");
+    stack.push(value);
+    var parts = [];
+    if (value instanceof Array) {
+        for (var arrayIndex = 0; arrayIndex < value.length; arrayIndex++) parts.push(stringifyJsonFallback(value[arrayIndex], stack));
+        stack.pop();
+        return "[" + parts.join(",") + "]";
+    }
+    for (var key in value) if (own(value, key)) parts.push(quoteJson(key) + ":" + stringifyJsonFallback(value[key], stack));
+    stack.pop();
+    return "{" + parts.join(",") + "}";
+}
+
 function parseJson(text, label) {
-    if (typeof JSON === "undefined" || !JSON.parse) die("JSON support is required by this InDesign version.");
-    try { return JSON.parse(text); }
+    try { return typeof JSON !== "undefined" && JSON.parse ? JSON.parse(text) : parseJsonFallback(text); }
     catch (error) { die("Invalid JSON in " + label + ": " + error.message); }
 }
 
 function toJson(value) {
-    if (typeof JSON === "undefined" || !JSON.stringify) die("JSON support is required by this InDesign version.");
-    return JSON.stringify(value);
+    return typeof JSON !== "undefined" && JSON.stringify ? JSON.stringify(value) : stringifyJsonFallback(value, []);
 }
 
 function ensureFolder(folder) {
@@ -58,7 +201,7 @@ function safeId(value, label) {
 
 function safeHttpsUrl(value, label) {
     value = trim(value);
-    if (!/^https:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?:\/[^\s]*)?$/.test(value)) die(label + " must be an HTTPS URL.");
+    if (!/^https:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?:\/[^\s"'`<>|^]*)?$/.test(value)) die(label + " must be a safe HTTPS URL.");
     return value;
 }
 
@@ -71,18 +214,53 @@ function absoluteFile(value, label) {
 }
 
 function commandQuote(value) {
-    return '"' + String(value).replace(/"/g, '""') + '"';
+    value = String(value);
+    if (/["\r\n\u0000]/.test(value)) die("Unsafe Windows command argument.");
+    return '"' + value + '"';
+}
+
+function vbString(value) { return '"' + String(value).replace(/"/g, '""') + '"'; }
+
+function runCommandViaVisualBasic(command, ok, failed) {
+    var nonce = String(new Date().getTime()) + "-" + String(Math.floor(Math.random() * 1000000));
+    var commandFile = new File(Folder.temp.fsName + "/ttl-hr-command-" + nonce + ".cmd");
+    var outputFile = new File(Folder.temp.fsName + "/ttl-hr-command-" + nonce + ".log");
+    try {
+        var batch = "@echo off\r\n(" + "\r\n" + command + "\r\n" +
+            "if errorlevel 1 (echo " + failed + ") else (echo " + ok + ")\r\n" +
+            ") > " + commandQuote(outputFile.fsName) + " 2>&1\r\n";
+        writeUtf8(commandFile, batch);
+        var invocation = commandQuote(commandFile.fsName);
+        var visualBasic = "CreateObject(\"WScript.Shell\").Run " + vbString(invocation) + ", 0, True";
+        app.doScript(visualBasic, ScriptLanguage.VISUAL_BASIC);
+        if (!outputFile.exists) die("Windows command did not create its result file.");
+        outputFile.encoding = "BINARY";
+        if (!outputFile.open("r")) die("Cannot read Windows command result.");
+        var output = outputFile.read();
+        outputFile.close();
+        return output;
+    } finally {
+        if (commandFile.exists) commandFile.remove();
+        if (outputFile.exists) outputFile.remove();
+    }
 }
 
 function runCommand(command) {
-    var output = system.callSystem(command);
+    var ok = "__TTL_COMMAND_OK__";
+    var failed = "__TTL_COMMAND_FAILED__";
+    var output;
+    if (typeof system !== "undefined" && system.callSystem) {
+        output = system.callSystem(command + " 2>&1 && echo " + ok + " || echo " + failed);
+    } else output = runCommandViaVisualBasic(command, ok, failed);
     if (typeof output !== "string") die("Windows command did not return output.");
-    return output;
+    if (output.indexOf(failed) !== -1) die("External command failed. Check the local agent log and network configuration.");
+    if (output.indexOf(ok) === -1) die("External command finished without a verifiable status.");
+    return output.replace(ok, "");
 }
 
 function hashSha256(file) {
     var output = runCommand("certutil -hashfile " + commandQuote(file.fsName) + " SHA256");
-    var match = output.match(/(?:[A-Fa-f0-9]{2}\s+){31}[A-Fa-f0-9]{2}/);
+    var match = output.match(/\b[A-Fa-f0-9]{64}\b/) || output.match(/(?:[A-Fa-f0-9]{2}\s+){31}[A-Fa-f0-9]{2}/);
     if (!match) die("Cannot calculate SHA-256 for " + file.fsName + ".");
     return match[0].replace(/\s/g, "").toLowerCase();
 }
@@ -93,9 +271,21 @@ function loadConfig() {
     cfg.api_base_url = safeHttpsUrl(cfg.api_base_url, "api_base_url").replace(/\/$/, "");
     cfg.agent_id = safeId(cfg.agent_id, "agent_id");
     cfg.curl_path = absoluteFile(cfg.curl_path || "C:/Windows/System32/curl.exe", "curl_path");
-    cfg.client_cert_path = absoluteFile(cfg.client_cert_path, "client_cert_path");
-    cfg.client_key_path = absoluteFile(cfg.client_key_path, "client_key_path");
+    cfg.client_cert_type = trim(cfg.client_cert_type || "PEM").toUpperCase();
+    if (!/^(?:PEM|P12|SCHANNEL)$/.test(cfg.client_cert_type)) die("client_cert_type must be PEM, P12 or SCHANNEL.");
+    if (cfg.client_cert_type === "SCHANNEL") {
+        cfg.client_cert_path = trim(cfg.client_cert_path);
+        if (!/^(?:CurrentUser|LocalMachine)\\MY\\[A-Fa-f0-9]{40}$/.test(cfg.client_cert_path)) {
+            die("Schannel certificate must use CurrentUser\\MY\\<SHA-1 thumbprint> or LocalMachine\\MY\\<SHA-1 thumbprint>.");
+        }
+    } else cfg.client_cert_path = absoluteFile(cfg.client_cert_path, "client_cert_path");
+    cfg.client_key_path = cfg.client_cert_type === "PEM" ? absoluteFile(cfg.client_key_path, "client_key_path") : null;
+    cfg.tls_revocation_mode = trim(cfg.tls_revocation_mode || "STRICT").toUpperCase();
+    if (!/^(?:STRICT|BEST_EFFORT)$/.test(cfg.tls_revocation_mode)) {
+        die("tls_revocation_mode must be STRICT or BEST_EFFORT.");
+    }
     cfg.ca_bundle_path = absoluteFile(cfg.ca_bundle_path, "ca_bundle_path");
+    cfg.access_token_path = absoluteFile(cfg.access_token_path, "access_token_path");
     cfg.template_root = ensureFolder(new Folder(trim(cfg.template_root)));
     cfg.workspace_root = ensureFolder(new Folder(trim(cfg.workspace_root)));
     cfg.template_manifest = absoluteFile(cfg.template_manifest, "template_manifest");
@@ -104,20 +294,45 @@ function loadConfig() {
 }
 
 function curlBase(cfg) {
+    var certificate;
+    if (cfg.client_cert_type === "SCHANNEL") certificate = " --cert " + commandQuote(cfg.client_cert_path);
+    else if (cfg.client_cert_type === "P12") certificate = " --cert-type P12 --cert " + commandQuote(cfg.client_cert_path.fsName);
+    else certificate = " --cert " + commandQuote(cfg.client_cert_path.fsName) + " --key " + commandQuote(cfg.client_key_path.fsName);
+    var revocation = cfg.tls_revocation_mode === "BEST_EFFORT" ? " --ssl-revoke-best-effort" : "";
     return commandQuote(cfg.curl_path.fsName) +
         " --proto \"=https\" --tlsv1.2 --fail-with-body --silent --show-error" +
+        revocation +
         " --connect-timeout 15 --max-time 90" +
         " --cacert " + commandQuote(cfg.ca_bundle_path.fsName) +
-        " --cert " + commandQuote(cfg.client_cert_path.fsName) +
-        " --key " + commandQuote(cfg.client_key_path.fsName) +
+        certificate +
+        " -H @" + commandQuote(cfg.access_token_path.fsName) +
         " -H " + commandQuote("X-TTL-Agent-ID: " + cfg.agent_id) +
         " -H " + commandQuote("X-TTL-Agent-Version: " + TTL_AGENT_VERSION);
 }
 
 function curlGet(cfg, url, outputFile) {
     safeHttpsUrl(url, "request URL");
-    var result = runCommand(curlBase(cfg) + " -o " + commandQuote(outputFile.fsName) + " " + commandQuote(url));
-    if (!outputFile.exists) die("HTTPS request did not create response file. " + result);
+    if (outputFile.exists && !outputFile.remove()) die("Cannot replace HTTPS response file.");
+    runCommand(curlBase(cfg) + " -o " + commandQuote(outputFile.fsName) + " " + commandQuote(url));
+    if (!outputFile.exists) die("HTTPS request did not create response file.");
+}
+
+function curlGetPhoto(cfg, url, token, outputFile) {
+    safeHttpsUrl(url, "photo download URL");
+    token = String(token || "");
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) die("Photo download token is invalid.");
+    if (outputFile.exists && !outputFile.remove()) die("Cannot replace HTTPS response file.");
+    runCommand(curlBase(cfg) + " -H " + commandQuote("X-TTL-Photo-Token: " + token) +
+        " -o " + commandQuote(outputFile.fsName) + " " + commandQuote(url));
+    if (!outputFile.exists) die("HTTPS request did not create photo file.");
+}
+
+function curlPostEmpty(cfg, url, outputFile) {
+    safeHttpsUrl(url, "request URL");
+    if (outputFile.exists && !outputFile.remove()) die("Cannot replace HTTPS response file.");
+    runCommand(curlBase(cfg) + " -X POST -H " + commandQuote("Content-Length: 0") +
+        " -o " + commandQuote(outputFile.fsName) + " " + commandQuote(url));
+    if (!outputFile.exists) die("HTTPS request did not create response file.");
 }
 
 function curlUploadResult(cfg, url, metadataFile, pdfFile) {
@@ -179,9 +394,24 @@ function validateJob(raw) {
 
 function fetchNextJob(cfg, folder) {
     var response = new File(folder.fsName + "/next-job.json");
-    curlGet(cfg, cfg.api_base_url + "/api/v1/print-agent/jobs/next", response);
-    if (response.length === 0) return null;
-    return validateJob(parseJson(readUtf8(response), "next job response"));
+    try {
+        curlGet(cfg, cfg.api_base_url + "/api/v1/print-agent/jobs/next", response);
+        if (response.length === 0) return null;
+        return validateJob(parseJson(readUtf8(response), "next job response"));
+    } finally {
+        if (response.exists) response.remove();
+    }
+}
+
+function beginRendering(cfg, job, folder) {
+    var response = new File(folder.fsName + "/rendering.json");
+    try {
+        curlPostEmpty(cfg, cfg.api_base_url + "/api/v1/print-agent/jobs/" + job.id + "/rendering", response);
+        var body = parseJson(readUtf8(response), "rendering response");
+        if (!body || body.accepted !== true || body.status !== "rendering") die("API did not authorize rendering.");
+    } finally {
+        if (response.exists) response.remove();
+    }
 }
 
 function downloadPhoto(cfg, job, folder) {
@@ -191,7 +421,7 @@ function downloadPhoto(cfg, job, folder) {
     var extension = String(job.photo.extension || "jpg").toLowerCase();
     if (!/^(jpg|jpeg|png|webp)$/.test(extension)) die("Photo extension is not allowed.");
     var file = new File(folder.fsName + "/photo." + extension);
-    curlGet(cfg, url, file);
+    curlGetPhoto(cfg, url, job.photo.download_token, file);
     if (file.length < 16 || file.length > 5242880) die("Downloaded photo has an invalid size.");
     if (job.photo.sha256 && hashSha256(file) !== String(job.photo.sha256).toLowerCase()) die("Photo hash mismatch.");
     return file;
@@ -200,6 +430,16 @@ function downloadPhoto(cfg, job, folder) {
 function copyFile(source, target) {
     if (target.exists && !target.remove()) die("Cannot replace " + target.fsName);
     if (!source.copy(target.fsName)) die("Cannot copy template into isolated job workspace.");
+}
+
+function removeTree(folder) {
+    if (!folder || !folder.exists) return;
+    var entries = folder.getFiles();
+    for (var index = 0; index < entries.length; index++) {
+        if (entries[index] instanceof Folder) removeTree(entries[index]);
+        else if (!entries[index].remove()) die("Cannot remove temporary agent file.");
+    }
+    if (!folder.remove()) die("Cannot remove temporary agent workspace.");
 }
 
 function findByLabel(document, label) {
@@ -217,6 +457,19 @@ function replaceTextFrames(document, label, value) {
     for (var index = 0; index < matches.length; index++) {
         try { matches[index].contents = value; }
         catch (error) { die("Cannot fill " + label + ": " + error.message); }
+    }
+}
+
+function placeQrCode(cfg, document, label, value) {
+    var url = safeHttpsUrl(value, label);
+    if (!sameApiOrigin(cfg, url)) die("QR URL must belong to the HR API origin.");
+    var matches = findByLabel(document, label);
+    if (matches.length === 0) die("Template has no QR frame labelled " + label + ".");
+    for (var index = 0; index < matches.length; index++) {
+        try {
+            while (matches[index].graphics.length > 0) matches[index].graphics[0].remove();
+            matches[index].createHyperlinkQRCode(url);
+        } catch (error) { die("Cannot create QR code in " + label + ": " + error.message); }
     }
 }
 
@@ -257,10 +510,14 @@ function renderJob(cfg, job, template, folder, photo) {
     var indd = new File(folder.fsName + "/credential.indd");
     var pdf = new File(folder.fsName + "/credential.pdf");
     copyFile(template.file, indd);
+    if (pdf.exists && !pdf.remove()) die("Cannot replace stale PDF in job workspace.");
     var document = null;
     try {
         document = app.open(indd);
-        for (var field in job.fields) if (own(job.fields, field)) replaceTextFrames(document, field, job.fields[field]);
+        for (var field in job.fields) if (own(job.fields, field)) {
+            if (/\.qr_url$/.test(field)) placeQrCode(cfg, document, field, job.fields[field]);
+            else replaceTextFrames(document, field, job.fields[field]);
+        }
         placePhoto(document, photo, template.entry.photo_labels);
         assertPreflight(document, template.entry.required_labels);
         var preset = app.pdfExportPresets.itemByName(String(template.entry.pdf_preset));
@@ -291,18 +548,32 @@ function main() {
     var cfg = loadConfig();
     var pollFolder = ensureFolder(new Folder(cfg.workspace_root.fsName + "/poll"));
     var job = fetchNextJob(cfg, pollFolder);
-    if (!job) { alert("TTL HR Print Agent: no queued jobs."); return; }
-    var jobFolder = ensureFolder(new Folder(cfg.workspace_root.fsName + "/job-" + job.id));
+    if (!job) { writeResult("EMPTY", "status=empty"); notify("TTL HR Print Agent: no queued jobs."); return; }
+    var jobFolder = new Folder(cfg.workspace_root.fsName + "/job-" + job.id);
+    if (jobFolder.exists) removeTree(jobFolder);
+    ensureFolder(jobFolder);
     try {
         var template = resolveTemplate(cfg, loadManifest(cfg), job);
+        beginRendering(cfg, job, jobFolder);
         var photo = downloadPhoto(cfg, job, jobFolder);
         var pdf = renderJob(cfg, job, template, jobFolder, photo);
         postResult(cfg, job, jobFolder, "pdf_ready", pdf, null);
-        alert("TTL HR Print Agent: PDF is ready for job " + job.id + ".");
+        writeResult("OK", "job_id=" + job.id + "\nstatus=pdf_ready");
+        notify("TTL HR Print Agent: PDF is ready for job " + job.id + ".");
     } catch (error) {
         try { postResult(cfg, job, jobFolder, "failed", null, error.message); } catch (reportError) {}
-        alert("TTL HR Print Agent failed for job " + job.id + ":\n" + error.message);
+        writeResult("ERROR", "job_id=" + job.id + "\n" + error.message);
+        notify("TTL HR Print Agent failed for job " + job.id + ":\n" + error.message);
+    } finally {
+        try { removeTree(jobFolder); } catch (cleanupError) {
+            notify("TTL HR Print Agent: temporary workspace cleanup failed for job " + job.id + ".");
+        }
     }
 }
 
-main();
+try { main(); }
+catch (error) {
+    writeResult("ERROR", error.message || String(error));
+    notify("TTL HR Print Agent failed:\n" + (error.message || String(error)));
+    throw error;
+}

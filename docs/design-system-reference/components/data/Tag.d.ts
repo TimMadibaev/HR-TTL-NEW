@@ -1,0 +1,1 @@
+export function Tag(p: { children: React.ReactNode; tone?: 'neutral' | 'primary' | 'success' | 'warning' | 'danger' | 'outline'; icon?: string; onRemove?: () => void; removeLabel?: string; selected?: boolean; onClick?: () => void }): JSX.Element;

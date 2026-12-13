@@ -1,0 +1,1 @@
+export function BarChart(p: { data: { label: string; value: number; tone?: 'primary' | 'success' | 'warning' | 'danger' | 'neutral' }[]; title?: string; unit?: string; max?: number; horizontal?: boolean; format?: (v: number) => string }): JSX.Element;

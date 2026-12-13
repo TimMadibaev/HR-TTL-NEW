@@ -1,0 +1,70 @@
+<!-- @dsCard group="Components" viewport="700x960" name="Данные" -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../../styles.css">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js"></script>
+<script src="../_loader.js"></script>
+<style>
+body { padding: 24px; }
+.s { display: flex; flex-direction: column; gap: 10px; margin-bottom: 22px; }
+.l { font: 600 11px/1 var(--font-sans); color: var(--text-muted); letter-spacing: .04em; text-transform: uppercase; }
+.r { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+TTLReady.then(function (NS) {
+
+  const { Card, DataTable, FilterBar, CountBadge, StatusBadge, MetricCard, Avatar, DefinitionList, TextInput, Select } = NS;
+  const rows = [
+    { id: 1, name: 'Каримова Нигина Рустамовна', pos: 'Ведущий инженер', dep: 'Отдел сетей', hired: '01.09.2021', status: 'active' },
+    { id: 2, name: 'Рахимов Фарход', pos: 'Специалист по закупкам', dep: 'Отдел логистики', hired: '15.03.2019', status: 'vacation' },
+    { id: 3, name: 'Давлатов Сухроб Абдуллоевич', pos: 'Юрист', dep: 'Юридический отдел', hired: '02.11.2023', status: 'dismissed' }
+  ];
+  function Demo() {
+    const [sort, setSort] = React.useState({ key: 'name', dir: 'asc' });
+    const sorted = rows.slice().sort((a, b) => (a[sort.key] > b[sort.key] ? 1 : -1) * (sort.dir === 'asc' ? 1 : -1));
+    return (<div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 16, marginBottom: 22 }}>
+        <MetricCard icon="fa-solid fa-users" label="Сотрудники" value="412" meta="+6 за месяц" />
+        <MetricCard icon="fa-solid fa-user-plus" label="Вакансии" value="17" meta="4 открыты > 30 дней" />
+        <MetricCard icon="fa-solid fa-stamp" label="На согласовании" value="3" meta="1 просрочено" href="#" />
+      </div>
+      <div className="s"><div className="l">Статусы</div><div className="r">
+        <StatusBadge status="active" /><StatusBadge status="vacation" /><StatusBadge status="dismissed" />
+        <StatusBadge status="draft" /><StatusBadge status="pending" /><StatusBadge status="approved" /><StatusBadge status="rejected" /><StatusBadge status="applied" />
+        <StatusBadge status="vacant" /><StatusBadge status="overdue" /><StatusBadge status="sensitive" />
+      </div></div>
+      <div className="s"><div className="l">Счётчики · аватары</div><div className="r">
+        <CountBadge count={3} /><CountBadge count={128} /><CountBadge count={12} variant="neutral" /><CountBadge count={1} variant="danger" />
+        <span style={{ width: 16 }}></span>
+        <Avatar name="Каримова Нигина" size={32} /><Avatar name="Рахимов Фарход" size={40} /><Avatar name="Назарова Зарина" size={56} />
+      </div></div>
+      <div className="s"><div className="l">Фильтры и таблица</div>
+        <FilterBar resultText="Найдено 3" chips={[{ label: 'Статус: все' }]} onReset={() => {}}>
+          <div className="ttl-filterbar__search"><TextInput icon="fa-solid fa-magnifying-glass" placeholder="ФИО или табельный номер" aria-label="Поиск" /></div>
+          <div className="ttl-filterbar__item"><Select aria-label="Подразделение" options={['Отдел сетей', 'Отдел логистики', 'Юридический отдел']} placeholder="Все подразделения" /></div>
+        </FilterBar>
+        <DataTable caption="Сотрудники" sort={sort} onSort={setSort} minWidth={600} rows={sorted} columns={[
+          { key: 'name', label: 'ФИО', sortable: true, render: (r) => <div className="ttl-person"><Avatar name={r.name} size={32} /><div><div className="ttl-person__name">{r.name}</div><div className="ttl-person__meta">{r.pos}</div></div></div> },
+          { key: 'dep', label: 'Подразделение', sortable: true },
+          { key: 'hired', label: 'Дата приёма', nowrap: true },
+          { key: 'status', label: 'Статус', render: (r) => <StatusBadge status={r.status} /> }
+        ]} />
+      </div>
+      <Card title="Кадровые данные" subtitle="Изменения проходят согласование">
+        <DefinitionList items={[{ term: 'Табельный номер', desc: '004127' }, { term: 'Дата приёма', desc: '01.09.2021' }, { term: 'Семейное положение', desc: '' }]} />
+      </Card>
+    </div>);
+  }
+  ReactDOM.createRoot(document.getElementById('root')).render(<Demo />);
+});
+</script>
+</body>
+</html>
